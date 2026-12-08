@@ -8,8 +8,9 @@ updates:
       non-breaking-changes:
         update-types: [minor, patch]
 
+  # The site itself has no npm packages; only the tests in tests/ do.
   - package-ecosystem: 'npm'
-    directory: '/'
+    directory: '/tests'
     schedule:
       interval: 'weekly'
     groups:
