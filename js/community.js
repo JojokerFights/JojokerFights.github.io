@@ -9,8 +9,9 @@
  *   deleting, likes and, for moderators, hiding comments and blocking readers.
  * - Story likes: real counts replace the sample numbers through JOJO_SITE.setLikes.
  * - Readers' stories: published ones ("tales") are handed to main.js through
- *   JOJO_SITE.setTales; the form, "My stories" and the moderators' queue on
- *   add.html are in submit.js, loaded only there.
+ *   JOJO_SITE.setTales, from one catalog document (catalog/tales) rather than
+ *   every story; the form, "My stories" and the moderators' queue on add.html
+ *   are in submit.js, loaded only there.
  *
  * Settings are in config.js (firebase block); while they are empty nothing
  * loads and the page keeps its "coming soon" text. What may be written is
@@ -286,6 +287,7 @@ async function onUser(user) {
   }
   try { me.admin = (await F.getDoc(F.doc(db, "admins", user.uid))).exists(); } catch (e) { me.admin = false; }
   if (gen !== generation) return;
+  if (me.admin && catalog.exists !== true) catalogState(); // builds the catalog if there is none yet
   if (me.admin) {
     watches.push(watch(F.collection(db, "bans"), (snap) => {
       bannedUids = new Set(snap.docs.map((d) => d.id));
@@ -942,10 +944,18 @@ async function saveProfile(name, avatar) {
     return c.name !== name || c.avatar !== avatar || c.photoURL !== photo;
   });
   await inBatches(stale, (batch, d) => batch.update(d.ref, { name, avatar, photoURL: photo }));
-  // So do the reader's published stories.
+  // So do the reader's published stories and their catalog entries (one story a batch:
+  // the rules let an author change one entry at a time).
   try {
     const tales = await F.getDocs(F.query(F.collection(db, "tales"), F.where("uid", "==", user.uid)));
-    await inBatches(tales.docs.filter((d) => d.data().authorName !== name), (batch, d) => batch.update(d.ref, { authorName: name }));
+    const stale = tales.docs.filter((d) => d.data().authorName !== name);
+    const listed = stale.length ? await catalogState() : null;
+    for (const d of stale) {
+      const batch = F.writeBatch(db);
+      batch.update(d.ref, { authorName: name });
+      if (listed && listed.has(d.id)) catalogRename(batch, d.id, name);
+      await batch.commit();
+    }
   } catch (e) { console.warn("[community] story author names", e); }
 }
 
@@ -964,12 +974,23 @@ async function deleteAccount(password) {
       await inBatches(liked.docs, (batch, d) => batch.update(d.ref, { likedBy: F.arrayRemove(uid) }));
     } catch (e) { console.warn("[community] likes", e); }
   }
-  for (const coll of ["reports", "taleReports", "submissions", "tales"]) {
+  for (const coll of ["reports", "taleReports", "submissions"]) {
     try {
       const own = await F.getDocs(F.query(F.collection(db, coll), F.where("uid", "==", uid)));
       await inBatches(own.docs, (batch, d) => batch.delete(d.ref));
     } catch (e) { console.warn("[community] " + coll, e); }
   }
+  // Published stories go with their catalog entries, one story a batch.
+  try {
+    const own = await F.getDocs(F.query(F.collection(db, "tales"), F.where("uid", "==", uid)));
+    const listed = own.docs.length ? await catalogState() : null;
+    for (const d of own.docs) {
+      const batch = F.writeBatch(db);
+      batch.delete(d.ref);
+      if (listed && listed.has(d.id)) catalogDrop(batch, d.id);
+      await batch.commit();
+    }
+  } catch (e) { console.warn("[community] tales", e); }
   await F.deleteDoc(F.doc(db, "users", uid));
   await A.deleteUser(user);
 }
@@ -988,10 +1009,35 @@ let storyLikes = null; // { "story-1": [uid, ...] } once loaded
 let likesSent = "";
 const liking = {};
 
+/* Likes are read only where stories are shown: every story's on the home page and
+   the catalog, the open story's alone on the reading page. */
 function watchStoryLikes() {
+  if (document.querySelector("[data-reader]")) {
+    watchReadingLikes();
+    window.addEventListener("hashchange", watchReadingLikes);
+    return;
+  }
+  if (!document.querySelector("[data-latest], [data-catalog]")) return;
   watch(F.collection(db, "stories"), (snap) => {
     storyLikes = {};
     snap.forEach((d) => { storyLikes[d.id] = d.data().likedBy || []; });
+    pushStoryLikes();
+  }, (e) => console.warn("[community] story likes", e));
+}
+
+const readingLikes = { key: null, stop: null };
+function watchReadingLikes() {
+  const m = location.hash.match(/^#((?:story|tale)-[A-Za-z0-9]+)$/);
+  const id = new URLSearchParams(location.search).get("id");
+  const key = m ? m[1] : id ? "story-" + id : "";
+  if (key === readingLikes.key) return;
+  if (readingLikes.stop) readingLikes.stop();
+  Object.assign(readingLikes, { key, stop: null });
+  storyLikes = null;
+  if (!/^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$/.test(key)) return;
+  readingLikes.stop = watch(F.doc(db, "stories", key), (snap) => {
+    storyLikes = {};
+    if (snap.exists()) storyLikes[key] = snap.data().likedBy || [];
     pushStoryLikes();
   }, (e) => console.warn("[community] story likes", e));
 }
@@ -1038,15 +1084,120 @@ async function toggleStoryLike(id) {
 
 /* ---------- Readers' stories ---------- */
 
+/* Published stories reach the pages through one document, catalog/tales: a short
+   entry per story (no text), so the home page, the catalog and the reading page
+   read 1 document instead of every story. The reading page also reads the open
+   story itself, for its text. Every write of a story changes its entry in the
+   same batch (firestore.rules checks it). Until a moderator's first visit builds
+   the catalog, or if it cannot be read, pages read the stories themselves. */
+const catalog = { exists: null, items: [], building: null };
+let talesFallback = null; // { list, stop } while pages read the stories themselves
+const reading = { id: null, data: undefined, stop: null }; // reading page: the open story
+
+const catalogRef = () => F.doc(db, "catalog", "tales");
+const taleWords = (body) => String(body || "").split(/\s+/).filter(Boolean).length;
+function catalogEntry(tale) {
+  return {
+    lang: tale.lang, genre: tale.genre, title: tale.title, summary: tale.summary, uid: tale.uid,
+    authorName: tale.authorName, words: taleWords(tale.body), publishedAt: tale.publishedAt, updatedAt: tale.updatedAt
+  };
+}
+// Steps for a write batch; "last" names the story whose entry changes (the rules read it).
+function catalogPut(batch, id, tale) { batch.update(catalogRef(), new F.FieldPath("items", id), catalogEntry(tale), "last", id); }
+function catalogDrop(batch, id) { batch.update(catalogRef(), new F.FieldPath("items", id), F.deleteField(), "last", id); }
+function catalogRename(batch, id, name) { batch.update(catalogRef(), new F.FieldPath("items", id, "authorName"), name, "last", id); }
+
+/* Before a write: the ids listed in the catalog, or null while there is no catalog
+   (then stories are written alone). A moderator builds a missing catalog here. */
+async function catalogState() {
+  let snap;
+  try { snap = await F.getDoc(catalogRef()); } catch (e) { return null; } // rules without the catalog yet
+  if (snap.exists()) return new Set(Object.keys(snap.data().items || {}));
+  if (!me.admin) return null;
+  try { return await buildCatalog(); } catch (e) { console.warn("[community] catalog", e); return null; }
+}
+
+/* The catalog from the stories themselves (one read of every story, once). */
+function buildCatalog() {
+  if (!catalog.building) {
+    catalog.building = (async () => {
+      const snap = await F.getDocs(F.collection(db, "tales"));
+      const items = {};
+      snap.docs.filter((d) => ID_RE.test(d.id)).forEach((d) => { items[d.id] = catalogEntry(d.data()); });
+      await F.setDoc(catalogRef(), { items, last: "" });
+      return new Set(Object.keys(items));
+    })().finally(() => { catalog.building = null; });
+  }
+  return catalog.building;
+}
+
+function taleRow(id, x) {
+  return Object.assign({}, x, { id, published: millis(x.publishedAt) });
+}
+
 /* Published stories for the home page, the catalog and the reading page. */
 function watchTales() {
   if (!document.querySelector("[data-latest], [data-catalog], [data-reader]")) return;
-  watch(F.query(F.collection(db, "tales"), F.orderBy("publishedAt", "desc"), F.limit(500)), (snap) => {
-    site.setTales(snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => {
-      const x = d.data({ serverTimestamps: "estimate" });
-      return Object.assign({}, x, { id: d.id, published: millis(x.publishedAt) });
-    }));
+  watch(catalogRef(), (snap) => {
+    catalog.exists = snap.exists();
+    if (catalog.exists) {
+      stopTalesFallback();
+      const items = snap.data({ serverTimestamps: "estimate" }).items || {};
+      catalog.items = Object.keys(items).filter((id) => ID_RE.test(id)).map((id) => taleRow(id, items[id]));
+    } else {
+      startTalesFallback();
+    }
+    pushTales();
+  }, (e) => {
+    console.warn("[community] catalog", e);
+    catalog.exists = false;
+    startTalesFallback();
+  });
+  if (document.querySelector("[data-reader]")) {
+    watchReading();
+    window.addEventListener("hashchange", watchReading);
+  }
+}
+
+function startTalesFallback() {
+  if (talesFallback) return;
+  const fallback = talesFallback = { list: null, stop: null };
+  fallback.stop = watch(F.query(F.collection(db, "tales"), F.orderBy("publishedAt", "desc"), F.limit(500)), (snap) => {
+    fallback.list = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => taleRow(d.id, d.data({ serverTimestamps: "estimate" })));
+    pushTales();
   }, (e) => { console.warn("[community] stories", e); site.setTales(null); });
+}
+function stopTalesFallback() {
+  if (!talesFallback) return;
+  talesFallback.stop();
+  talesFallback = null;
+}
+
+/* Reading page: the open story's own document, for its text. */
+function watchReading() {
+  const m = location.hash.match(/^#tale-([A-Za-z0-9]{20})$/);
+  const id = m ? m[1] : null;
+  if (id === reading.id) return;
+  if (reading.stop) reading.stop();
+  Object.assign(reading, { id, data: undefined, stop: null });
+  if (!id) { pushTales(); return; }
+  reading.stop = watch(F.doc(db, "tales", id), (snap) => {
+    reading.data = snap.exists() ? taleRow(id, snap.data({ serverTimestamps: "estimate" })) : null;
+    pushTales();
+  }, (e) => { console.warn("[community] story", e); reading.data = null; pushTales(); });
+}
+
+function pushTales() {
+  let list;
+  if (catalog.exists) list = catalog.items;
+  else if (talesFallback && talesFallback.list) list = talesFallback.list;
+  else return;
+  if (reading.id) {
+    if (reading.data === undefined) return; // its text is on the way
+    list = list.filter((x) => x.id !== reading.id);
+    if (reading.data) list = list.concat(reading.data);
+  }
+  site.setTales(list);
 }
 
 /* The author or a moderator takes a story off the site (reading page). */
@@ -1055,8 +1206,10 @@ async function removeTale(button) {
   button.disabled = true;
   try {
     const id = button.getAttribute("data-tale-remove");
+    const listed = await catalogState();
     const batch = me.admin ? dismissTaleReports(id, F.writeBatch(db)) : F.writeBatch(db);
     batch.delete(F.doc(db, "tales", id));
+    if (listed && listed.has(id)) catalogDrop(batch, id);
     await batch.commit();
     toast(t("tale.removed"));
     location.href = "stories.html";
@@ -1636,7 +1789,8 @@ async function main() {
       F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, refresh,
       pending: () => pendingSubs,
       onChange: (fn) => changeHooks.push(fn),
-      setMine, markNewsSeen, news: () => news
+      setMine, markNewsSeen, news: () => news,
+      catalogState, catalogPut, catalogDrop
     });
   }
 }

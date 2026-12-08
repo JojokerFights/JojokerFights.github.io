@@ -15,6 +15,10 @@ rules_version = '2';
 //   taleReports/{storyId_uid}  a reader's report on a published story
 //   submissions/{id}    a reader's story waiting for a moderator (or sent back with a reason)
 //   tales/{id}          published reader stories; the sample stories live in the site's code
+//   catalog/tales       one document with a short entry per published story (items.{id}),
+//                       so a page reads 1 document instead of every story. Written in the
+//                       same batch as the story itself; "last" names the story changed.
+//                       A document holds up to 1 MB: roughly 1500 entries.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -26,6 +30,8 @@ service cloud.firestore {
     function banned() { return exists(/databases/$(database)/documents/bans/$(me())); }
     function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function catalogPath() { return /databases/$(database)/documents/catalog/tales; }
+    function talePath(id) { return /databases/$(database)/documents/tales/$(id); }
 
     function validName(n) { return n is string && n.size() >= 2 && n.size() <= 40 && n.trim() == n; }
     function validAvatar(a) { return a in ['sigil-0', 'sigil-1', 'sigil-2', 'sigil-3', 'sigil-4', 'sigil-5', 'sigil-6', 'sigil-7', 'photo']; }
@@ -256,13 +262,55 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt'])
         && request.resource.data.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt'])
         && validContent(request.resource.data)
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && catalogListed(id);
       // the author's new name is copied onto their tales
       allow update: if signedIn() && resource.data.uid == me()
         && changed().hasOnly(['authorName'])
-        && request.resource.data.authorName == get(userPath(me())).data.name;
+        && request.resource.data.authorName == get(userPath(me())).data.name
+        && catalogRenamed(id);
       // the author may take their story down
-      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow delete: if (isAdmin() || (signedIn() && resource.data.uid == me())) && catalogDropped(id);
+    }
+
+    // Until the first moderator visit creates the catalog, stories are written without it.
+    // Once it exists, a story is written together with its entry there.
+    function catalogListed(id) {
+      return !existsAfter(catalogPath()) || (id in getAfter(catalogPath()).data.items
+        && getAfter(catalogPath()).data.items[id].title == request.resource.data.title
+        && getAfter(catalogPath()).data.items[id].updatedAt == request.time);
+    }
+    function catalogRenamed(id) {
+      return !existsAfter(catalogPath()) || !(id in getAfter(catalogPath()).data.items)
+        || getAfter(catalogPath()).data.items[id].authorName == request.resource.data.authorName;
+    }
+    function catalogDropped(id) {
+      return !existsAfter(catalogPath()) || !(id in getAfter(catalogPath()).data.items);
+    }
+
+    // ---------- Catalog of published stories ----------
+    match /catalog/{name} {
+      allow read: if true;
+      // moderators build it (first visit) and keep it with every publication
+      allow create, update: if isAdmin() && name == 'tales' && catalogShape();
+      // an author changes only their own story's entry, together with the story:
+      // their new name, or the entry goes when they take the story down
+      allow update: if name == 'tales' && signedIn() && catalogShape() && authorEntryChange(request.resource.data.last);
+      allow delete: if isAdmin();
+    }
+    function catalogShape() {
+      return request.resource.data.keys().hasOnly(['items', 'last']) && request.resource.data.items is map
+        && request.resource.data.last is string;
+    }
+    function authorEntryChange(story) {
+      let before = resource.data.items;
+      let after = request.resource.data.items;
+      return story in before && before[story].uid == me()
+        && after.diff(before).affectedKeys().hasOnly([story])
+        && (story in after
+          ? after[story].diff(before[story]).affectedKeys().hasOnly(['authorName'])
+            && after[story].authorName == getAfter(talePath(story)).data.authorName
+          : !existsAfter(talePath(story)));
     }
   }
 }

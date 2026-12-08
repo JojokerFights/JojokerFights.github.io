@@ -318,18 +318,20 @@
     return h + 1;
   }
   // The database rules allow nothing else; checked again because these values go into HTML attributes.
+  // A story comes either whole (with its text) or as a catalog entry (a word count instead).
   function wellFormed(d) {
     return /^[A-Za-z0-9]{20}$/.test(d.id) && LANGS.indexOf(d.lang) >= 0 && GENRES.indexOf(d.genre) >= 0 &&
-      ["own", "folk", "retelling", "translation"].indexOf(d.sourceType) >= 0 && typeof d.body === "string";
+      (typeof d.body === "string" ? ["own", "folk", "retelling", "translation"].indexOf(d.sourceType) >= 0 : typeof d.words === "number");
   }
   function taleStory(d) {
-    var words = String(d.body).split(/\s+/).filter(Boolean).length;
-    var paragraphs = String(d.body).split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean);
+    var full = typeof d.body === "string";
+    var words = full ? String(d.body).split(/\s+/).filter(Boolean).length : d.words;
+    var paragraphs = full ? String(d.body).split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean) : [];
     var published = d.published || Date.now();
     return {
-      key: "tale-" + d.id, id: d.id, tale: true, seed: taleSeed(d.id), lang: d.lang, genre: d.genre,
+      key: "tale-" + d.id, id: d.id, tale: true, full: full, seed: taleSeed(d.id), lang: d.lang, genre: d.genre,
       date: isoDay(published), time: published, minutes: Math.max(1, Math.round(words / 180)), likes: 0,
-      uid: d.uid, sourceType: d.sourceType, sourceNote: d.sourceNote || "",
+      uid: d.uid, sourceType: d.sourceType || "own", sourceNote: d.sourceNote || "",
       ru: { title: d.title, author: d.authorName, text: d.summary, body: paragraphs }
     };
   }
@@ -503,12 +505,13 @@
     function pick() {
       var key = currentKey(), order = readingOrder(), index = -1;
       order.forEach(function (s, i) { if (s.key === key) index = i; });
-      var waiting = index < 0 && /^tale-/.test(key) && !talesReady;
-      box.hidden = index < 0;
+      // A reader's story known only from the catalog: its text is still loading.
+      var waiting = (index < 0 && /^tale-/.test(key) && !talesReady) || (index >= 0 && order[index].tale && !order[index].full);
+      box.hidden = index < 0 || waiting;
       notFound.hidden = index >= 0 || waiting;
       if (loading) loading.hidden = !waiting;
-      if (cover) cover.hidden = index < 0;
-      if (index < 0) { story = null; coverKey = ""; return; }
+      if (cover) cover.hidden = index < 0 || waiting;
+      if (index < 0 || waiting) { story = null; coverKey = ""; return; }
       story = order[index];
       prev = order[(index - 1 + order.length) % order.length];
       next = order[(index + 1) % order.length];

@@ -383,9 +383,11 @@ export function start(ctx) {
     } catch (e) { /* keep the name from the submission */ }
     const tale = { uid: s.uid, authorName, publishedAt, updatedAt: F.serverTimestamp() };
     FIELDS.forEach((f) => { tale[f] = s[f]; });
+    const listed = await ctx.catalogState(); // the story's catalog entry goes in the same batch
     const batch = F.writeBatch(db);
     batch.set(ref, tale);
     batch.delete(F.doc(db, "submissions", s.id));
+    if (listed) ctx.catalogPut(batch, id, tale);
     await batch.commit();
     return id;
   }
@@ -405,7 +407,13 @@ export function start(ctx) {
       if (mode.kind === "sub" && mode.id === id) { history.replaceState(null, "", location.pathname + location.search); modeKey = ""; }
     } else if (act === "takedown") {
       if (!confirm(t("tale.removeAsk"))) return;
-      task = () => F.deleteDoc(F.doc(db, "tales", id));
+      task = async () => {
+        const listed = await ctx.catalogState();
+        const batch = F.writeBatch(db);
+        batch.delete(F.doc(db, "tales", id));
+        if (listed && listed.has(id)) ctx.catalogDrop(batch, id);
+        await batch.commit();
+      };
       done = "tale.removed";
     } else if (act === "publish" && sub) {
       task = async () => {

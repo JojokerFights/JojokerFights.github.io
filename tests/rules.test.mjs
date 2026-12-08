@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RULES = path.resolve(process.env.SITE || path.join(HERE, ".."), "firestore.rules");
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, serverTimestamp, arrayUnion, arrayRemove, collection, query, where, Timestamp } from "firebase/firestore";
+import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, serverTimestamp, arrayUnion, arrayRemove, collection, query, where, Timestamp, FieldPath, deleteField } from "firebase/firestore";
 
 const env = await initializeTestEnvironment({ projectId: "demo-jojo", firestore: { rules: readFileSync(RULES, "utf8"), host: "127.0.0.1", port: 8080 } });
 const db = (uid, verified = true) => env.authenticatedContext(uid, { email_verified: verified }).firestore();
@@ -208,6 +208,63 @@ await t("bad tale key denied", () => assertFails(setDoc(doc(db("bob"), "stories"
 await t("other cannot take down", () => assertFails(deleteDoc(doc(db("bob"), "tales", ID))));
 await t("author takes down", () => assertSucceeds(deleteDoc(doc(db("alice"), "tales", ID))));
 await t("author withdraws submission", () => assertSucceeds(deleteDoc(doc(db("bob"), "submissions", ID2))));
+
+// catalog of published stories: one document, written together with the stories
+await seed();
+{
+  const cat = (d) => doc(d, "catalog", "tales");
+  const entry = (uid, name, extra = {}) => ({ lang: "ru", genre: content().genre, title: content().title, summary: content().summary, uid, authorName: name, words: 300, publishedAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra });
+  const publishWith = (d, id, uid, name, catExtra = {}, withCatalog = true) => {
+    const b = writeBatch(d);
+    b.set(doc(d, "tales", id), tale(uid, name));
+    if (withCatalog) b.update(cat(d), new FieldPath("items", id), entry(uid, name, catExtra), "last", id);
+    return b.commit();
+  };
+  const rename = (d, id, name, { tale: onTale = true, catalog = true, extra = {} } = {}) => {
+    const b = writeBatch(d);
+    if (onTale) b.update(doc(d, "tales", id), { authorName: name });
+    if (catalog) b.update(cat(d), new FieldPath("items", id, "authorName"), name, ...Object.entries(extra).flatMap(([k, v]) => [new FieldPath("items", id, k), v]), "last", id);
+    return b.commit();
+  };
+  const takeDown = (d, id, { tale: onTale = true, catalog = true } = {}) => {
+    const b = writeBatch(d);
+    if (onTale) b.delete(doc(d, "tales", id));
+    if (catalog) b.update(cat(d), new FieldPath("items", id), deleteField(), "last", id);
+    return b.commit();
+  };
+  const C1 = "CataCataCataCataCat1", C2 = "CataCataCataCataCat2", C3 = "CataCataCataCataCat3";
+  await t("catalog: reader cannot create it", () => assertFails(setDoc(cat(db("alice")), { items: {}, last: "" })));
+  await t("catalog: moderator creates it", () => assertSucceeds(setDoc(cat(db("mod")), { items: {}, last: "" })));
+  await t("catalog: anyone reads it", () => assertSucceeds(getDoc(cat(anon))));
+  await t("catalog: extra field denied", () => assertFails(setDoc(cat(db("mod")), { items: {}, last: "", x: 1 })));
+  await t("catalog: publishing without the entry denied", () => assertFails(publishWith(db("mod"), C1, "alice", "Алиса", {}, false)));
+  await t("catalog: entry with another title denied", () => assertFails(publishWith(db("mod"), C1, "alice", "Алиса", { title: "Другое" })));
+  await t("catalog: moderator publishes with the entry", () => assertSucceeds(publishWith(db("mod"), C1, "alice", "Алиса")));
+  await t("catalog: second story", () => assertSucceeds(publishWith(db("mod"), C2, "bob", "Боб")));
+  await t("catalog: reader cannot add an entry", () => assertFails(updateDoc(cat(db("bob")), new FieldPath("items", C3), entry("bob", "Боб"), "last", C3)));
+  await updateDoc(doc(db("alice"), "users", "alice"), { name: "Алиса Р." });
+  await t("catalog: rename on the story alone denied", () => assertFails(rename(db("alice"), C1, "Алиса Р.", { catalog: false })));
+  await t("catalog: rename in the catalog alone denied", () => assertFails(rename(db("alice"), C1, "Алиса Р.", { tale: false })));
+  await t("catalog: rename that also changes the title denied", () => assertFails(rename(db("alice"), C1, "Алиса Р.", { extra: { title: "Моё" } })));
+  await t("catalog: renaming someone else's entry denied", () => assertFails(rename(db("alice"), C2, "Алиса Р.")));
+  await t("catalog: \"last\" naming another story denied", async () => {
+    const d = db("alice"), b = writeBatch(d);
+    b.update(doc(d, "tales", C1), { authorName: "Алиса Р." });
+    b.update(cat(d), new FieldPath("items", C1, "authorName"), "Алиса Р.", "last", C2);
+    await assertFails(b.commit());
+  });
+  await t("catalog: author renames story and entry", () => assertSucceeds(rename(db("alice"), C1, "Алиса Р.")));
+  await t("catalog: taking down without the entry denied", () => assertFails(takeDown(db("alice"), C1, { catalog: false })));
+  await t("catalog: dropping the entry of a story still up denied", () => assertFails(takeDown(db("alice"), C1, { tale: false })));
+  await t("catalog: other reader cannot drop the entry", () => assertFails(takeDown(db("bob"), C1)));
+  await t("catalog: author takes the story down with its entry", () => assertSucceeds(takeDown(db("alice"), C1)));
+  await t("catalog: moderator takes a story down with its entry", () => assertSucceeds(takeDown(db("mod"), C2)));
+  await t("catalog: reader cannot delete it", () => assertFails(deleteDoc(cat(db("alice")))));
+  await t("catalog: entries are gone", async () => {
+    const snap = await getDoc(cat(anon));
+    if (Object.keys(snap.data().items).length) throw new Error("entries left: " + Object.keys(snap.data().items));
+  });
+}
 
 // ids end up in HTML attributes: only automatic-looking ids are accepted
 await seed();
