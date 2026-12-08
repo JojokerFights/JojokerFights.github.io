@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="about.pageTitle">О проекте — JoJo ING</title>
-  <meta name="claude:search" content="Страница о проекте JoJo ING: зачем нужен фэнтези-форум, иллюстрация с открытой книгой, из которой вырастают лес и замок, дорожная карта в виде тропы с фонарями (готово, в работе, скоро) и блок обсуждения проекта с комментариями.">
+  <meta name="claude:search" content="Страница о проекте JoJo ING: зачем нужен фэнтези-форум, иллюстрация с открытой книгой, из которой вырастают лес и замок, дорожная карта в виде тропы с фонарями (готово, в работе, скоро) и обсуждение проекта: комментарии с ответами и лайками после входа по email или через Google.">
   <meta name="description" data-i18n-attr="content:about.metaDesc" content="Что такое JoJo ING, дорожная карта фэнтези-форума и обсуждение проекта.">
   <link rel="icon" href="favicon.ico">
   <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
@@ -17,6 +17,7 @@
   <script src="js/stories.js" defer></script>
   <script src="js/art.js" defer></script>
   <script src="js/main.js" defer></script>
+  <script src="js/community.js" type="module"></script>
 </head>
 <body data-page="about">
   <div data-site-header></div>
@@ -72,8 +73,8 @@
     <section class="band" id="discussion">
       <div class="wrap narrow">
         <h2 data-i18n="about.discussTitle">Обсуждение проекта</h2>
-        <p class="lede" data-i18n="about.discussText">Что вам нравится, чего не хватает, какие истории хотите прочитать? Для комментария нужен аккаунт GitHub.</p>
-        <div class="discussion" id="giscus">
+        <p class="lede" data-i18n="about.discussText">Что вам нравится, чего не хватает, какие истории хотите прочитать? Чтобы написать комментарий, войдите или зарегистрируйтесь — это займёт минуту.</p>
+        <div class="thread" id="thread" data-thread="project">
           <p class="discussion-placeholder" data-i18n="discussion.notReady">Комментарии скоро появятся здесь.</p>
         </div>
       </div>

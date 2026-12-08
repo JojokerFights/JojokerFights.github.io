@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="privacy.pageTitle">Политика конфиденциальности — JoJo ING</title>
-  <meta name="claude:search" content="Политика конфиденциальности сайта JoJo ING: какие данные получает сайт, как работают рассылка через MailerLite и комментарии через Giscus, что хранится в браузере и какие сторонние сервисы используются.">
+  <meta name="claude:search" content="Политика конфиденциальности сайта JoJo ING: какие данные получает сайт, как работают рассылка через MailerLite аккаунты и комментарии через Firebase, что хранится в браузере и какие сторонние сервисы используются.">
   <meta name="description" data-i18n-attr="content:privacy.metaDesc" content="Какие данные собирает сайт JoJo ING и как они используются.">
   <link rel="icon" href="favicon.ico">
   <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
@@ -17,6 +17,7 @@
   <script src="js/stories.js" defer></script>
   <script src="js/art.js" defer></script>
   <script src="js/main.js" defer></script>
+  <script src="js/community.js" type="module"></script>
 </head>
 <body data-page="privacy">
   <div data-site-header></div>
@@ -33,19 +34,19 @@
     <section class="band">
       <div class="wrap narrow prose">
         <h2 data-i18n="privacy.h1">Какие данные мы получаем</h2>
-        <p data-i18n="privacy.p1">Сайт не требует регистрации. Мы получаем только то, что вы отправляете сами: имя и email при подписке на рассылку и комментарии, которые вы оставляете.</p>
+        <p data-i18n="privacy.p1">Читать сайт можно без регистрации. Мы получаем только то, что вы отправляете сами: email и имя при регистрации или подписке на рассылку, комментарии и отметки «нравится».</p>
 
         <h2 data-i18n="privacy.h2">Рассылка</h2>
         <p data-i18n="privacy.p2">Подписки хранятся в сервисе MailerLite. Email используется только для писем JoJo ING и никому не передаётся. Отписаться можно по ссылке в любом письме, после этого адрес удаляется из списка.</p>
 
-        <h2 data-i18n="privacy.h3">Комментарии</h2>
-        <p data-i18n-html="privacy.p3">Комментарии работают через Giscus и хранятся в GitHub Discussions. Чтобы оставить комментарий, вы входите через GitHub, и на эти данные распространяется <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">политика конфиденциальности GitHub</a>.</p>
+        <h2 data-i18n="privacy.h3">Аккаунт и комментарии</h2>
+        <p data-i18n-html="privacy.p3">Аккаунты, комментарии и лайки хранятся в сервисе Google Firebase. Email виден только вам и нам, а имя, аватар и ваши комментарии видны всем читателям. При входе через Google мы получаем имя, email и фото профиля. Удалить аккаунт можно в профиле: тексты ваших комментариев при этом стираются. Подробнее в <a href="https://firebase.google.com/support/privacy" rel="noopener">политике конфиденциальности Firebase</a>.</p>
 
         <h2 data-i18n="privacy.h4">Хранение в браузере</h2>
-        <p data-i18n="privacy.p4">Сайт запоминает в памяти браузера (localStorage) выбранный язык, тему оформления и размер текста на странице чтения. Рекламных cookies и трекеров мы не используем.</p>
+        <p data-i18n="privacy.p4">Сайт запоминает в памяти браузера (localStorage) выбранный язык, тему оформления и размер текста на странице чтения, а после входа — данные сеанса (IndexedDB), чтобы не входить заново. Рекламных cookies и трекеров мы не используем.</p>
 
         <h2 data-i18n="privacy.h5">Сторонние сервисы</h2>
-        <p data-i18n="privacy.p5">Сайт размещён на GitHub Pages, а шрифты загружаются из Google Fonts. При открытии страницы эти сервисы видят ваш IP-адрес.</p>
+        <p data-i18n="privacy.p5">Сайт размещён на GitHub Pages, шрифты загружаются из Google Fonts, а аккаунты и комментарии работают через Google Firebase. При открытии страницы эти сервисы видят ваш IP-адрес.</p>
 
         <h2 data-i18n="privacy.h6">Ваши права</h2>
         <p data-i18n-html="privacy.p6">Вы можете попросить показать, исправить или удалить ваши данные. Напишите нам в <a href="about.html#discussion">обсуждении проекта</a>.</p>

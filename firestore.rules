@@ -1,0 +1,143 @@
+rules_version = '2';
+
+// Firestore security rules for JoJo ING comments, profiles and likes.
+// Paste into Firebase console → Firestore Database → Rules → Publish.
+//
+// Collections
+//   users/{uid}         public profile: name, avatar, photoURL; lastCommentAt for the rate limit
+//   comments/{id}       thread ("story-3" or "project"), parent (null or a top-level comment id),
+//                       author copy (uid, name, avatar, photoURL), text, likedBy[], hidden, deleted
+//   stories/{storyId}   likedBy[] for the story's likes
+//   admins/{uid}        moderators; created by hand in the console, never from the site
+//   bans/{uid}          blocked readers; written by moderators
+//   modlog/{commentId}  the original text of a hidden comment, moderators only
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(me())); }
+    function banned() { return exists(/databases/$(database)/documents/bans/$(me())); }
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    function validName(n) { return n is string && n.size() >= 2 && n.size() <= 40 && n.trim() == n; }
+    function validAvatar(a) { return a in ['sigil-0', 'sigil-1', 'sigil-2', 'sigil-3', 'sigil-4', 'sigil-5', 'sigil-6', 'sigil-7', 'photo']; }
+    function validPhoto(p) { return p == null || (p is string && p.matches('^https://lh[0-9]\\.googleusercontent\\.com/.{1,500}$')); }
+    function validText(t) { return t is string && t.trim().size() >= 1 && t.size() <= 2000; }
+    function validThread(t) { return t is string && t.matches('^(story-[0-9]{1,4}|project)$'); }
+
+    // A like list may change only by the signed-in reader adding or removing themselves.
+    function likeToggled(before, after) {
+      return (after.size() == before.size() + 1 && after.hasAll(before) && after.toSet().difference(before.toSet()) == [me()].toSet())
+          || (after.size() == before.size() - 1 && before.hasAll(after) && before.toSet().difference(after.toSet()) == [me()].toSet());
+    }
+
+    // ---------- Profiles ----------
+    match /users/{uid} {
+      allow read: if true;
+      allow create: if signedIn() && me() == uid
+        && request.resource.data.keys().hasOnly(['name', 'avatar', 'photoURL', 'createdAt', 'lastCommentAt'])
+        && request.resource.data.keys().hasAll(['name', 'avatar', 'photoURL', 'createdAt'])
+        && validName(request.resource.data.name)
+        && validAvatar(request.resource.data.avatar)
+        && validPhoto(request.resource.data.photoURL)
+        && (request.resource.data.avatar != 'photo' || request.resource.data.photoURL != null)
+        && request.resource.data.createdAt == request.time
+        && (!('lastCommentAt' in request.resource.data) || request.resource.data.lastCommentAt == request.time);
+      allow update: if signedIn() && me() == uid
+        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt'])
+        && validName(request.resource.data.name)
+        && validAvatar(request.resource.data.avatar)
+        && validPhoto(request.resource.data.photoURL)
+        && (request.resource.data.avatar != 'photo' || request.resource.data.photoURL != null)
+        && (!('lastCommentAt' in changed()) || request.resource.data.lastCommentAt == request.time);
+      allow delete: if signedIn() && me() == uid;
+    }
+
+    // ---------- Comments ----------
+    match /comments/{id} {
+      allow read: if true;
+
+      // New comment: verified, not blocked, author fields copied from the profile,
+      // at most one comment every 15 seconds (the same batch stamps users/{uid}.lastCommentAt).
+      allow create: if verified() && !banned()
+        && request.resource.data.keys().hasOnly(['thread', 'parent', 'uid', 'name', 'avatar', 'photoURL', 'text', 'createdAt', 'likedBy', 'hidden', 'deleted'])
+        && request.resource.data.keys().hasAll(['thread', 'parent', 'uid', 'name', 'avatar', 'photoURL', 'text', 'createdAt', 'likedBy', 'hidden', 'deleted'])
+        && request.resource.data.uid == me()
+        && validThread(request.resource.data.thread)
+        && validText(request.resource.data.text)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.likedBy == []
+        && request.resource.data.hidden == false
+        && request.resource.data.deleted == false
+        && request.resource.data.name == get(userPath(me())).data.name
+        && request.resource.data.avatar == get(userPath(me())).data.avatar
+        && request.resource.data.photoURL == get(userPath(me())).data.photoURL
+        && getAfter(userPath(me())).data.lastCommentAt == request.time
+        && (!('lastCommentAt' in get(userPath(me())).data)
+            || request.time > get(userPath(me())).data.lastCommentAt + duration.value(15, 's'))
+        && (request.resource.data.parent == null
+            || (request.resource.data.parent is string
+                && get(/databases/$(database)/documents/comments/$(request.resource.data.parent)).data.thread == request.resource.data.thread
+                && get(/databases/$(database)/documents/comments/$(request.resource.data.parent)).data.parent == null));
+
+      allow update: if
+        // the author edits the text
+        (verified() && !banned() && resource.data.uid == me()
+          && resource.data.deleted == false && resource.data.hidden == false
+          && changed().hasOnly(['text', 'editedAt'])
+          && validText(request.resource.data.text)
+          && request.resource.data.editedAt == request.time)
+        // the author deletes it (the text is wiped, replies stay readable);
+        // when the whole account goes, the name and photo are wiped too
+        || (signedIn() && resource.data.uid == me()
+          && changed().hasOnly(['deleted', 'text', 'name', 'photoURL'])
+          && request.resource.data.deleted == true && request.resource.data.text == ''
+          && request.resource.data.name in [resource.data.name, '']
+          && request.resource.data.photoURL in [resource.data.photoURL, null])
+        // the author's new name or avatar is copied onto their comments
+        || (signedIn() && resource.data.uid == me()
+          && changed().hasOnly(['name', 'avatar', 'photoURL'])
+          && request.resource.data.name == get(userPath(me())).data.name
+          && request.resource.data.avatar == get(userPath(me())).data.avatar
+          && request.resource.data.photoURL == get(userPath(me())).data.photoURL)
+        // any verified reader likes or unlikes
+        || (verified() && changed().hasOnly(['likedBy'])
+          && likeToggled(resource.data.likedBy, request.resource.data.likedBy))
+        // a moderator hides or restores it
+        || (isAdmin() && changed().hasOnly(['hidden', 'text'])
+          && request.resource.data.hidden is bool && request.resource.data.text is string);
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------- Story likes ----------
+    match /stories/{storyId} {
+      allow read: if true;
+      allow create: if verified() && storyId.matches('^story-[0-9]{1,4}$')
+        && request.resource.data.keys().hasOnly(['likedBy'])
+        && request.resource.data.likedBy == [me()];
+      allow update: if verified() && changed().hasOnly(['likedBy'])
+        && likeToggled(resource.data.likedBy, request.resource.data.likedBy);
+    }
+
+    // ---------- Moderation ----------
+    match /admins/{uid} {
+      allow read: if signedIn() && me() == uid;
+      allow write: if false;
+    }
+    match /bans/{uid} {
+      allow read: if isAdmin() || (signedIn() && me() == uid);
+      allow create: if isAdmin() && uid != me()
+        && request.resource.data.keys().hasOnly(['by', 'at'])
+        && request.resource.data.by == me() && request.resource.data.at == request.time;
+      allow delete: if isAdmin();
+    }
+    match /modlog/{commentId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
