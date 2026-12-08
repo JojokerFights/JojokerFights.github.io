@@ -450,3 +450,27 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .like-btn svg { fill: none; stroke: currentColor; stroke-width: 2; color: var(--glow); }
 .like-btn[aria-pressed="true"] { border-color: var(--glow); background: color-mix(in srgb, var(--glow) 14%, transparent); }
 .like-btn[aria-pressed="true"] svg { fill: currentColor; }
+
+/* Reports (community.js) */
+.c-flag { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); font-size: .78rem; font-weight: 600; }
+.c-reported { cursor: default; font-style: italic; }
+.c-reported:hover { background: none; color: var(--muted); }
+.c-report { display: grid; gap: 10px; margin-top: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--mist); }
+.c-report fieldset { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
+.c-report legend { margin-bottom: 6px; padding: 0; font-weight: 600; font-size: .95rem; }
+.c-report .check { color: var(--ink); font-size: .93rem; }
+.c-report textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: 400 15px/1.45 var(--text); resize: vertical; }
+.c-flash > .c-body { background: color-mix(in srgb, var(--glow) 18%, transparent); border-radius: 12px; transition: background .6s; }
+.account-badge { position: absolute; top: -4px; inset-inline-end: -6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; border: 2px solid var(--bg); background: var(--danger); color: #fff; font: 700 .68rem/15px var(--text); text-align: center; }
+.modal { overflow: auto; }
+.reports { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+.reports h3 { font-size: 1.25rem; margin-bottom: .6em; }
+.report-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.report-item { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.report-item p { margin: 0 0 6px; }
+.report-where { font-size: .85rem; color: var(--muted); }
+.report-where b { color: var(--danger); }
+.report-text { overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: start; }
+.report-why { font-size: .88rem; color: var(--muted); }
+.report-notes { margin: 0 0 8px; padding-inline-start: 18px; font-size: .88rem; overflow-wrap: anywhere; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0 !important; }

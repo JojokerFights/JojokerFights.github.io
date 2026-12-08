@@ -24,6 +24,23 @@ const PHOTO_RE = /^https:\/\/lh[0-9]\.googleusercontent\.com\/.{1,500}$/;
 
 let A, F, auth, db; // Firebase Auth and Firestore modules, then their instances
 
+/* Pages with a comment thread load the full Firestore (live updates, ~190 KB);
+   the rest load Firestore Lite (~45 KB), which reads once instead of listening. */
+const LIVE = !!document.querySelector("#thread");
+const refreshers = new Set();
+
+/* Live listener on full pages; on lite pages one read now and again after refresh(). */
+function watch(ref, next, error) {
+  if (F.onSnapshot) return F.onSnapshot(ref, next, error);
+  let alive = true;
+  const load = () => (ref.type === "document" ? F.getDoc(ref) : F.getDocs(ref))
+    .then((snap) => { if (alive) next(snap); }, error || (() => {}));
+  load();
+  refreshers.add(load);
+  return () => { alive = false; refreshers.delete(load); };
+}
+function refresh() { refreshers.forEach((load) => load()); }
+
 const t = (key, vars) => site.t(key, vars);
 const esc = (s) => site.esc(s == null ? "" : String(s));
 
@@ -177,6 +194,11 @@ let watches = [];
 let generation = 0;
 let pendingName = ""; // the name typed on the sign-up form, used when the profile is created
 let bannedUids = new Set(); // for moderators
+let reports = [];           // for moderators: every open report
+let reportedComments = {};  // for moderators: the reported comments, by id (null once gone)
+let myReports = new Set();  // comment ids this reader has reported
+const REASONS = ["spam", "abuse", "spoiler", "other"];
+const FOCUS_KEY = "jojo-focus"; // a comment to scroll to after opening its page
 
 function stopWatches() {
   watches.forEach((stop) => stop());
@@ -188,6 +210,8 @@ async function onUser(user) {
   stopWatches();
   Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, banned: false, known: true });
   bannedUids = new Set();
+  reports = [];
+  myReports = new Set();
   changed();
   if (!user) return;
 
@@ -199,16 +223,27 @@ async function onUser(user) {
   try { await ensureProfile(user); } catch (e) { console.warn("[community] profile", e); }
   if (gen !== generation) return;
 
-  watches.push(F.onSnapshot(F.doc(db, "users", user.uid), (snap) => {
+  watches.push(watch(F.doc(db, "users", user.uid), (snap) => {
     me.profile = snap.exists() ? snap.data({ serverTimestamps: "estimate" }) : null;
     changed();
   }, () => {}));
-  watches.push(F.onSnapshot(F.doc(db, "bans", user.uid), (snap) => { me.banned = snap.exists(); changed(); }, () => {}));
+  watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.banned = snap.exists(); changed(); }, () => {}));
+  if (LIVE) {
+    watches.push(watch(F.query(F.collection(db, "reports"), F.where("uid", "==", user.uid)), (snap) => {
+      myReports = new Set(snap.docs.map((d) => d.data().comment));
+      changed();
+    }, () => {}));
+  }
   try { me.admin = (await F.getDoc(F.doc(db, "admins", user.uid))).exists(); } catch (e) { me.admin = false; }
   if (gen !== generation) return;
   if (me.admin) {
-    watches.push(F.onSnapshot(F.collection(db, "bans"), (snap) => {
+    watches.push(watch(F.collection(db, "bans"), (snap) => {
       bannedUids = new Set(snap.docs.map((d) => d.id));
+      changed();
+    }, () => {}));
+    watches.push(watch(F.collection(db, "reports"), (snap) => {
+      reports = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+      loadReportedComments();
       changed();
     }, () => {}));
   }
@@ -290,6 +325,61 @@ function changed() {
   });
 }
 
+/* ---------- Reports ---------- */
+
+function reportsFor(commentId) { return reports.filter((r) => r.comment === commentId); }
+function reportedIds() { return [...new Set(reports.map((r) => r.comment))]; }
+
+/* Moderators see a piece of each reported comment in their profile. */
+async function loadReportedComments() {
+  const missing = reportedIds().filter((id) => !(id in reportedComments));
+  if (!missing.length) return;
+  await Promise.all(missing.map(async (id) => {
+    try {
+      const snap = await F.getDoc(F.doc(db, "comments", id));
+      reportedComments[id] = snap.exists() ? snap.data() : null;
+    } catch (e) { reportedComments[id] = null; }
+  }));
+  changed();
+}
+
+/* Removes every report on a comment: after hiding it, or when the reports are dismissed. */
+function dismissReports(commentId, batch) {
+  const own = !batch;
+  batch = batch || F.writeBatch(db);
+  reportsFor(commentId).forEach((r) => batch.delete(F.doc(db, "reports", r.id)));
+  return own ? batch.commit().then(() => refresh()) : batch;
+}
+
+function threadLink(threadId) {
+  const m = /^story-(\d+)$/.exec(threadId || "");
+  if (!m) return { href: "about.html#discussion", title: t("auth.projectThread") };
+  const story = (window.JOJO_STORIES || []).find((st) => st.id === +m[1]);
+  const text = story && (story[site.lang()] || story.ru);
+  return { href: "story.html#story-" + m[1], title: text ? text.title : threadId };
+}
+
+function reportsHTML() {
+  const ids = reportedIds();
+  let html = '<section class="reports" aria-labelledby="reports-title"><h3 id="reports-title">' + esc(t("auth.reportsTitle")) + "</h3>";
+  if (!ids.length) return html + '<p class="modal-lede">' + esc(t("auth.reportsNone")) + "</p></section>";
+  html += '<ul class="report-list">' + ids.map((id) => {
+    const list = reportsFor(id);
+    const c = reportedComments[id];
+    const link = threadLink(list[0].thread);
+    const reasons = REASONS.filter((r) => list.some((x) => x.reason === r))
+      .map((r) => { const n = list.filter((x) => x.reason === r).length; return t("c.reason." + r) + (n > 1 ? " ×" + n : ""); }).join(", ");
+    const notes = list.filter((x) => x.note).map((x) => '<li>«' + esc(x.note) + "»</li>").join("");
+    const excerpt = c === undefined ? "…" : !c || c.deleted ? t("c.commentGone") : c.hidden ? t("c.hidden") : (c.name + ": " + c.text).slice(0, 140);
+    return '<li class="report-item"><p class="report-where">' + esc(link.title) + ' · <b>' + esc(plural("c.flags", list.length)) + "</b></p>" +
+      '<p class="report-text">' + esc(excerpt) + "</p>" +
+      '<p class="report-why">' + esc(reasons) + "</p>" + (notes ? '<ul class="report-notes">' + notes + "</ul>" : "") +
+      '<p class="report-actions"><a class="btn btn-quiet btn-sm" href="' + link.href + '" data-focus="' + id + '">' + esc(t("auth.reportsOpen")) + "</a>" +
+      '<button class="btn btn-quiet btn-sm" type="button" data-act="dismiss" data-id="' + id + '">' + esc(t("c.dismiss")) + "</button></p></li>";
+  }).join("") + "</ul></section>";
+  return html;
+}
+
 /* ---------- Header: sign-in button or avatar ---------- */
 
 function renderAccount() {
@@ -301,9 +391,12 @@ function renderAccount() {
     return;
   }
   const name = (me.profile && me.profile.name) || "";
-  slot.innerHTML = '<button class="account-btn" type="button" data-act="profile" aria-label="' + esc(t("auth.profileOf", { name })) +
+  const open = me.admin ? reportedIds().length : 0;
+  const label = t("auth.profileOf", { name }) + (open ? ", " + t("auth.reportsBadge", { n: open }) : "");
+  slot.innerHTML = '<button class="account-btn" type="button" data-act="profile" aria-label="' + esc(label) +
     '" title="' + esc(name) + '">' + avatarHTML(Object.assign({ uid: me.user.uid }, me.profile)) +
-    (me.verified ? "" : '<span class="account-dot" aria-hidden="true"></span>') + "</button>";
+    (open ? '<span class="account-badge" aria-hidden="true">' + (open > 99 ? "99+" : open) + "</span>"
+      : me.verified ? "" : '<span class="account-dot" aria-hidden="true"></span>') + "</button>";
 }
 
 /* ---------- Dialog: sign in, sign up, reset, verify, profile, delete ---------- */
@@ -390,6 +483,7 @@ const VIEWS = {
       (me.verified ? "" : ' <span class="badge">' + esc(t("auth.unverified")) + "</span>") + "</p>" +
       (me.verified ? "" : go("verify", "auth.verifyOpen")) + "</div>" +
       status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.save")) + "</button></form>" +
+      (me.admin ? reportsHTML() : "") +
       '<div class="modal-foot"><button class="btn btn-quiet" type="button" data-act="signout">' + esc(t("auth.signout")) + "</button>" +
       go("delete", "auth.deleteLink") + "</div>";
   },
@@ -424,6 +518,7 @@ const dialog = {
     el.addEventListener("submit", (e) => { e.preventDefault(); this.submit(e.target); });
     el.addEventListener("input", (e) => {
       this.dirty = true;
+      e.target.setAttribute("data-typed", "");
       if (e.target.name === "name" || e.target.name === "avatar") this.draft[e.target.name] = e.target.value;
     });
     el.addEventListener("change", (e) => { if (e.target.name === "avatar") this.draft.avatar = e.target.value; });
@@ -442,15 +537,17 @@ const dialog = {
 
   show(view, keep) {
     const values = keep ? this.values() : {};
+    const said = keep ? ["[data-error]", "[data-note]"].map((sel) => { const el = this.el.querySelector(sel); return el ? el.textContent : ""; }) : null;
     if (!keep) { this.dirty = false; if (view !== this.view) this.draft = {}; }
     this.view = view;
     this.el.querySelector(".modal-close").setAttribute("aria-label", t("auth.close"));
     this.el.querySelector(".modal-body").innerHTML = VIEWS[view]();
     Object.keys(values).forEach((name) => {
       const input = this.el.querySelector('input[name="' + name + '"]:not([type=radio])');
-      if (input && input.type !== "checkbox") input.value = values[name];
+      if (input && input.type !== "checkbox") { input.value = values[name]; input.setAttribute("data-typed", ""); }
       else if (input) input.checked = values[name];
     });
+    if (said) this.setStatus(said[0], said[1]); // a re-render keeps the message on screen
     if (!keep) {
       const first = this.el.querySelector(".modal-body input:not([type=radio]):not([type=checkbox]), .modal-body .btn");
       if (first) first.focus();
@@ -459,7 +556,7 @@ const dialog = {
 
   values() {
     const out = {};
-    this.el.querySelectorAll(".modal-body input:not([type=radio])").forEach((i) => { out[i.name] = i.type === "checkbox" ? i.checked : i.value; });
+    this.el.querySelectorAll(".modal-body input[data-typed]:not([type=radio]), .modal-body input[type=checkbox]").forEach((i) => { out[i.name] = i.type === "checkbox" ? i.checked : i.value; });
     return out;
   },
 
@@ -494,6 +591,7 @@ const dialog = {
       if (this.el.isConnected) {
         this.el.querySelectorAll("button").forEach((b) => { b.disabled = false; });
         if (button) button.removeAttribute("aria-busy");
+        this.refresh(); // catch up with changes that arrived while busy
       }
     }
   },
@@ -547,6 +645,7 @@ const dialog = {
       if (name.length < 2 || name.length > 40) fail("err.name");
       const checked = form.querySelector('input[name="avatar"]:checked');
       await saveProfile(name, checked ? checked.value : "sigil-0");
+      refresh();
       this.dirty = false;
       this.draft = {};
       this.setStatus("", t("auth.saved"));
@@ -573,6 +672,9 @@ const dialog = {
       await sendVerification(auth.currentUser);
       this.setStatus("", t("auth.verifySent"));
     });
+    if (name === "dismiss") {
+      return this.run(button, () => dismissReports(button.getAttribute("data-id")).then(() => toast(t("c.dismissDone"))));
+    }
     if (name === "signout") {
       await A.signOut(auth);
       this.close();
@@ -610,6 +712,10 @@ async function deleteAccount(password) {
       await inBatches(liked.docs, (batch, d) => batch.update(d.ref, { likedBy: F.arrayRemove(uid) }));
     } catch (e) { console.warn("[community] likes", e); }
   }
+  try {
+    const filed = await F.getDocs(F.query(F.collection(db, "reports"), F.where("uid", "==", uid)));
+    await inBatches(filed.docs, (batch, d) => batch.delete(d.ref));
+  } catch (e) { console.warn("[community] reports", e); }
   await F.deleteDoc(F.doc(db, "users", uid));
   await A.deleteUser(user);
 }
@@ -629,7 +735,7 @@ let likesSent = "";
 const liking = {};
 
 function watchStoryLikes() {
-  F.onSnapshot(F.collection(db, "stories"), (snap) => {
+  watch(F.collection(db, "stories"), (snap) => {
     storyLikes = {};
     snap.forEach((d) => { storyLikes[d.id] = d.data().likedBy || []; });
     pushStoryLikes();
@@ -656,6 +762,11 @@ async function toggleStoryLike(id) {
   const uid = me.user.uid;
   const ref = F.doc(db, "stories", id);
   const list = storyLikes[id];
+  if (me.banned && !(list && list.indexOf(uid) >= 0)) {
+    liking[id] = false;
+    toast(t("c.bannedLike"));
+    return;
+  }
   try {
     if (!list) {
       try { await F.setDoc(ref, { likedBy: [uid] }); } catch (e) { await F.updateDoc(ref, { likedBy: F.arrayUnion(uid) }); }
@@ -680,6 +791,8 @@ const thread = {
   reply: null,    // id of the top-level comment being answered
   edit: null,     // id of the comment being edited
   confirm: null,  // { id, act } awaiting "yes"
+  report: null,   // id of the comment being reported
+  flash: null,    // id of the comment highlighted after "Open"
   drafts: {},
   notes: {},      // form key → message under the form
   busy: {},
@@ -688,7 +801,14 @@ const thread = {
     if (!this.box) return;
     this.box.innerHTML = '<p class="c-count" aria-live="polite"></p><div class="c-new"></div><ol class="c-list"></ol>';
     this.box.addEventListener("click", (e) => this.click(e));
-    this.box.addEventListener("submit", (e) => { e.preventDefault(); this.submit(e.target); });
+    this.box.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (e.target.hasAttribute("data-report")) this.sendReport(e.target); else this.submit(e.target);
+    });
+    this.box.addEventListener("change", (e) => {
+      const form = e.target.closest("[data-report]");
+      if (form && e.target.name === "reason") this.drafts[this.id + ":report:" + form.getAttribute("data-report") + ":reason"] = e.target.value;
+    });
     this.box.addEventListener("input", (e) => {
       const key = e.target.getAttribute("data-draft");
       if (!key) return;
@@ -805,12 +925,13 @@ const thread = {
     }
     this.preserve(list, tops.map((c) => {
       const kids = (replies[c.id] || []).filter(shown).sort(byTime);
-      return '<li class="c-item" data-id="' + c.id + '">' + this.commentHTML(c, true) +
-        (kids.length ? '<ol class="c-replies">' + kids.map((r) => '<li class="c-item" data-id="' + r.id + '">' + this.commentHTML(r, false) + "</li>").join("") + "</ol>" : "") +
+      return '<li class="c-item' + (this.flash === c.id ? " c-flash" : "") + '" data-id="' + c.id + '">' + this.commentHTML(c, true) +
+        (kids.length ? '<ol class="c-replies">' + kids.map((r) => '<li class="c-item' + (this.flash === r.id ? " c-flash" : "") + '" data-id="' + r.id + '">' + this.commentHTML(r, false) + "</li>").join("") + "</ol>" : "") +
         (this.reply === c.id && me.verified && !me.banned
           ? '<div class="c-reply-form">' + this.form(this.id + ":reply:" + c.id, { label: "c.replyLabel", submit: "c.send", cancel: true, rows: 2 }) + "</div>" : "") +
         "</li>";
     }).join(""));
+    this.focusPending();
   },
 
   commentHTML(c, top) {
@@ -831,6 +952,13 @@ const thread = {
     }
     if (mine && !me.banned) actions += '<button class="c-act" type="button" data-c="edit">' + esc(t("c.edit")) + "</button>";
     if (mine) actions += '<button class="c-act" type="button" data-c="delete">' + esc(t("c.delete")) + "</button>";
+    if (!mine && !me.banned) {
+      actions += myReports.has(c.id)
+        ? '<span class="c-act c-reported">' + esc(t("c.reported")) + "</span>"
+        : '<button class="c-act" type="button" data-c="report">' + esc(t("c.report")) + "</button>";
+    }
+    const flags = me.admin ? reportsFor(c.id).length : 0;
+    if (flags) actions += '<button class="c-act c-mod" type="button" data-c="dismiss">' + esc(t("c.dismiss")) + "</button>";
     if (me.admin && !mine) {
       actions += '<button class="c-act c-mod" type="button" data-c="hide">' + esc(t("c.hide")) + "</button>";
       actions += bannedUids.has(c.uid)
@@ -850,13 +978,75 @@ const thread = {
         '<button class="btn btn-danger btn-sm" type="button" data-c="yes">' + esc(t(this.confirm.act === "ban" ? "c.ban" : "c.delete")) + "</button>" +
         '<button class="btn btn-quiet btn-sm" type="button" data-c="no">' + esc(t("auth.cancel")) + "</button></div>";
     }
+    if (this.report === c.id) confirm += this.reportForm(c.id);
     const note = this.notes[c.id] ? '<p class="c-hint c-error" role="alert">' + esc(this.notes[c.id]) + "</p>" : "";
+    const why = flags ? REASONS.filter((r) => reportsFor(c.id).some((x) => x.reason === r)).map((r) => t("c.reason." + r)).join(", ") : "";
     return '<article class="c-body' + (c.pending ? " c-pending" : "") + '">' + avatarHTML(c) +
       '<div class="c-main"><header class="c-meta"><b class="c-name">' + esc(c.name) + "</b>" +
       (mine ? '<span class="c-you">' + esc(t("c.you")) + "</span>" : "") +
+      (flags ? '<span class="c-flag" title="' + esc(why) + '">⚑ ' + esc(plural("c.flags", flags)) + "</span>" : "") +
       '<time datetime="' + new Date(ms).toISOString() + '" data-ts="' + ms + '" title="' + esc(fullTime(ms)) + '">' + esc(relTime(ms)) + "</time>" +
       (c.editedAt ? '<span class="c-edited">' + esc(t("c.edited")) + "</span>" : "") + "</header>" +
       body + (this.edit === c.id ? "" : '<div class="c-actions">' + actions + "</div>") + confirm + note + "</div></article>";
+  },
+
+  reportForm(id) {
+    const key = this.id + ":report:" + id;
+    return '<form class="c-report" data-report="' + id + '"><fieldset><legend>' + esc(t("c.reportTitle")) + "</legend>" +
+      REASONS.map((r) => '<label class="check"><input type="radio" name="reason" value="' + r + '"' +
+        (this.drafts[key + ":reason"] === r ? " checked" : "") + "> <span>" + esc(t("c.reason." + r)) + "</span></label>").join("") +
+      "</fieldset>" +
+      '<textarea data-draft="' + key + '" rows="2" maxlength="300" aria-label="' + esc(t("c.reportNote")) + '" placeholder="' + esc(t("c.reportNote")) + '"></textarea>' +
+      '<div class="c-form-row"><span class="c-hint" role="status"></span>' +
+      '<button class="btn btn-quiet btn-sm" type="button" data-c="noreport">' + esc(t("auth.cancel")) + "</button>" +
+      '<button class="btn btn-danger btn-sm" type="submit">' + esc(t("c.reportSend")) + "</button></div></form>";
+  },
+
+  async sendReport(form) {
+    const id = form.getAttribute("data-report");
+    const c = this.find(id);
+    const key = this.id + ":report:" + id;
+    const hint = form.querySelector(".c-hint");
+    const button = form.querySelector('[type="submit"]');
+    const picked = form.querySelector('input[name="reason"]:checked');
+    if (!c || !canWrite() || this.busy[key]) return;
+    if (!picked) { hint.textContent = t("c.reportPick"); hint.classList.add("c-error"); return; }
+    this.busy[key] = true;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    try {
+      const uid = me.user.uid;
+      await F.setDoc(F.doc(db, "reports", id + "_" + uid), {
+        comment: id, thread: c.thread, uid, reason: picked.value,
+        note: (this.drafts[key] || "").trim().slice(0, 300), at: F.serverTimestamp()
+      });
+      myReports.add(id);
+      delete this.drafts[key];
+      delete this.drafts[key + ":reason"];
+      this.report = null;
+      this.renderList();
+      toast(t("c.reportThanks"));
+    } catch (e) {
+      hint.textContent = errorText(e);
+      hint.classList.add("c-error");
+    } finally {
+      delete this.busy[key];
+      if (form.isConnected) { button.disabled = false; button.removeAttribute("aria-busy"); }
+    }
+  },
+
+  /* After "Open" in a moderator's report list: scroll to the comment once it is shown. */
+  focusPending() {
+    let id = null;
+    try { id = sessionStorage.getItem(FOCUS_KEY); } catch (e) { /* storage off */ }
+    if (!id || !this.box) return;
+    const item = this.box.querySelector('.c-item[data-id="' + id + '"]');
+    if (!item) return;
+    try { sessionStorage.removeItem(FOCUS_KEY); } catch (e) { /* storage off */ }
+    item.scrollIntoView({ behavior: "smooth", block: "center" });
+    this.flash = id; // kept through re-renders for a moment
+    item.classList.add("c-flash");
+    setTimeout(() => { this.flash = null; this.renderList(); }, 2500);
   },
 
   tick() {
@@ -887,12 +1077,14 @@ const thread = {
       return;
     }
     if (act === "no") { this.confirm = null; this.renderList(); return; }
+    if (act === "noreport") { this.report = null; this.renderList(); return; }
     if (!c) return;
 
     if (act === "like") {
       if (!canWrite() || this.busy[id]) return;
       const uid = me.user.uid;
       const liked = (c.likedBy || []).indexOf(uid) >= 0;
+      if (!liked && me.banned) { toast(t("c.bannedLike")); return; }
       return this.write(id, () => F.updateDoc(F.doc(db, "comments", id), { likedBy: liked ? F.arrayRemove(uid) : F.arrayUnion(uid) }));
     }
     if (act === "reply") {
@@ -916,6 +1108,16 @@ const thread = {
       return;
     }
     if (act === "delete" || act === "ban") { this.confirm = { id, act }; this.renderList(); return; }
+    if (act === "report") {
+      if (!canWrite()) return;
+      this.report = id;
+      this.confirm = null;
+      this.renderList();
+      const first = this.box.querySelector('.c-report input[name="reason"]');
+      if (first) first.focus();
+      return;
+    }
+    if (act === "dismiss") return this.write(id, () => dismissReports(id), "c.dismissDone");
     if (act === "yes") {
       const what = this.confirm && this.confirm.act;
       this.confirm = null;
@@ -929,6 +1131,7 @@ const thread = {
         const batch = F.writeBatch(db);
         batch.set(F.doc(db, "modlog", id), { text: c.text, uid: c.uid, name: c.name, thread: c.thread, by: me.user.uid, at: F.serverTimestamp() });
         batch.update(F.doc(db, "comments", id), { hidden: true, text: "" });
+        dismissReports(id, batch); // hidden means handled
         return batch.commit();
       });
     }
@@ -1017,6 +1220,19 @@ const thread = {
 /* ---------- Wiring ---------- */
 
 document.addEventListener("click", (e) => {
+  const focusLink = e.target.closest("a[data-focus]");
+  if (focusLink) {
+    try { sessionStorage.setItem(FOCUS_KEY, focusLink.getAttribute("data-focus")); } catch (err) { /* storage off */ }
+    const target = new URL(focusLink.href, location.href);
+    if (target.pathname === location.pathname && target.hash === location.hash) {
+      e.preventDefault(); // already on that page
+      dialog.close();
+      thread.focusPending();
+    } else {
+      dialog.close();
+    }
+    return;
+  }
   const like = e.target.closest("[data-like-story]");
   if (like) { e.preventDefault(); toggleStoryLike(like.getAttribute("data-like-story")); return; }
   const goBtn = e.target.closest("[data-go]");
@@ -1041,7 +1257,7 @@ async function main() {
   const [app, authMod, storeMod] = await Promise.all([
     import(SDK + "firebase-app.js"),
     import(SDK + "firebase-auth.js"),
-    import(SDK + "firebase-firestore.js")
+    import(SDK + (LIVE ? "firebase-firestore.js" : "firebase-firestore-lite.js"))
   ]);
   A = authMod;
   F = storeMod;
