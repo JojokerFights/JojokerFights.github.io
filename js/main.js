@@ -28,9 +28,9 @@
   var talesReady = !((config.firebase || {}).apiKey && (config.firebase || {}).projectId); // nothing to wait for without Firebase
   var viewer = { uid: null, admin: false };
   var ART = window.JOJO_ART || null;
-  // Russian taken from the page: plain text and our own HTML (data-i18n-html) are kept apart,
-  // so text read from the page is only ever written back as text.
-  var ruText = {}, ruHtml = {};
+  // Russian taken from the page. Text is only ever written back as text; the Russian
+  // of data-i18n-html elements is kept as copies of their nodes, never as an HTML string.
+  var ruText = {}, ruNodes = {};
   var currentLang = "ru";
   var root = document.documentElement;
 
@@ -127,7 +127,7 @@
       ruText[el.getAttribute("data-i18n")] = el.textContent;
     });
     document.querySelectorAll("[data-i18n-html]").forEach(function (el) {
-      ruHtml[el.getAttribute("data-i18n-html")] = el.innerHTML;
+      ruNodes[el.getAttribute("data-i18n-html")] = Array.prototype.map.call(el.childNodes, function (n) { return n.cloneNode(true); });
     });
     document.querySelectorAll("[data-i18n-attr]").forEach(function (el) {
       parseAttrSpec(el.getAttribute("data-i18n-attr")).forEach(function (p) {
@@ -144,15 +144,26 @@
     return s;
   }
 
-  function lookup(key, html) {
-    var ru = html ? ruHtml : ruText;
-    if (currentLang === "ru") return ru[key];
+  function lookup(key) {
+    if (currentLang === "ru") return ruText[key];
     var value = (dict[currentLang] || {})[key];
     if (value == null) {
       console.warn("[i18n] missing " + currentLang + " key:", key);
-      return ru[key];
+      return ruText[key];
     }
     return value;
+  }
+
+  /* Elements with links inside: our own HTML from translations.js, or the page's Russian nodes. */
+  function translateHtml(el) {
+    var key = el.getAttribute("data-i18n-html");
+    var value = currentLang === "ru" ? null : (dict[currentLang] || {})[key];
+    if (value != null) { el.innerHTML = value; return; }
+    if (currentLang !== "ru") console.warn("[i18n] missing " + currentLang + " key:", key);
+    var nodes = ruNodes[key];
+    if (!nodes) return;
+    while (el.firstChild) el.removeChild(el.firstChild);
+    nodes.forEach(function (n) { el.appendChild(n.cloneNode(true)); });
   }
 
   function applyLanguage(lang) {
@@ -164,10 +175,7 @@
       var v = lookup(el.getAttribute("data-i18n"));
       if (v != null) el.textContent = v;
     });
-    document.querySelectorAll("[data-i18n-html]").forEach(function (el) {
-      var v = lookup(el.getAttribute("data-i18n-html"), true);
-      if (v != null) el.innerHTML = v;
-    });
+    document.querySelectorAll("[data-i18n-html]").forEach(translateHtml);
     document.querySelectorAll("[data-i18n-attr]").forEach(function (el) {
       parseAttrSpec(el.getAttribute("data-i18n-attr")).forEach(function (p) {
         var v = lookup(p.key);
