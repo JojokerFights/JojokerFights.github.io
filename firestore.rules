@@ -12,6 +12,8 @@ rules_version = '2';
 //   bans/{uid}          blocked readers; written by moderators
 //   modlog/{commentId}  the original text of a hidden comment, moderators only
 //   reports/{commentId_uid}  a reader's report on a comment: reason and an optional note
+//   submissions/{id}    a reader's story waiting for a moderator (or sent back with a reason)
+//   tales/{id}          published reader stories; the sample stories live in the site's code
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -28,7 +30,20 @@ service cloud.firestore {
     function validAvatar(a) { return a in ['sigil-0', 'sigil-1', 'sigil-2', 'sigil-3', 'sigil-4', 'sigil-5', 'sigil-6', 'sigil-7', 'photo']; }
     function validPhoto(p) { return p == null || (p is string && p.matches('^https://lh[0-9]\\.googleusercontent\\.com/.{1,500}$')); }
     function validText(t) { return t is string && t.trim().size() >= 1 && t.size() <= 2000; }
-    function validThread(t) { return t is string && t.matches('^(story-[0-9]{1,4}|project)$'); }
+    // Sample stories are story-1, story-2…; readers' published stories are tale-<20-character id>.
+    function storyKey(k) { return k is string && k.matches('^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$'); }
+    function validThread(t) { return storyKey(t) || t == 'project'; }
+
+    // A story's content, the same for a submission and a published tale.
+    function validContent(d) {
+      return d.lang in ['ru', 'en', 'he'] && d.genre in ['epic', 'fairy', 'dark', 'myth']
+        && d.title is string && d.title.trim().size() >= 3 && d.title.size() <= 120
+        && d.summary is string && d.summary.trim().size() >= 20 && d.summary.size() <= 400
+        && d.body is string && d.body.trim().size() >= 300 && d.body.size() <= 100000
+        && d.sourceType in ['own', 'folk', 'retelling', 'translation']
+        && d.sourceNote is string && d.sourceNote.size() <= 300
+        && (d.sourceType == 'own' || d.sourceNote.trim().size() >= 3);
+    }
 
     // A like list may change only by the signed-in reader adding or removing themselves.
     // Blocked readers may take their likes back but not add new ones.
@@ -46,21 +61,23 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if true;
       allow create: if signedIn() && me() == uid
-        && request.resource.data.keys().hasOnly(['name', 'avatar', 'photoURL', 'createdAt', 'lastCommentAt'])
+        && request.resource.data.keys().hasOnly(['name', 'avatar', 'photoURL', 'createdAt', 'lastCommentAt', 'lastSubmitAt'])
         && request.resource.data.keys().hasAll(['name', 'avatar', 'photoURL', 'createdAt'])
         && validName(request.resource.data.name)
         && validAvatar(request.resource.data.avatar)
         && validPhoto(request.resource.data.photoURL)
         && (request.resource.data.avatar != 'photo' || request.resource.data.photoURL != null)
         && request.resource.data.createdAt == request.time
-        && (!('lastCommentAt' in request.resource.data) || request.resource.data.lastCommentAt == request.time);
+        && (!('lastCommentAt' in request.resource.data) || request.resource.data.lastCommentAt == request.time)
+        && (!('lastSubmitAt' in request.resource.data) || request.resource.data.lastSubmitAt == request.time);
       allow update: if signedIn() && me() == uid
-        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt'])
+        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt'])
         && validName(request.resource.data.name)
         && validAvatar(request.resource.data.avatar)
         && validPhoto(request.resource.data.photoURL)
         && (request.resource.data.avatar != 'photo' || request.resource.data.photoURL != null)
-        && (!('lastCommentAt' in changed()) || request.resource.data.lastCommentAt == request.time);
+        && (!('lastCommentAt' in changed()) || request.resource.data.lastCommentAt == request.time)
+        && (!('lastSubmitAt' in changed()) || request.resource.data.lastSubmitAt == request.time);
       allow delete: if signedIn() && me() == uid;
     }
 
@@ -124,7 +141,7 @@ service cloud.firestore {
     // ---------- Story likes ----------
     match /stories/{storyId} {
       allow read: if true;
-      allow create: if verified() && !banned() && storyId.matches('^story-[0-9]{1,4}$')
+      allow create: if verified() && !banned() && storyKey(storyId)
         && request.resource.data.keys().hasOnly(['likedBy'])
         && request.resource.data.likedBy == [me()];
       allow update: if verified() && changed().hasOnly(['likedBy'])
@@ -166,6 +183,61 @@ service cloud.firestore {
         && target().uid != me()
         && target().thread == request.resource.data.thread
         && target().deleted == false && target().hidden == false;
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+    }
+
+    // ---------- Readers' stories ----------
+    // A reader sends a story; it waits in submissions until a moderator publishes it
+    // (it moves to tales) or sends it back with a reason. Editing a published tale is a
+    // new submission naming it in storyId; readers keep seeing the published version.
+    // At most one send a minute (the same batch stamps users/{uid}.lastSubmitAt).
+    function submitPaced() {
+      return getAfter(userPath(me())).data.lastSubmitAt == request.time
+        && (!('lastSubmitAt' in get(userPath(me())).data)
+            || request.time > get(userPath(me())).data.lastSubmitAt + duration.value(60, 's'));
+    }
+    function validSubmission(d) {
+      return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
+        && validContent(d)
+        && d.uid == me() && d.authorName == get(userPath(me())).data.name
+        && d.status == 'pending' && d.reason == '' && d.updatedAt == request.time
+        && (d.storyId == null
+            || (d.storyId is string && get(/databases/$(database)/documents/tales/$(d.storyId)).data.uid == me()));
+    }
+    match /submissions/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow create: if verified() && !banned() && id.matches('^[A-Za-z0-9]{20}$')
+        && validSubmission(request.resource.data)
+        && request.resource.data.createdAt == request.time && submitPaced();
+      allow update: if
+        // the author changes it and sends it again
+        (verified() && !banned() && resource.data.uid == me()
+          && validSubmission(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.storyId == resource.data.storyId
+          && submitPaced())
+        // a moderator sends it back with a reason
+        || (isAdmin() && changed().hasOnly(['status', 'reason'])
+          && request.resource.data.status == 'rejected'
+          && request.resource.data.reason is string
+          && request.resource.data.reason.trim().size() >= 3 && request.resource.data.reason.size() <= 500);
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+    }
+
+    match /tales/{id} {
+      allow read: if true;
+      // only moderators publish (from a submission)
+      allow create, update: if isAdmin() && id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt'])
+        && validContent(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+      // the author's new name is copied onto their tales
+      allow update: if signedIn() && resource.data.uid == me()
+        && changed().hasOnly(['authorName'])
+        && request.resource.data.authorName == get(userPath(me())).data.name;
+      // the author may take their story down
       allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
     }
   }

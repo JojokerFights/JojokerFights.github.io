@@ -22,6 +22,11 @@
   var config = window.JOJO_CONFIG || {};
   var dict = window.JOJO_I18N || {};
   var STORIES = window.JOJO_STORIES || [];
+  // Sample stories are "story-N"; readers' stories, loaded by community.js, are "tale-<id>".
+  STORIES.forEach(function (st) { st.key = "story-" + st.id; st.seed = st.id; });
+  var SAMPLES = STORIES.slice();
+  var talesReady = !((config.firebase || {}).apiKey && (config.firebase || {}).projectId); // nothing to wait for without Firebase
+  var viewer = { uid: null, admin: false };
   var ART = window.JOJO_ART || null;
   var ruFromPage = {};
   var currentLang = "ru";
@@ -84,6 +89,7 @@
       '<p>© ' + new Date().getFullYear() + ' <span dir="ltr">JoJo ING</span> — <span data-i18n="footer.tagline">Фэнтези-форум историй и легенд</span></p>' +
       "<ul>" +
       '<li><a href="stories.html" data-i18n="nav.stories">Истории</a></li>' +
+      '<li><a href="add.html" data-i18n="footer.add">Добавить историю</a></li>' +
       '<li><a href="about.html" data-i18n="nav.about">О проекте</a></li>' +
       '<li><a href="rules.html" data-i18n="footer.rules">Правила сообщества</a></li>' +
       '<li><a href="privacy.html" data-i18n="footer.privacy">Конфиденциальность</a></li>' +
@@ -228,6 +234,10 @@
     var own = story[currentLang] || {};
     return own[name] != null ? own[name] : (story.ru || {})[name];
   }
+  function langAttrs(story) {
+    return story.tale ? ' lang="' + story.lang + '" dir="' + (story.lang === "he" ? "rtl" : "ltr") + '"' : "";
+  }
+  var LANG_LABEL = { ru: "RU", en: "EN", he: "עב" };
   function localDate(iso) {
     var p = iso.split("-");
     return new Date(+p[0], +p[1] - 1, +p[2]);
@@ -245,11 +255,31 @@
     return t(key, { n: nStories });
   }
   // Sample counts until community.js reports the real ones (setLikes below).
-  var liveLikes = false, myLikes = {};
+  var liveLikes = false, myLikes = {}, likeCounts = {};
+  function isoDay(ms) {
+    var d = new Date(ms);
+    return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  }
+  function taleSeed(id) {
+    var h = 7;
+    for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 1000003;
+    return h + 1;
+  }
+  function taleStory(d) {
+    var words = String(d.body).split(/\s+/).filter(Boolean).length;
+    var paragraphs = String(d.body).split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean);
+    var published = d.published || Date.now();
+    return {
+      key: "tale-" + d.id, id: d.id, tale: true, seed: taleSeed(d.id), lang: d.lang, genre: d.genre,
+      date: isoDay(published), time: published, minutes: Math.max(1, Math.round(words / 180)), likes: 0,
+      uid: d.uid, sourceType: d.sourceType, sourceNote: d.sourceNote || "",
+      ru: { title: d.title, author: d.authorName, text: d.summary, body: paragraphs }
+    };
+  }
   function likesHTML(story, asButton) {
     var label = esc(t("meta.likes", { n: story.likes }));
     if (asButton && liveLikes) {
-      return '<button class="likes like-btn" type="button" data-like-story="story-' + story.id + '" aria-pressed="' + !!myLikes["story-" + story.id] +
+      return '<button class="likes like-btn" type="button" data-like-story="' + story.key + '" aria-pressed="' + !!myLikes[story.key] +
         '" aria-label="' + label + '" title="' + esc(t("c.like")) + '">' + ICONS.heart + story.likes + "</button>";
     }
     return '<span class="likes" aria-label="' + label + '">' + ICONS.heart + story.likes + "</span>";
@@ -258,13 +288,16 @@
     return '<div class="meta"><span class="author">' + esc(field(story, "author")) + "</span>" +
       "<span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story) + "</div>";
   }
-  function cardHTML(story) {
-    return '<a class="card" href="story.html#story-' + story.id + '">' +
-      '<div class="card-art">' + (ART ? ART.cover(story.genre, story.id, 400, 220) : "") + "</div>" +
-      '<div class="card-body"><span class="genre g-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</span>" +
-      "<h3>" + esc(field(story, "title")) + "</h3><p>" + esc(field(story, "text")) + "</p>" + metaHTML(story) + "</div></a>";
+  function langBadge(story) {
+    return story.tale ? '<span class="lang-badge" lang="' + story.lang + '" title="' + esc(t("lang." + story.lang)) + '">' + LANG_LABEL[story.lang] + "</span>" : "";
   }
-  function newestFirst(a, b) { return localDate(b.date) - localDate(a.date); }
+  function cardHTML(story) {
+    return '<a class="card" href="story.html#' + story.key + '">' +
+      '<div class="card-art">' + (ART ? ART.cover(story.genre, story.seed, 400, 220) : "") + "</div>" +
+      '<div class="card-body"><span class="card-tags"><span class="genre g-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</span>" + langBadge(story) + "</span>" +
+      "<h3" + langAttrs(story) + ">" + esc(field(story, "title")) + "</h3><p" + langAttrs(story) + ">" + esc(field(story, "text")) + "</p>" + metaHTML(story) + "</div></a>";
+  }
+  function newestFirst(a, b) { return localDate(b.date) - localDate(a.date) || (b.time || 0) - (a.time || 0); }
 
   /* Home: the newest stories. */
   function initLatest() {
@@ -297,26 +330,30 @@
     var chipsBox = document.querySelector("[data-chips]");
     var line = document.querySelector("[data-results]");
     var empty = document.querySelector("[data-empty]");
+    var langSel = document.querySelector("#story-lang");
 
     // The genre lives in the address (#genre-epic); a search typed on the home
     // page arrives through sessionStorage, the chosen sort is kept there too.
     var params = new URLSearchParams(location.search);
     var hashGenre = (location.hash.match(/^#genre-(\w+)$/) || [])[1];
-    var handoff = "", savedSort = null;
+    var handoff = "", savedSort = null, savedLang = null;
     try {
       handoff = sessionStorage.getItem("jojo-q") || "";
       sessionStorage.removeItem("jojo-q");
       savedSort = sessionStorage.getItem("jojo-sort");
+      savedLang = sessionStorage.getItem("jojo-text-lang");
     } catch (e) { /* storage unavailable */ }
     var genre0 = hashGenre || params.get("genre");
     var sort0 = params.get("sort") || savedSort;
     var state = {
       q: params.get("q") || handoff,
       genre: GENRES.indexOf(genre0) >= 0 ? genre0 : "all",
-      sort: SORTS[sort0] ? sort0 : "new"
+      sort: SORTS[sort0] ? sort0 : "new",
+      lang: LANGS.indexOf(savedLang) >= 0 ? savedLang : "all"
     };
     input.value = state.q;
     sortSel.value = state.sort;
+    if (langSel) langSel.value = state.lang;
 
     function matches(story, q) {
       if (!q) return true;
@@ -325,14 +362,18 @@
     }
 
     function syncUrl() {
-      try { sessionStorage.setItem("jojo-sort", state.sort); } catch (e) { /* storage unavailable */ }
+      try {
+        sessionStorage.setItem("jojo-sort", state.sort);
+        sessionStorage.setItem("jojo-text-lang", state.lang);
+      } catch (e) { /* storage unavailable */ }
       var target = location.pathname + (state.genre !== "all" ? "#genre-" + state.genre : "");
       try { history.replaceState(null, "", target); } catch (e) { /* sandboxed frame */ }
     }
 
     function draw() {
       var q = normalize(state.q);
-      var found = STORIES.filter(function (s) { return matches(s, q); });
+      // Samples are written in every language, so they pass any language filter.
+      var found = STORIES.filter(function (s) { return matches(s, q) && (state.lang === "all" || !s.tale || s.lang === state.lang); });
       var shown = found.filter(function (s) { return state.genre === "all" || s.genre === state.genre; }).sort(SORTS[state.sort]);
 
       chipsBox.innerHTML = ["all"].concat(GENRES).map(function (g) {
@@ -355,6 +396,7 @@
     input.closest("form").addEventListener("submit", function (e) { e.preventDefault(); input.blur(); });
     clear.addEventListener("click", function () { input.value = ""; state.q = ""; draw(); input.focus(); });
     sortSel.addEventListener("change", function () { state.sort = sortSel.value; draw(); });
+    if (langSel) langSel.addEventListener("change", function () { state.lang = langSel.value; draw(); });
     chipsBox.addEventListener("click", function (e) {
       var chip = e.target.closest(".chip");
       if (!chip) return;
@@ -363,8 +405,9 @@
     });
     document.querySelectorAll("[data-reset]").forEach(function (b) {
       b.addEventListener("click", function () {
-        state = { q: "", genre: "all", sort: state.sort };
+        state = { q: "", genre: "all", sort: state.sort, lang: "all" };
         input.value = "";
+        if (langSel) langSel.value = "all";
         draw();
       });
     });
@@ -384,32 +427,53 @@
   function initReader() {
     var box = document.querySelector("[data-reader]");
     if (!box) return;
-    var order = STORIES.slice().sort(function (a, b) { return a.id - b.id; });
     var notFound = document.querySelector("[data-not-found]");
+    var loading = document.querySelector("[data-loading]");
     var cover = document.querySelector("[data-cover]");
-    var story = null, prev = null, next = null;
+    var story = null, prev = null, next = null, coverKey = "";
 
-    function currentId() {
-      var m = location.hash.match(/^#story-(\d+)$/);
-      return m ? +m[1] : +new URLSearchParams(location.search).get("id");
+    function currentKey() {
+      var m = location.hash.match(/^#((?:story|tale)-[A-Za-z0-9]+)$/);
+      if (m) return m[1];
+      var id = new URLSearchParams(location.search).get("id");
+      return id ? "story-" + id : "";
+    }
+    // Samples by number, then readers' stories from the oldest.
+    function readingOrder() {
+      return STORIES.filter(function (s) { return !s.tale; }).sort(function (a, b) { return a.id - b.id; })
+        .concat(STORIES.filter(function (s) { return s.tale; }).sort(function (a, b) { return -newestFirst(a, b); }));
     }
     function pick() {
-      var id = currentId(), index = -1;
-      order.forEach(function (s, i) { if (s.id === id) index = i; });
+      var key = currentKey(), order = readingOrder(), index = -1;
+      order.forEach(function (s, i) { if (s.key === key) index = i; });
+      var waiting = index < 0 && /^tale-/.test(key) && !talesReady;
       box.hidden = index < 0;
-      notFound.hidden = index >= 0;
+      notFound.hidden = index >= 0 || waiting;
+      if (loading) loading.hidden = !waiting;
       if (cover) cover.hidden = index < 0;
-      if (index < 0) { story = null; return; }
+      if (index < 0) { story = null; coverKey = ""; return; }
       story = order[index];
       prev = order[(index - 1 + order.length) % order.length];
       next = order[(index + 1) % order.length];
-      if (cover && ART) cover.innerHTML = ART.cover(story.genre, story.id, 1200, 360);
+      if (cover && ART && coverKey !== story.key + story.genre) {
+        coverKey = story.key + story.genre;
+        cover.innerHTML = ART.cover(story.genre, story.seed, 1200, 360);
+      }
       // community.js shows the comments of the thread named here
       var thread = document.querySelector("#thread");
-      if (thread && thread.getAttribute("data-thread") !== "story-" + story.id) {
-        thread.setAttribute("data-thread", "story-" + story.id);
+      if (thread && thread.getAttribute("data-thread") !== story.key) {
+        thread.setAttribute("data-thread", story.key);
         document.dispatchEvent(new CustomEvent("jojo:thread"));
       }
+    }
+    function sourceHTML() {
+      var line = t("src.label") + " " + t("src." + story.sourceType) + (story.sourceNote ? ". " + story.sourceNote : "");
+      var tools = "";
+      if (viewer.uid && viewer.uid === story.uid) tools += '<a class="btn btn-quiet btn-sm" href="add.html#' + story.key + '">' + esc(t("tale.edit")) + "</a>";
+      if (viewer.uid && (viewer.uid === story.uid || viewer.admin)) {
+        tools += '<button class="btn btn-quiet btn-sm" type="button" data-tale-remove="' + story.id + '">' + esc(t("tale.remove")) + "</button>";
+      }
+      return '<p class="source-line"><span' + langAttrs(story) + ">" + esc(line) + "</span></p>" + (tools ? '<p class="tale-tools">' + tools + "</p>" : "");
     }
     var size = SIZES.indexOf(+recall(FONT_KEY));
     if (size < 0) size = 3;
@@ -417,15 +481,23 @@
     function draw() {
       if (!story) return;
       document.title = field(story, "title") + " — JoJo ING";
-      box.querySelector("[data-genre-link]").innerHTML =
-        '<a class="genre g-' + story.genre + '" href="stories.html#genre-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</a>";
-      box.querySelector("h1").textContent = field(story, "title");
+      box.querySelector("[data-genre-link]").innerHTML = '<span class="card-tags">' +
+        '<a class="genre g-' + story.genre + '" href="stories.html#genre-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</a>" + langBadge(story) + "</span>";
+      var h1 = box.querySelector("h1"), text = box.querySelector("[data-text]");
+      h1.textContent = field(story, "title");
+      [h1, text].forEach(function (el) {
+        if (story.tale) { el.setAttribute("lang", story.lang); el.setAttribute("dir", story.lang === "he" ? "rtl" : "ltr"); }
+        else { el.removeAttribute("lang"); el.removeAttribute("dir"); }
+      });
+      var note = box.querySelector(".sample-note"), source = box.querySelector("[data-source]");
+      if (note) note.hidden = !!story.tale;
+      if (source) { source.hidden = !story.tale; source.innerHTML = story.tale ? sourceHTML() : ""; }
       box.querySelector("[data-meta]").innerHTML = '<div class="meta"><span class="author">' + esc(field(story, "author")) + "</span>" +
         "<span>" + esc(dateText(story.date)) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story, true) + "</div>";
       box.querySelector("[data-text]").innerHTML = field(story, "body").map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("");
       box.querySelector("[data-pager]").innerHTML =
-        '<a class="prev" href="story.html#story-' + prev.id + '"><span class="dir">' + esc(t("reader.prev")) + '</span><span class="t">' + esc(field(prev, "title")) + "</span></a>" +
-        '<a class="next" href="story.html#story-' + next.id + '"><span class="dir">' + esc(t("reader.next")) + '</span><span class="t">' + esc(field(next, "title")) + "</span></a>";
+        '<a class="prev" href="story.html#' + prev.key + '"><span class="dir">' + esc(t("reader.prev")) + '</span><span class="t"' + langAttrs(prev) + ">" + esc(field(prev, "title")) + "</span></a>" +
+        '<a class="next" href="story.html#' + next.key + '"><span class="dir">' + esc(t("reader.next")) + '</span><span class="t"' + langAttrs(next) + ">" + esc(field(next, "title")) + "</span></a>";
     }
 
     var sizeVal = box.querySelector("[data-size]");
@@ -476,7 +548,12 @@
     applySize();
     progress();
     document.addEventListener("jojo:lang", function () { draw(); progress(); });
-    document.addEventListener("jojo:data", draw);
+    document.addEventListener("jojo:data", function () {
+      var was = story;
+      pick();
+      draw();
+      if (!was && story) progress();
+    });
     var toComments = box.querySelector("[data-to-comments]");
     if (toComments) toComments.addEventListener("click", function () {
       document.getElementById("comments").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -564,10 +641,31 @@
     /* counts: {"story-1": 12, ...}; mine: {"story-1": true, ...} for the signed-in reader */
     setLikes: function (counts, mine) {
       liveLikes = true;
+      likeCounts = counts || {};
       myLikes = mine || {};
-      STORIES.forEach(function (st) { st.likes = counts["story-" + st.id] || 0; });
+      STORIES.forEach(function (st) { st.likes = likeCounts[st.key] || 0; });
       document.dispatchEvent(new CustomEvent("jojo:data"));
-    }
+    },
+    /* Published readers' stories (null when they could not be loaded):
+       [{ id, lang, genre, title, summary, body, sourceType, sourceNote, uid, authorName, published (ms) }] */
+    setTales: function (list) {
+      talesReady = true;
+      STORIES.length = 0;
+      SAMPLES.forEach(function (st) { STORIES.push(st); });
+      (list || []).forEach(function (d) { STORIES.push(taleStory(d)); });
+      STORIES.forEach(function (st) { if (liveLikes) st.likes = likeCounts[st.key] || 0; });
+      document.dispatchEvent(new CustomEvent("jojo:data"));
+    },
+    /* The signed-in reader, for the author's and moderators' tools on the reading page. */
+    setViewer: function (uid, admin) {
+      if (viewer.uid === uid && viewer.admin === !!admin) return;
+      viewer = { uid: uid || null, admin: !!admin };
+      document.dispatchEvent(new CustomEvent("jojo:data"));
+    },
+    findStory: function (key) {
+      return STORIES.filter(function (st) { return st.key === key; })[0] || null;
+    },
+    storyTitle: function (story) { return field(story, "title"); }
   };
 
   /* ---------- Boot ---------- */
@@ -593,7 +691,7 @@
   // The header is injected and images load after the browser's own jump to
   // #anchor, which leaves it short of the target; jump again once loaded.
   window.addEventListener("load", function () {
-    if (!location.hash || /^#(story|genre)-/.test(location.hash)) return;
+    if (!location.hash || /^#(story|tale|genre)-/.test(location.hash)) return;
     var target = document.getElementById(location.hash.slice(1));
     if (target) target.scrollIntoView({ behavior: "instant" });
   });

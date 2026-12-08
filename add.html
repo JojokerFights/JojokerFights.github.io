@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="add.pageTitle">Добавить историю — JoJo ING</title>
+  <meta name="claude:search" content="Страница, где читатели фэнтези-форума JoJo ING присылают свою историю, легенду или сказку: язык, жанр, название, краткое описание, текст и обязательный источник (своя история, народная, пересказ или перевод с пояснением). Перед публикацией историю проверяет модератор. Ниже список «Мои истории» со статусами, а модераторы видят очередь на проверку.">
+  <meta name="description" data-i18n-attr="content:add.metaDesc" content="Пришлите свою историю, легенду или сказку на JoJo ING. Модератор проверит её перед публикацией.">
+  <link rel="icon" href="favicon.ico">
+  <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Onest:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&family=Assistant:wght@400;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js" defer></script>
+  <script src="js/translations.js" defer></script>
+  <script src="js/stories.js" defer></script>
+  <script src="js/art.js" defer></script>
+  <script src="js/main.js" defer></script>
+  <script src="js/community.js" type="module"></script>
+</head>
+<body data-page="add">
+  <div data-site-header></div>
+
+  <main id="main">
+    <section class="page-hero night">
+      <div class="wrap">
+        <h1 data-i18n="add.title">Добавить историю</h1>
+        <p data-i18n="add.lead">Расскажите свою историю, легенду или сказку. Перед публикацией её прочитает модератор.</p>
+      </div>
+      <div class="strip" data-art="page"></div>
+    </section>
+
+    <section class="band" style="padding-top:36px">
+      <div class="wrap submit-layout" data-submit-page>
+        <div class="submit-main">
+          <div class="submit-gate" data-gate>
+            <p class="discussion-placeholder" data-i18n="add.notReady">Отправка историй скоро заработает.</p>
+          </div>
+
+          <form class="tale-form" id="tale-form" novalidate hidden>
+            <div class="tale-editing" data-editing hidden></div>
+            <div class="tf-row">
+              <div class="field">
+                <label for="tf-lang" data-i18n="add.lang">Язык текста</label>
+                <select id="tf-lang" name="lang">
+                  <option value="ru" lang="ru">Русский</option>
+                  <option value="en" lang="en">English</option>
+                  <option value="he" lang="he">עברית</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="tf-genre" data-i18n="add.genre">Жанр</label>
+                <select id="tf-genre" name="genre">
+                  <option value="epic" data-i18n="genre.epic">Эпическое фэнтези</option>
+                  <option value="fairy" data-i18n="genre.fairy">Сказка</option>
+                  <option value="dark" data-i18n="genre.dark">Тёмное фэнтези</option>
+                  <option value="myth" data-i18n="genre.myth">Мифы и легенды</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="tf-title" data-i18n="add.titleLabel">Название</label>
+              <input id="tf-title" name="title" type="text" maxlength="120" autocomplete="off" data-text-field>
+            </div>
+
+            <div class="field">
+              <label for="tf-summary" data-i18n="add.summary">Коротко о чём история</label>
+              <textarea id="tf-summary" name="summary" rows="2" maxlength="400" aria-describedby="tf-summary-hint" data-text-field></textarea>
+              <p class="field-hint" id="tf-summary-hint" data-i18n="add.summaryHint">Одно-два предложения для карточки в каталоге, от 20 до 400 знаков.</p>
+            </div>
+
+            <div class="field">
+              <label for="tf-body" data-i18n="add.body">Текст</label>
+              <textarea id="tf-body" name="body" rows="16" maxlength="100000" aria-describedby="tf-body-hint" data-text-field></textarea>
+              <p class="field-hint" id="tf-body-hint"><span data-i18n="add.bodyHint">Абзацы разделяйте пустой строкой. От 300 знаков.</span> <span class="tf-count" data-count></span></p>
+            </div>
+
+            <fieldset class="tf-source">
+              <legend data-i18n="add.source">Источник</legend>
+              <p class="field-hint" data-i18n="add.sourceHint">Укажите, откуда эта история. Без источника модератор её не опубликует.</p>
+              <div class="tf-types">
+                <label class="tf-type"><input type="radio" name="sourceType" value="own"><span><b data-i18n="src.own">Своя история</b><small data-i18n="add.ownHint">Я автор этого текста</small></span></label>
+                <label class="tf-type"><input type="radio" name="sourceType" value="folk"><span><b data-i18n="src.folk">Народная</b><small data-i18n="add.folkHint">Легенда, сказка или предание</small></span></label>
+                <label class="tf-type"><input type="radio" name="sourceType" value="retelling"><span><b data-i18n="src.retelling">Пересказ</b><small data-i18n="add.retellingHint">Своими словами по чужому тексту</small></span></label>
+                <label class="tf-type"><input type="radio" name="sourceType" value="translation"><span><b data-i18n="src.translation">Перевод</b><small data-i18n="add.translationHint">Перевод с другого языка</small></span></label>
+              </div>
+              <div class="field">
+                <label for="tf-note" data-tf-note-label></label>
+                <input id="tf-note" name="sourceNote" type="text" maxlength="300" autocomplete="off" aria-describedby="tf-note-hint" data-text-field>
+                <p class="field-hint" id="tf-note-hint" data-tf-note-hint></p>
+              </div>
+            </fieldset>
+
+            <label class="check"><input type="checkbox" name="rights"> <span data-i18n-html="add.rights">Я могу публиковать этот текст: он мой, народный или я указал(а) источник, и я согласен(на) с <a href="rules.html" target="_blank">правилами</a>.</span></label>
+
+            <p class="form-error" role="alert" data-error></p>
+            <p class="form-note" role="status" data-note></p>
+            <div class="tf-actions">
+              <button class="btn btn-primary" type="submit" data-send></button>
+              <button class="btn btn-quiet" type="button" data-clear></button>
+            </div>
+          </form>
+        </div>
+
+        <aside class="submit-aside">
+          <h2 data-i18n="add.howTitle">Как это работает</h2>
+          <ol>
+            <li data-i18n="add.how1">Войдите на сайт и подтвердите email.</li>
+            <li data-i18n="add.how2">Заполните форму и обязательно укажите источник.</li>
+            <li data-i18n="add.how3">Модератор прочитает историю и опубликует её или объяснит, что поправить.</li>
+            <li data-i18n="add.how4">Опубликованную историю можно изменить, правка тоже пройдёт проверку. Пока её проверяют, читатели видят прежний текст.</li>
+          </ol>
+          <p data-i18n-html="add.rulesNote">Перед отправкой загляните в <a href="rules.html">правила сообщества</a>.</p>
+        </aside>
+      </div>
+    </section>
+
+    <section class="band band-mist" id="mine" hidden>
+      <div class="wrap">
+        <h2 data-i18n="add.mineTitle">Мои истории</h2>
+        <div class="tale-list" data-mine></div>
+      </div>
+    </section>
+
+    <section class="band" id="queue" hidden>
+      <div class="wrap">
+        <h2 data-i18n="add.queueTitle">Очередь на проверку</h2>
+        <div class="tale-list" data-queue></div>
+      </div>
+    </section>
+  </main>
+
+  <div data-site-footer></div>
+</body>
+</html>

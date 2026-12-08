@@ -51,9 +51,18 @@
               <option value="long" data-i18n="sort.long">Сначала длинные</option>
             </select>
           </div>
+          <div class="field">
+            <label for="story-lang" data-i18n="stories.langLabel">Язык текста</label>
+            <select id="story-lang">
+              <option value="all" data-i18n="stories.langAll">Все языки</option>
+              <option value="ru" lang="ru">Русский</option>
+              <option value="en" lang="en">English</option>
+              <option value="he" lang="he">עברית</option>
+            </select>
+          </div>
         </form>
         <div class="chips" data-chips role="group" aria-label="Фильтр по жанру" data-i18n-attr="aria-label:stories.filterLabel"></div>
-        <p class="results-line"><span data-results role="status"></span><span data-i18n="stories.notice">Истории здесь — примеры. Настоящие появятся, когда откроется публикация.</span></p>
+        <p class="results-line"><span data-results role="status"></span><span data-i18n="stories.notice2">Первые шесть историй — примеры, остальные прислали читатели.</span></p>
         <div class="cards" data-catalog></div>
         <div class="empty" data-empty hidden>
           <h3 data-i18n="stories.emptyTitle">Ничего не нашлось</h3>
@@ -67,9 +76,9 @@
       <div class="wrap cta-row">
         <div>
           <h2 data-i18n="stories.ctaTitle">Хотите опубликовать свою историю?</h2>
-          <p data-i18n="stories.ctaText">Подпишитесь на рассылку — мы напишем, как только откроем публикацию.</p>
+          <p data-i18n="stories.ctaText2">Пришлите историю, легенду или сказку. Модератор проверит текст и источник и опубликует её.</p>
         </div>
-        <a class="btn btn-primary" href="index.html#subscribe" data-i18n="stories.ctaBtn">Подписаться</a>
+        <a class="btn btn-primary" href="add.html" data-i18n="stories.ctaBtn2">Добавить историю</a>
       </div>
     </section>
   </main>

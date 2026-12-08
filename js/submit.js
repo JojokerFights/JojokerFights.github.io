@@ -1,0 +1,392 @@
+/*
+ * The "Add a story" page (add.html), loaded by community.js once Firebase is up.
+ *
+ * - The form sends a submission (collection "submissions", status "pending")
+ *   with a required source: own / folk / retelling / translation and a note.
+ *   A new story's draft is kept in localStorage until it is sent.
+ * - #edit-<submission id> edits a submission that is waiting or was rejected;
+ *   #tale-<story id> proposes an edit of a published story (it goes through
+ *   moderation again, readers keep seeing the published text meanwhile).
+ * - "My stories" lists the reader's submissions and published stories.
+ * - Moderators get the queue: publish (copies the text to "tales") or reject
+ *   with a reason the author sees.
+ * firestore.rules enforces all of it; this script only offers what they allow.
+ */
+
+const DRAFT_KEY = "jojo-tale-draft";
+const LIMITS = { title: [3, 120], summary: [20, 400], body: [300, 100000], note: [3, 300] };
+const PACE_MS = 60000; // the rules allow one submission a minute
+const FIELDS = ["lang", "genre", "title", "summary", "body", "sourceType", "sourceNote"];
+
+export function start(ctx) {
+  const { F, db, me, t, esc, toast, errorText, relTime } = ctx;
+  const page = document.querySelector("[data-submit-page]");
+  const form = document.querySelector("#tale-form");
+  const gate = document.querySelector("[data-gate]");
+  const mineBox = document.querySelector("[data-mine]");
+  const queueBox = document.querySelector("[data-queue]");
+  if (!page || !form) return;
+
+  let mySubs = null, myTales = null, stops = [], watchedUid = null;
+  let mode = { kind: "new" }, modeKey = "", gateKey = "", busy = false;
+  const rejecting = new Set(); // queue items with the reason form open
+  const reasons = {};          // typed rejection reasons, kept across re-renders
+
+  const el = (name) => form.elements.namedItem(name);
+  const say = (error, note) => {
+    form.querySelector("[data-error]").textContent = error || "";
+    form.querySelector("[data-note]").textContent = note || "";
+  };
+  const fail = (key, vars) => { const e = new Error(t(key, vars)); e.local = true; throw e; };
+  const trimmed = (name) => String(el(name).value || "").replace(/\r\n?/g, "\n").trim();
+  const sourceType = () => { const c = form.querySelector('input[name="sourceType"]:checked'); return c ? c.value : ""; };
+  const paragraphs = (text) => String(text).split(/\n+/).map((p) => p.trim()).filter(Boolean);
+  const dirOf = (lang) => (lang === "he" ? "rtl" : "ltr");
+
+  /* ---------- The form ---------- */
+
+  function values() {
+    return {
+      lang: el("lang").value, genre: el("genre").value, title: trimmed("title").replace(/\s+/g, " "),
+      summary: trimmed("summary").replace(/\s+/g, " "), body: trimmed("body"),
+      sourceType: sourceType(), sourceNote: trimmed("sourceNote").replace(/\s+/g, " ")
+    };
+  }
+
+  function fill(d) {
+    el("lang").value = d.lang || ctx.site.lang();
+    el("genre").value = d.genre || "myth";
+    ["title", "summary", "body", "sourceNote"].forEach((n) => { el(n).value = d[n] || ""; });
+    form.querySelectorAll('input[name="sourceType"]').forEach((r) => { r.checked = r.value === d.sourceType; });
+    el("rights").checked = !!d.rights;
+    syncForm();
+  }
+
+  function saveDraft() {
+    if (mode.kind !== "new") return;
+    const d = Object.assign(values(), { body: el("body").value, rights: el("rights").checked });
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch (e) { /* storage off */ }
+  }
+  function readDraft() {
+    try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || "null") || {}; } catch (e) { return {}; }
+  }
+  function dropDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* storage off */ } }
+
+  /* Labels that depend on the chosen source and on the edit mode. */
+  function syncForm() {
+    const type = sourceType() || "none";
+    form.querySelector("[data-tf-note-label]").textContent = t(type === "own" ? "add.noteOptional" : "add.note");
+    form.querySelector("[data-tf-note-hint]").textContent = t("add.noteHint." + type);
+    const lang = el("lang").value;
+    ["title", "summary", "body", "sourceNote"].forEach((n) => { el(n).setAttribute("lang", lang); el(n).setAttribute("dir", dirOf(lang)); });
+    const n = el("body").value.trim().length;
+    form.querySelector("[data-count]").textContent = t("add.count", { n }) + (n < LIMITS.body[0] ? " · " + t("add.countLeft", { n: LIMITS.body[0] - n }) : "");
+    form.querySelector("[data-send]").textContent = t(mode.kind === "new" ? "add.send" : mode.kind === "tale" ? "add.sendEdit" : "add.resend");
+    form.querySelector("[data-clear]").textContent = t(mode.kind === "new" ? "add.clear" : "add.cancelEdit");
+    const banner = form.querySelector("[data-editing]");
+    banner.hidden = mode.kind === "new";
+    if (mode.kind === "tale") {
+      banner.innerHTML = esc(t("add.editingTale")) + ' <a href="story.html#tale-' + esc(mode.id) + '">' + esc(t("add.openStory")) + "</a>";
+    } else if (mode.kind === "sub") {
+      const s = mode.data;
+      banner.innerHTML = esc(t(s.status === "rejected" ? "add.editingRejected" : "add.editingPending")) +
+        (s.status === "rejected" && s.reason ? '<span class="tale-reason">' + esc(t("add.reason", { reason: s.reason })) + "</span>" : "");
+    }
+  }
+
+  /* What the address asks for: a new story, an edit of a submission or of a published story. */
+  function wanted() {
+    const m = /^#(edit|tale)-([A-Za-z0-9]{20})$/.exec(location.hash);
+    if (!m) return { kind: "new", key: "new" };
+    if (!mySubs || !myTales) return null; // wait for the lists
+    if (m[1] === "edit") {
+      const s = mySubs.find((x) => x.id === m[2]);
+      return s ? { kind: "sub", id: s.id, data: s, key: "sub-" + s.id } : { kind: "missing", key: "missing" };
+    }
+    const pendingEdit = mySubs.find((x) => x.storyId === m[2]);
+    if (pendingEdit) return { kind: "sub", id: pendingEdit.id, data: pendingEdit, key: "sub-" + pendingEdit.id };
+    const tale = myTales.find((x) => x.id === m[2]);
+    return tale ? { kind: "tale", id: tale.id, data: tale, key: "tale-" + tale.id } : { kind: "missing", key: "missing" };
+  }
+
+  function applyMode() {
+    const w = wanted();
+    if (!w || w.key === modeKey) return;
+    if (w.kind === "missing") {
+      modeKey = "missing";
+      mode = { kind: "new" };
+      fill(readDraft());
+      say(t("add.notFound"), "");
+      return;
+    }
+    modeKey = w.key;
+    mode = w;
+    say("", "");
+    if (w.kind === "new") fill(readDraft());
+    else fill(Object.assign({}, w.data, { rights: false }));
+  }
+
+  function showForm() {
+    const state = !me.known ? "loading" : !me.user ? "signin" : !me.verified ? "verify" : me.banned ? "banned" : !me.profile ? "loading" : "ok";
+    form.hidden = state !== "ok";
+    gate.hidden = state === "ok";
+    if (state === gateKey) return;
+    gateKey = state;
+    if (state === "loading") gate.innerHTML = '<p class="discussion-placeholder">' + esc(t("add.loading")) + "</p>";
+    else if (state === "signin") {
+      gate.innerHTML = '<div class="c-gate"><p>' + esc(t("add.gateSignin")) + '</p>' +
+        '<button class="btn btn-primary btn-sm" type="button" data-act="signin">' + esc(t("auth.signin")) + "</button>" +
+        '<button class="btn btn-quiet btn-sm" type="button" data-act="signup">' + esc(t("auth.signupLink")) + "</button></div>";
+    } else if (state === "verify") {
+      gate.innerHTML = '<div class="c-gate"><p>' + esc(t("add.gateVerify")) + '</p>' +
+        '<button class="btn btn-primary btn-sm" type="button" data-act="verify">' + esc(t("auth.verifyOpen")) + "</button></div>";
+    } else if (state === "banned") {
+      gate.innerHTML = '<div class="c-gate"><p>' + esc(t("add.gateBanned")) + "</p></div>";
+    }
+  }
+
+  async function send() {
+    if (busy) return;
+    say("", "");
+    const btn = form.querySelector("[data-send]");
+    busy = true;
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    try {
+      const v = values();
+      const len = (s) => s.length;
+      if (len(v.title) < LIMITS.title[0] || len(v.title) > LIMITS.title[1]) fail("add.errTitle");
+      if (len(v.summary) < LIMITS.summary[0] || len(v.summary) > LIMITS.summary[1]) fail("add.errSummary");
+      if (len(v.body) < LIMITS.body[0]) fail("add.errBody", { n: LIMITS.body[0] });
+      if (len(v.body) > LIMITS.body[1]) fail("add.errBodyLong");
+      if (!v.sourceType) fail("add.errSourceType");
+      if (v.sourceType !== "own" && len(v.sourceNote) < LIMITS.note[0]) fail("add.errSourceNote");
+      if (len(v.sourceNote) > LIMITS.note[1]) fail("add.errSourceNoteLong");
+      if (!el("rights").checked) fail("add.errRights");
+      const last = ctx.millis(me.profile && me.profile.lastSubmitAt);
+      if (last && Date.now() - last < PACE_MS) fail("add.errPace");
+
+      const uid = me.user.uid;
+      const now = F.serverTimestamp();
+      const batch = F.writeBatch(db);
+      const content = Object.assign({}, v, { authorName: me.profile.name, status: "pending", reason: "", updatedAt: now });
+      if (mode.kind === "sub") {
+        batch.update(F.doc(db, "submissions", mode.id), content);
+      } else {
+        const ref = F.doc(F.collection(db, "submissions"));
+        batch.set(ref, Object.assign(content, { uid, storyId: mode.kind === "tale" ? mode.id : null, createdAt: now }));
+      }
+      batch.update(F.doc(db, "users", uid), { lastSubmitAt: now });
+      await batch.commit();
+
+      const kind = mode.kind;
+      if (kind === "new") dropDraft();
+      if (location.hash) history.replaceState(null, "", location.pathname);
+      modeKey = "new";
+      mode = { kind: "new" };
+      fill(kind === "new" ? {} : readDraft());
+      ctx.refresh();
+      say("", t(kind === "new" ? "add.sent" : "add.sentEdit"));
+      toast(t(kind === "new" ? "add.sent" : "add.sentEdit"));
+    } catch (e) {
+      say(e && e.local ? e.message : errorText(e), "");
+    } finally {
+      busy = false;
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+    }
+  }
+
+  form.addEventListener("submit", (e) => { e.preventDefault(); send(); });
+  form.addEventListener("input", () => { syncForm(); saveDraft(); });
+  form.addEventListener("change", () => { syncForm(); saveDraft(); });
+  form.querySelector("[data-clear]").addEventListener("click", () => {
+    say("", "");
+    if (mode.kind === "new") {
+      const v = values();
+      if ((v.title || v.summary || v.body || v.sourceNote) && !confirm(t("add.clearAsk"))) return;
+      dropDraft();
+      fill({});
+      return;
+    }
+    history.replaceState(null, "", location.pathname);
+    modeKey = "";
+    applyMode();
+  });
+  window.addEventListener("hashchange", () => {
+    if (/^#(mine|queue)$/.test(location.hash) || (!location.hash && mode.kind === "new")) return; // just a jump
+    applyMode();
+    if (/^#(edit|tale)-/.test(location.hash)) form.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  /* ---------- My stories ---------- */
+
+  function watchMine() {
+    const uid = me.user && me.user.uid;
+    if (uid === watchedUid) return;
+    stops.forEach((s) => s());
+    stops = [];
+    watchedUid = uid;
+    mySubs = myTales = null;
+    if (!uid) return;
+    stops.push(ctx.watch(F.query(F.collection(db, "submissions"), F.where("uid", "==", uid)), (snap) => {
+      mySubs = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
+      render();
+    }, (e) => console.warn("[submit] my submissions", e)));
+    stops.push(ctx.watch(F.query(F.collection(db, "tales"), F.where("uid", "==", uid)), (snap) => {
+      myTales = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
+      render();
+    }, (e) => console.warn("[submit] my stories", e)));
+  }
+
+  function itemHead(d, href) {
+    const title = href ? '<a href="' + href + '">' + esc(d.title) + "</a>" : esc(d.title);
+    return '<h3 lang="' + esc(d.lang) + '" dir="' + dirOf(d.lang) + '">' + title + "</h3>" +
+      '<p class="tale-meta"><span class="genre g-' + esc(d.genre) + '">' + esc(t("genre." + d.genre)) + "</span>" +
+      '<span class="lang-badge">' + esc(t("lang." + d.lang)) + "</span>" +
+      "<span>" + esc(t("src." + d.sourceType)) + (d.sourceNote ? ": " + esc(d.sourceNote) : "") + "</span></p>";
+  }
+
+  function renderMine() {
+    const section = document.querySelector("#mine");
+    section.hidden = !me.user;
+    if (!me.user) return;
+    if (!mySubs || !myTales) { mineBox.innerHTML = '<p class="discussion-placeholder">' + esc(t("add.loading")) + "</p>"; return; }
+    const byTime = (a, b) => ctx.millis(b.updatedAt) - ctx.millis(a.updatedAt);
+    const items = mySubs.slice().sort(byTime).map((s) => {
+      const rejected = s.status === "rejected";
+      const badge = rejected ? t("add.stRejected") : s.storyId ? t("add.stEditPending") : t("add.stPending");
+      return '<article class="tale-item" data-sub="' + s.id + '">' + itemHead(s) +
+        '<p class="tale-status"><span class="st st-' + (rejected ? "rejected" : "pending") + '">' + esc(badge) + "</span> " +
+        '<span class="tale-when">' + esc(relTime(ctx.millis(s.updatedAt))) + "</span></p>" +
+        (rejected && s.reason ? '<p class="tale-reason">' + esc(t("add.reason", { reason: s.reason })) + "</p>" : "") +
+        '<p class="tale-actions"><a class="btn btn-quiet btn-sm" href="#edit-' + s.id + '">' + esc(t("add.edit")) + "</a>" +
+        '<button class="btn btn-quiet btn-sm" type="button" data-tale-act="withdraw" data-id="' + s.id + '">' + esc(t(s.storyId ? "add.withdrawEdit" : "add.withdraw")) + "</button></p></article>";
+    }).concat(myTales.slice().sort((a, b) => ctx.millis(b.publishedAt) - ctx.millis(a.publishedAt)).map((d) =>
+      '<article class="tale-item" data-tale="' + d.id + '">' + itemHead(d, "story.html#tale-" + d.id) +
+      '<p class="tale-status"><span class="st st-published">' + esc(t("add.stPublished")) + "</span> " +
+      '<span class="tale-when">' + esc(relTime(ctx.millis(d.publishedAt))) + "</span></p>" +
+      '<p class="tale-actions"><a class="btn btn-quiet btn-sm" href="#tale-' + d.id + '">' + esc(t("add.edit")) + "</a>" +
+      '<button class="btn btn-quiet btn-sm" type="button" data-tale-act="takedown" data-id="' + d.id + '">' + esc(t("tale.remove")) + "</button></p></article>"));
+    mineBox.innerHTML = items.length ? items.join("") : '<p class="discussion-placeholder">' + esc(t("add.mineEmpty")) + "</p>";
+  }
+
+  /* ---------- Moderators' queue ---------- */
+
+  function renderQueue() {
+    const section = document.querySelector("#queue");
+    section.hidden = !me.admin;
+    if (!me.admin) return;
+    const list = ctx.pending();
+    if (!list) { queueBox.innerHTML = '<p class="discussion-placeholder">' + esc(t("add.loading")) + "</p>"; return; }
+    if (!list.length) { queueBox.innerHTML = '<p class="discussion-placeholder">' + esc(t("add.queueEmpty")) + "</p>"; return; }
+    // Keep what a moderator is typing and which texts are open.
+    queueBox.querySelectorAll("textarea[data-reason]").forEach((a) => { reasons[a.getAttribute("data-reason")] = a.value; });
+    const open = new Set([...queueBox.querySelectorAll("details[open]")].map((d) => d.getAttribute("data-id")));
+    queueBox.innerHTML = list.slice().sort((a, b) => ctx.millis(a.updatedAt) - ctx.millis(b.updatedAt)).map((s) => {
+      const words = s.body.split(/\s+/).filter(Boolean).length;
+      return '<article class="tale-item q-item" data-sub="' + s.id + '">' + itemHead(s) +
+        '<p class="tale-status"><span class="st st-pending">' + esc(t(s.storyId ? "add.qEdit" : "add.qNew")) + "</span> " +
+        '<span class="tale-when">' + esc(t("add.qBy", { name: s.authorName, when: relTime(ctx.millis(s.updatedAt)) })) + "</span>" +
+        (s.storyId ? ' <a href="story.html#tale-' + s.storyId + '">' + esc(t("add.qCurrent")) + "</a>" : "") + "</p>" +
+        '<p class="q-summary" lang="' + esc(s.lang) + '" dir="' + dirOf(s.lang) + '">' + esc(s.summary) + "</p>" +
+        '<details data-id="' + s.id + '"' + (open.has(s.id) ? " open" : "") + "><summary>" + esc(t("add.qText", { n: words })) + "</summary>" +
+        '<div class="q-body" lang="' + esc(s.lang) + '" dir="' + dirOf(s.lang) + '">' + paragraphs(s.body).map((p) => "<p>" + esc(p) + "</p>").join("") + "</div></details>" +
+        (rejecting.has(s.id)
+          ? '<div class="q-reject"><label for="r-' + s.id + '">' + esc(t("add.qReason")) + "</label>" +
+            '<textarea id="r-' + s.id + '" rows="2" maxlength="500" data-reason="' + s.id + '">' + esc(reasons[s.id] || "") + "</textarea>" +
+            '<p class="tale-actions"><button class="btn btn-danger btn-sm" type="button" data-tale-act="reject" data-id="' + s.id + '">' + esc(t("add.qRejectSend")) + "</button>" +
+            '<button class="btn btn-quiet btn-sm" type="button" data-tale-act="reject-cancel" data-id="' + s.id + '">' + esc(t("auth.cancel")) + "</button></p></div>"
+          : '<p class="tale-actions"><button class="btn btn-primary btn-sm" type="button" data-tale-act="publish" data-id="' + s.id + '">' + esc(t("add.qPublish")) + "</button>" +
+            '<button class="btn btn-quiet btn-sm" type="button" data-tale-act="reject-open" data-id="' + s.id + '">' + esc(t("add.qReject")) + "</button></p>") +
+        "</article>";
+    }).join("");
+  }
+
+  async function publish(s) {
+    const id = s.storyId || s.id;
+    const ref = F.doc(db, "tales", id);
+    let publishedAt = F.serverTimestamp();
+    if (s.storyId) {
+      const old = await F.getDoc(ref);
+      if (old.exists() && old.data().publishedAt) publishedAt = old.data().publishedAt;
+    }
+    // The author may have renamed themselves since sending.
+    let authorName = s.authorName;
+    try {
+      const u = await F.getDoc(F.doc(db, "users", s.uid));
+      if (u.exists() && u.data().name) authorName = u.data().name;
+    } catch (e) { /* keep the name from the submission */ }
+    const tale = { uid: s.uid, authorName, publishedAt, updatedAt: F.serverTimestamp() };
+    FIELDS.forEach((f) => { tale[f] = s[f]; });
+    const batch = F.writeBatch(db);
+    batch.set(ref, tale);
+    batch.delete(F.doc(db, "submissions", s.id));
+    await batch.commit();
+    return id;
+  }
+
+  document.querySelector("main").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-tale-act]");
+    if (!btn || btn.disabled) return;
+    const act = btn.getAttribute("data-tale-act"), id = btn.getAttribute("data-id");
+    if (act === "reject-open") { rejecting.add(id); render(); const a = queueBox.querySelector('[data-reason="' + id + '"]'); if (a) a.focus(); return; }
+    if (act === "reject-cancel") { rejecting.delete(id); delete reasons[id]; render(); return; }
+    const sub = (ctx.pending() || []).find((x) => x.id === id);
+    let task = null, done = "";
+    if (act === "withdraw") {
+      if (!confirm(t("add.withdrawAsk"))) return;
+      task = () => F.deleteDoc(F.doc(db, "submissions", id));
+      done = "add.withdrawn";
+      if (mode.kind === "sub" && mode.id === id) { history.replaceState(null, "", location.pathname); modeKey = ""; }
+    } else if (act === "takedown") {
+      if (!confirm(t("tale.removeAsk"))) return;
+      task = () => F.deleteDoc(F.doc(db, "tales", id));
+      done = "tale.removed";
+    } else if (act === "publish" && sub) {
+      task = async () => {
+        const taleId = await publish(sub);
+        toast(t("add.published"));
+        return taleId;
+      };
+    } else if (act === "reject" && sub) {
+      const area = queueBox.querySelector('[data-reason="' + id + '"]');
+      const reason = (area ? area.value : "").replace(/\s+/g, " ").trim();
+      if (reason.length < 3) { toast(t("add.errReason")); if (area) area.focus(); return; }
+      task = async () => {
+        await F.updateDoc(F.doc(db, "submissions", id), { status: "rejected", reason: reason.slice(0, 500) });
+        rejecting.delete(id);
+        delete reasons[id];
+      };
+      done = "add.rejected";
+    }
+    if (!task) return;
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    try {
+      await task();
+      if (done) toast(t(done));
+    } catch (err) {
+      toast(errorText(err));
+    } finally {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      ctx.refresh();
+    }
+  });
+
+  /* ---------- Drawing ---------- */
+
+  function render() {
+    watchMine();
+    showForm();
+    applyMode();
+    renderMine();
+    renderQueue();
+  }
+
+  ctx.onChange(render);
+  document.addEventListener("jojo:lang", () => { gateKey = ""; syncForm(); render(); });
+  if (!/^#(edit|tale)-/.test(location.hash)) { modeKey = "new"; fill(readDraft()); }
+  render();
+}
