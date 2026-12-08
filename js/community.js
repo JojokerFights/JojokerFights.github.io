@@ -24,6 +24,7 @@ const SDK = "https://www.gstatic.com/firebasejs/13.3.0/";
 const MAX_LEN = 2000;
 const WAIT_MS = 16000; // the rules allow one comment every 15 s
 const PHOTO_RE = /^https:\/\/lh[0-9]\.googleusercontent\.com\/.{1,500}$/;
+const ID_RE = /^[A-Za-z0-9]{20}$/; // automatic document ids; anything else is not shown
 
 let A, F, auth, db; // Firebase Auth and Firestore modules, then their instances
 
@@ -256,12 +257,12 @@ async function onUser(user) {
       changed();
     }, () => {}));
     watches.push(watch(F.collection(db, "reports"), (snap) => {
-      reports = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+      reports = snap.docs.map((d) => Object.assign({ id: d.id }, d.data())).filter((r) => ID_RE.test(r.comment || ""));
       loadReportedComments();
       changed();
     }, () => {}));
     watches.push(watch(F.query(F.collection(db, "submissions"), F.where("status", "==", "pending")), (snap) => {
-      pendingSubs = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
+      pendingSubs = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
       changed();
     }, (e) => console.warn("[community] story queue", e)));
   }
@@ -392,8 +393,8 @@ function reportsHTML() {
     return '<li class="report-item"><p class="report-where">' + esc(link.title) + ' · <b>' + esc(plural("c.flags", list.length)) + "</b></p>" +
       '<p class="report-text">' + esc(excerpt) + "</p>" +
       '<p class="report-why">' + esc(reasons) + "</p>" + (notes ? '<ul class="report-notes">' + notes + "</ul>" : "") +
-      '<p class="report-actions"><a class="btn btn-quiet btn-sm" href="' + link.href + '" data-focus="' + id + '">' + esc(t("auth.reportsOpen")) + "</a>" +
-      '<button class="btn btn-quiet btn-sm" type="button" data-act="dismiss" data-id="' + id + '">' + esc(t("c.dismiss")) + "</button></p></li>";
+      '<p class="report-actions"><a class="btn btn-quiet btn-sm" href="' + link.href + '" data-focus="' + esc(id) + '">' + esc(t("auth.reportsOpen")) + "</a>" +
+      '<button class="btn btn-quiet btn-sm" type="button" data-act="dismiss" data-id="' + esc(id) + '">' + esc(t("c.dismiss")) + "</button></p></li>";
   }).join("") + "</ul></section>";
   return html;
 }
@@ -819,7 +820,7 @@ async function toggleStoryLike(id) {
 function watchTales() {
   if (!document.querySelector("[data-latest], [data-catalog], [data-reader]")) return;
   watch(F.query(F.collection(db, "tales"), F.orderBy("publishedAt", "desc"), F.limit(500)), (snap) => {
-    site.setTales(snap.docs.map((d) => {
+    site.setTales(snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => {
       const x = d.data({ serverTimestamps: "estimate" });
       return Object.assign({}, x, { id: d.id, published: millis(x.publishedAt) });
     }));
@@ -898,7 +899,7 @@ const thread = {
     // Metadata changes too, so a comment stops looking "sending" once the server has it.
     const q = F.query(F.collection(db, "comments"), F.where("thread", "==", id));
     this.stop = F.onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
-      this.comments = snap.docs.map((d) => Object.assign({ id: d.id, pending: d.metadata.hasPendingWrites }, d.data({ serverTimestamps: "estimate" })));
+      this.comments = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id, pending: d.metadata.hasPendingWrites }, d.data({ serverTimestamps: "estimate" })));
       this.failed = false;
       this.renderList();
     }, (e) => {
@@ -925,8 +926,8 @@ const thread = {
 
   form(key, opts) {
     const note = this.notes[key] || "";
-    return '<form class="c-form" data-key="' + key + '">' +
-      '<textarea data-draft="' + key + '" rows="' + (opts.rows || 3) + '" maxlength="' + MAX_LEN + '" aria-label="' + esc(t(opts.label)) +
+    return '<form class="c-form" data-key="' + esc(key) + '">' +
+      '<textarea data-draft="' + esc(key) + '" rows="' + (opts.rows || 3) + '" maxlength="' + MAX_LEN + '" aria-label="' + esc(t(opts.label)) +
       '" placeholder="' + esc(t(opts.placeholder || opts.label)) + '"></textarea>' +
       '<div class="c-form-row"><span class="c-hint" role="status">' + esc(note) + "</span>" +
       (opts.cancel ? '<button class="btn btn-quiet btn-sm" type="button" data-c="cancel">' + esc(t("auth.cancel")) + "</button>" : "") +
@@ -985,8 +986,8 @@ const thread = {
     }
     this.preserve(list, tops.map((c) => {
       const kids = (replies[c.id] || []).filter(shown).sort(byTime);
-      return '<li class="c-item' + (this.flash === c.id ? " c-flash" : "") + '" data-id="' + c.id + '">' + this.commentHTML(c, true) +
-        (kids.length ? '<ol class="c-replies">' + kids.map((r) => '<li class="c-item' + (this.flash === r.id ? " c-flash" : "") + '" data-id="' + r.id + '">' + this.commentHTML(r, false) + "</li>").join("") + "</ol>" : "") +
+      return '<li class="c-item' + (this.flash === c.id ? " c-flash" : "") + '" data-id="' + esc(c.id) + '">' + this.commentHTML(c, true) +
+        (kids.length ? '<ol class="c-replies">' + kids.map((r) => '<li class="c-item' + (this.flash === r.id ? " c-flash" : "") + '" data-id="' + esc(r.id) + '">' + this.commentHTML(r, false) + "</li>").join("") + "</ol>" : "") +
         (this.reply === c.id && me.verified && !me.banned
           ? '<div class="c-reply-form">' + this.form(this.id + ":reply:" + c.id, { label: "c.replyLabel", submit: "c.send", cancel: true, rows: 2 }) + "</div>" : "") +
         "</li>";
@@ -1052,11 +1053,11 @@ const thread = {
 
   reportForm(id) {
     const key = this.id + ":report:" + id;
-    return '<form class="c-report" data-report="' + id + '"><fieldset><legend>' + esc(t("c.reportTitle")) + "</legend>" +
+    return '<form class="c-report" data-report="' + esc(id) + '"><fieldset><legend>' + esc(t("c.reportTitle")) + "</legend>" +
       REASONS.map((r) => '<label class="check"><input type="radio" name="reason" value="' + r + '"' +
         (this.drafts[key + ":reason"] === r ? " checked" : "") + "> <span>" + esc(t("c.reason." + r)) + "</span></label>").join("") +
       "</fieldset>" +
-      '<textarea data-draft="' + key + '" rows="2" maxlength="300" aria-label="' + esc(t("c.reportNote")) + '" placeholder="' + esc(t("c.reportNote")) + '"></textarea>' +
+      '<textarea data-draft="' + esc(key) + '" rows="2" maxlength="300" aria-label="' + esc(t("c.reportNote")) + '" placeholder="' + esc(t("c.reportNote")) + '"></textarea>' +
       '<div class="c-form-row"><span class="c-hint" role="status"></span>' +
       '<button class="btn btn-quiet btn-sm" type="button" data-c="noreport">' + esc(t("auth.cancel")) + "</button>" +
       '<button class="btn btn-danger btn-sm" type="submit">' + esc(t("c.reportSend")) + "</button></div></form>";

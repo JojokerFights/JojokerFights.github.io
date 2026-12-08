@@ -87,7 +87,8 @@ service cloud.firestore {
 
       // New comment: verified, not blocked, author fields copied from the profile,
       // at most one comment every 15 seconds (the same batch stamps users/{uid}.lastCommentAt).
-      allow create: if verified() && !banned()
+      // The id must look like an automatic one: ids end up in the page's HTML.
+      allow create: if verified() && !banned() && id.matches('^[A-Za-z0-9]{20}$')
         && request.resource.data.keys().hasOnly(['thread', 'parent', 'uid', 'name', 'avatar', 'photoURL', 'text', 'createdAt', 'likedBy', 'hidden', 'deleted'])
         && request.resource.data.keys().hasAll(['thread', 'parent', 'uid', 'name', 'avatar', 'photoURL', 'text', 'createdAt', 'likedBy', 'hidden', 'deleted'])
         && request.resource.data.uid == me()
@@ -176,6 +177,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['comment', 'thread', 'uid', 'reason', 'note', 'at'])
         && request.resource.data.uid == me()
         && request.resource.data.comment is string
+        && request.resource.data.comment.matches('^[A-Za-z0-9]{20}$')
         && reportId == request.resource.data.comment + '_' + me()
         && request.resource.data.reason in ['spam', 'abuse', 'spoiler', 'other']
         && request.resource.data.note is string && request.resource.data.note.size() <= 300

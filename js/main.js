@@ -28,7 +28,9 @@
   var talesReady = !((config.firebase || {}).apiKey && (config.firebase || {}).projectId); // nothing to wait for without Firebase
   var viewer = { uid: null, admin: false };
   var ART = window.JOJO_ART || null;
-  var ruFromPage = {};
+  // Russian taken from the page: plain text and our own HTML (data-i18n-html) are kept apart,
+  // so text read from the page is only ever written back as text.
+  var ruText = {}, ruHtml = {};
   var currentLang = "ru";
   var root = document.documentElement;
 
@@ -122,14 +124,14 @@
 
   function captureRussian() {
     document.querySelectorAll("[data-i18n]").forEach(function (el) {
-      ruFromPage[el.getAttribute("data-i18n")] = el.textContent;
+      ruText[el.getAttribute("data-i18n")] = el.textContent;
     });
     document.querySelectorAll("[data-i18n-html]").forEach(function (el) {
-      ruFromPage[el.getAttribute("data-i18n-html")] = el.innerHTML;
+      ruHtml[el.getAttribute("data-i18n-html")] = el.innerHTML;
     });
     document.querySelectorAll("[data-i18n-attr]").forEach(function (el) {
       parseAttrSpec(el.getAttribute("data-i18n-attr")).forEach(function (p) {
-        ruFromPage[p.key] = el.getAttribute(p.attr) || "";
+        ruText[p.key] = el.getAttribute(p.attr) || "";
       });
     });
   }
@@ -137,17 +139,18 @@
   /* Text for a key in the current language; {name} placeholders are filled from vars. */
   function t(key, vars) {
     var table = dict[currentLang] || {};
-    var s = table[key] != null ? table[key] : ruFromPage[key] != null ? ruFromPage[key] : dict.ru && dict.ru[key] != null ? dict.ru[key] : key;
+    var s = table[key] != null ? table[key] : ruText[key] != null ? ruText[key] : dict.ru && dict.ru[key] != null ? dict.ru[key] : key;
     if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
     return s;
   }
 
-  function lookup(key) {
-    if (currentLang === "ru") return ruFromPage[key];
+  function lookup(key, html) {
+    var ru = html ? ruHtml : ruText;
+    if (currentLang === "ru") return ru[key];
     var value = (dict[currentLang] || {})[key];
     if (value == null) {
       console.warn("[i18n] missing " + currentLang + " key:", key);
-      return ruFromPage[key];
+      return ru[key];
     }
     return value;
   }
@@ -162,7 +165,7 @@
       if (v != null) el.textContent = v;
     });
     document.querySelectorAll("[data-i18n-html]").forEach(function (el) {
-      var v = lookup(el.getAttribute("data-i18n-html"));
+      var v = lookup(el.getAttribute("data-i18n-html"), true);
       if (v != null) el.innerHTML = v;
     });
     document.querySelectorAll("[data-i18n-attr]").forEach(function (el) {
@@ -264,6 +267,11 @@
     var h = 7;
     for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 1000003;
     return h + 1;
+  }
+  // The database rules allow nothing else; checked again because these values go into HTML attributes.
+  function wellFormed(d) {
+    return /^[A-Za-z0-9]{20}$/.test(d.id) && LANGS.indexOf(d.lang) >= 0 && GENRES.indexOf(d.genre) >= 0 &&
+      ["own", "folk", "retelling", "translation"].indexOf(d.sourceType) >= 0 && typeof d.body === "string";
   }
   function taleStory(d) {
     var words = String(d.body).split(/\s+/).filter(Boolean).length;
@@ -652,7 +660,7 @@
       talesReady = true;
       STORIES.length = 0;
       SAMPLES.forEach(function (st) { STORIES.push(st); });
-      (list || []).forEach(function (d) { STORIES.push(taleStory(d)); });
+      (list || []).filter(wellFormed).forEach(function (d) { STORIES.push(taleStory(d)); });
       STORIES.forEach(function (st) { if (liveLikes) st.likes = likeCounts[st.key] || 0; });
       document.dispatchEvent(new CustomEvent("jojo:data"));
     },
