@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="stories.pageTitle">Истории — JoJo ING</title>
+  <meta name="claude:search" content="Каталог историй фэнтези-форума JoJo ING. Можно искать по названию, автору и тексту, сортировать по новизне, популярности и длине и фильтровать по жанрам: эпическое фэнтези, сказки, тёмное фэнтези, мифы. У каждой истории карточка с нарисованным пейзажем.">
+  <meta name="description" data-i18n-attr="content:stories.metaDesc" content="Каталог фэнтези-историй сообщества JoJo ING: эпические саги, сказки, тёмное фэнтези, мифы и легенды.">
+  <link rel="icon" href="favicon.ico">
+  <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Onest:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&family=Assistant:wght@400;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js" defer></script>
+  <script src="js/translations.js" defer></script>
+  <script src="js/stories.js" defer></script>
+  <script src="js/art.js" defer></script>
+  <script src="js/main.js" defer></script>
+</head>
+<body data-page="stories">
+  <div data-site-header></div>
+
+  <main id="main">
+    <section class="page-hero night">
+      <div class="wrap">
+        <h1 data-i18n="stories.title">Истории</h1>
+        <p data-i18n="stories.lead">Эпические саги, сказки и мрачные легенды от участников сообщества.</p>
+      </div>
+      <div class="strip" data-art="page"></div>
+    </section>
+
+    <section class="band" style="padding-top:36px">
+      <div class="wrap">
+        <form class="toolbar" role="search">
+          <div class="field">
+            <label for="story-search" data-i18n="stories.searchLabel">Поиск</label>
+            <div class="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="story-search" type="search" autocomplete="off" placeholder="Название, автор или слово из описания" data-i18n-attr="placeholder:stories.searchPh">
+              <button class="clear" type="button" hidden aria-label="Очистить поиск" data-i18n-attr="aria-label:stories.clear">×</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="story-sort" data-i18n="stories.sortLabel">Сортировка</label>
+            <select id="story-sort">
+              <option value="new" data-i18n="sort.new">Сначала новые</option>
+              <option value="popular" data-i18n="sort.popular">Популярные</option>
+              <option value="short" data-i18n="sort.short">Сначала короткие</option>
+              <option value="long" data-i18n="sort.long">Сначала длинные</option>
+            </select>
+          </div>
+        </form>
+        <div class="chips" data-chips role="group" aria-label="Фильтр по жанру" data-i18n-attr="aria-label:stories.filterLabel"></div>
+        <p class="results-line"><span data-results role="status"></span><span data-i18n="stories.notice">Истории здесь — примеры. Настоящие появятся, когда откроется публикация.</span></p>
+        <div class="cards" data-catalog></div>
+        <div class="empty" data-empty hidden>
+          <h3 data-i18n="stories.emptyTitle">Ничего не нашлось</h3>
+          <p data-i18n="stories.emptyText">Попробуйте другое слово или другой жанр.</p>
+          <button class="btn btn-quiet" type="button" data-reset data-i18n="stories.reset">Сбросить фильтры</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="band band-mist">
+      <div class="wrap cta-row">
+        <div>
+          <h2 data-i18n="stories.ctaTitle">Хотите опубликовать свою историю?</h2>
+          <p data-i18n="stories.ctaText">Подпишитесь на рассылку — мы напишем, как только откроем публикацию.</p>
+        </div>
+        <a class="btn btn-primary" href="index.html#subscribe" data-i18n="stories.ctaBtn">Подписаться</a>
+      </div>
+    </section>
+  </main>
+
+  <div data-site-footer></div>
+</body>
+</html>

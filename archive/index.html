@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="style.css">
+    <title>Fantasy Forum</title>
+    <style>
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        .fade-in {
+            animation: fadeIn 2s;
+        }
+
+        .hover-highlight {
+            transition: background-color 0.5s ease;
+        }
+
+        .hover-highlight:hover {
+            background-color: #f0f0f0;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            transition: transform 0.25s ease;
+        }
+    </style>
+</head>
+
+<body>
+    <nav class="container-fluid">
+        <ul>
+            <li>
+                <h2><strong>Jo Jo <abbr>ING</abbr></strong><br><u style="font-size: 10px;">(On Developement)</u></h2>
+            </li>
+            <li>
+                <img src="images/F0F7DE73-13AE-4B92-84AA-904E7AAE3460.jpeg" border-radius="50px" width="100" height="50" alt="logo">
+            </li>
+        </ul>
+        <ul>
+            <li><a href="index.html#">Main page</a></li>
+            <li><a href="jone/index.html" target="_blank">Some Interact</a></li>
+            <li><a href="app/index.html" role="button" target="_blank">Community</a></li>
+        </ul>
+    </nav>
+    <main class="container">
+        <div class="grid fade-in">
+            <section>
+                <header>
+                    <h2>Welcome to the world of fantasy!</h2>
+                    <h3>Discover the magic of stories and legends.</h3>
+                </header>
+                <p>On our forum you will find the most exciting stories written and read by fantasy fans from around the world. From classic fairy tales to modern epics, there is everything for genre lovers.</p>
+                <figure>
+                    <img src="images/tim-rebkavets-B5PNmw5XSpk-unsplash.jpeg" alt="The world of fantasy"/>
+                    <figcaption><a href="#" target="_blank">Just EN•RU•IL Jo <strong>ING</strong></a></figcaption>
+                </figure>
+                <h3>Join the community</h3>
+                <p>Become part of our unique community where everyone can share their story or just enjoy reading. Create new topics, participate in discussions and meet like-minded people.</p>
+                <h3>Explore interactive elements</h3>
+                <p>Our site is now equipped with animations and interactive elements that improve your experience. Move the cursor over the various elements to see effects such as highlighting and increasing the buttons. This adds dynamics and improves the overall experience of using the site.</p>
+            </section>
+        </div>
+    </main>
+    <section aria-label="Subscribe example">
+        <div class="container">
+            <article>
+                <div>
+                    <h2>Subscribe to us</h2>
+                    <h3>Stay up to date with new stories!</h3>
+                </div>
+                <form class="grid">
+                    <input type="text" id="firstname" name="firstname" placeholder="Your name" aria-label="Your name" required>
+                    <input type="email" id="email" name="email" placeholder="E-mail" aria-label="Your mail" required>
+                    <button type="submit" class="hover-highlight" href="app2/index.html">To subscribe</button>
+                </form>
+            </article>
+        </div>
+    </section>
+    <footer class="container">
+        <small>
+            <a href="index.html#" target="_blank">Privacy policy</a> • <a href="index.html#" target="_blank">Terms of use</a>
+        </small>
+    </footer>
+</body>
+</html>
