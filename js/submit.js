@@ -16,6 +16,7 @@
 const DRAFT_KEY = "jojo-tale-draft";
 const LIMITS = { title: [3, 120], summary: [20, 400], body: [300, 100000], note: [3, 300] };
 const PACE_MS = 60000; // the rules allow one submission a minute
+const ID_RE = /^[A-Za-z0-9]{20}$/; // automatic document ids; anything else is not shown
 const FIELDS = ["lang", "genre", "title", "summary", "body", "sourceType", "sourceNote"];
 
 export function start(ctx) {
@@ -230,11 +231,11 @@ export function start(ctx) {
     mySubs = myTales = null;
     if (!uid) return;
     stops.push(ctx.watch(F.query(F.collection(db, "submissions"), F.where("uid", "==", uid)), (snap) => {
-      mySubs = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
+      mySubs = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
       render();
     }, (e) => console.warn("[submit] my submissions", e)));
     stops.push(ctx.watch(F.query(F.collection(db, "tales"), F.where("uid", "==", uid)), (snap) => {
-      myTales = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
+      myTales = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
       render();
     }, (e) => console.warn("[submit] my stories", e)));
   }
