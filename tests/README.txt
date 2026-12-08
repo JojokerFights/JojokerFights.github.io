@@ -70,6 +70,19 @@ test:rules — до публикации правил в консоли Firebase
 js-файлов или страниц.
 
 
+Версия Firebase
+---------------
+Сайт загружает Firebase с gstatic.com, версия указана в js/community.js
+(строка const SDK = "https://www.gstatic.com/firebasejs/<версия>/").
+Тесты подставляют те же файлы из node_modules, поэтому версия "firebase"
+в tests/package.json должна быть такой же. Если они разойдутся (например,
+Dependabot обновит только tests/), браузерные тесты сразу остановятся с
+сообщением об этом: поменяйте версию и в js/community.js.
+
+После обновления Playwright (новая версия в package.json) выполните
+npm install и затем ещё раз: npx playwright install chromium
+
+
 Если не запускается
 -------------------
   - «port taken» / «Port 8080 is not open»: остался запущенный эмулятор

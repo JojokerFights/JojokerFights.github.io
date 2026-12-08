@@ -14,6 +14,15 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // The site is the folder above tests/; SITE=... overrides it.
 const SITE = path.resolve(process.env.SITE || path.join(HERE, ".."));
 const FB = path.join(HERE, "node_modules/firebase");
+// The pages load Firebase from gstatic.com; the tests serve the same files from
+// node_modules, so both must be the same version (the files import each other
+// by versioned URLs).
+const SDK_VERSION = (fs.readFileSync(path.join(SITE, "js/community.js"), "utf8").match(/firebasejs\/([\d.]+)\//) || [])[1];
+const FB_VERSION = JSON.parse(fs.readFileSync(path.join(FB, "package.json"), "utf8")).version;
+if (SDK_VERSION !== FB_VERSION) {
+  console.error(`The site loads Firebase ${SDK_VERSION} (js/community.js), but tests/ has ${FB_VERSION} installed: make them the same.`);
+  process.exit(1);
+}
 const SHOTS = path.join(HERE, "shots");
 fs.mkdirSync(SHOTS, { recursive: true });
 const PORT = 8765;
@@ -48,7 +57,7 @@ const consoleErrors = [];
 async function newPage(opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ru-RU", ...opts });
   await ctx.route(/\/js\/config\.js(\?.*)?$/, (r) => r.fulfill({ contentType: "text/javascript", body: config }));
-  await ctx.route("https://www.gstatic.com/firebasejs/13.3.0/*", (r) => {
+  await ctx.route(`https://www.gstatic.com/firebasejs/${SDK_VERSION}/*`, (r) => {
     const file = path.join(FB, new URL(r.request().url()).pathname.split("/").pop());
     r.fulfill({ contentType: "text/javascript", body: fs.readFileSync(file) });
   });
@@ -423,7 +432,7 @@ try {
 
   await check("pages without comments load Firestore Lite", async () => {
     const files = [];
-    const log = (r) => { const m = r.url().match(/firebasejs\/13\.3\.0\/(firebase-firestore[\w-]*)\.js/); if (m) files.push(m[1]); };
+    const log = (r) => { const m = r.url().match(/firebasejs\/[\d.]+\/(firebase-firestore[\w-]*)\.js/); if (m) files.push(m[1]); };
     bob.on("request", log);
     await bob.goto(BASE + "index.html");
     await bob.waitForSelector("[data-account] .account-btn");
