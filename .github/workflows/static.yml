@@ -39,6 +39,10 @@ jobs:
           sed -i "s/?v=dev/?v=$v/g" *.html js/*.js
           grep -c "?v=$v" *.html js/community.js
 
+      # tests/ is for development only and is not published.
+      - name: Leave out the tests
+        run: rm -rf tests
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
