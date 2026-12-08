@@ -82,16 +82,24 @@ async function verifyEmail(email) {
   assert(link, "no verification email for " + email);
   await fetch(link.replace("&continueUrl", "&x"));
 }
+// The site writes the profile a moment after sign-up: on a slow machine (CI)
+// it may not be there yet, so wait for it.
 async function uidOf(name) {
-  const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/users`, { headers: { Authorization: "Bearer owner" } });
-  const { documents = [] } = await res.json();
-  const doc = documents.find((d) => d.fields.name && d.fields.name.stringValue === name);
-  return doc && doc.name.split("/").pop();
+  for (let i = 0; i < 50; i++) {
+    const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/users`, { headers: { Authorization: "Bearer owner" } });
+    const { documents = [] } = await res.json();
+    const doc = documents.find((d) => d.fields.name && d.fields.name.stringValue === name);
+    if (doc) return doc.name.split("/").pop();
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return undefined;
 }
 async function makeAdmin(uid) {
-  await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/admins/${uid}`, {
+  assert(uid, "makeAdmin: no profile, so no uid");
+  const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/admins/${uid}`, {
     method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" }, body: JSON.stringify({ fields: {} })
   });
+  assert(res.ok, "makeAdmin: " + res.status);
 }
 async function getDoc(p) {
   const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/${p}`, { headers: { Authorization: "Bearer owner" } });
