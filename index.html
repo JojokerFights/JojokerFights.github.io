@@ -1,94 +1,112 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru" dir="ltr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="style.css">
-    <title>Fantasy Forum</title>
-    <style>
-        @keyframes fadeIn {
-            from {
-                opacity: 0;
-            }
-
-            to {
-                opacity: 1;
-            }
-        }
-
-        .fade-in {
-            animation: fadeIn 2s;
-        }
-
-        .hover-highlight {
-            transition: background-color 0.5s ease;
-        }
-
-        .hover-highlight:hover {
-            background-color: #f0f0f0;
-        }
-
-        button:hover {
-            transform: scale(1.05);
-            transition: transform 0.25s ease;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="home.pageTitle">JoJo ING — фэнтези-форум историй и легенд</title>
+  <meta name="claude:search" content="Главная страница JoJo ING, фэнтези-форума историй и легенд на русском, английском и иврите. Вверху ночная сцена с замком на холме, лесом и светлячками, поиск историй, затем новые истории с обложками-пейзажами, описание проекта, подписка на рассылку и приглашение к обсуждению. Похоже на литературный портал или сайт книжного клуба.">
+  <meta name="description" data-i18n-attr="content:home.metaDesc" content="Фэнтези-форум, где читатели и авторы со всего мира делятся историями, сказками и легендами.">
+  <link rel="icon" href="favicon.ico">
+  <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Onest:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&family=Assistant:wght@400;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js" defer></script>
+  <script src="js/translations.js" defer></script>
+  <script src="js/stories.js" defer></script>
+  <script src="js/art.js" defer></script>
+  <script src="js/main.js" defer></script>
 </head>
+<body data-page="home">
+  <div data-site-header></div>
 
-<body>
-    <nav class="container-fluid">
-        <ul>
-            <li>
-                <h2><strong>Jo Jo <abbr>ING</abbr></strong><br><u style="font-size: 10px;">(On Developement)</u></h2>
-            </li>
-            <li>
-                <img src="images/F0F7DE73-13AE-4B92-84AA-904E7AAE3460.jpeg" border-radius="50px" width="100" height="50" alt="logo">
-            </li>
-        </ul>
-        <ul>
-            <li><a href="index.html#">Main page</a></li>
-            <li><a href="jone/index.html" target="_blank">Some Interact</a></li>
-            <li><a href="app/index.html" role="button" target="_blank">Community</a></li>
-        </ul>
-    </nav>
-    <main class="container">
-        <div class="grid fade-in">
-            <section>
-                <header>
-                    <h2>Welcome to the world of fantasy!</h2>
-                    <h3>Discover the magic of stories and legends.</h3>
-                </header>
-                <p>On our forum you will find the most exciting stories written and read by fantasy fans from around the world. From classic fairy tales to modern epics, there is everything for genre lovers.</p>
-                <figure>
-                    <img src="images/tim-rebkavets-B5PNmw5XSpk-unsplash.jpeg" alt="The world of fantasy"/>
-                    <figcaption><a href="#" target="_blank">Just EN•RU•IL Jo <strong>ING</strong></a></figcaption>
-                </figure>
-                <h3>Join the community</h3>
-                <p>Become part of our unique community where everyone can share their story or just enjoy reading. Create new topics, participate in discussions and meet like-minded people.</p>
-                <h3>Explore interactive elements</h3>
-                <p>Our site is now equipped with animations and interactive elements that improve your experience. Move the cursor over the various elements to see effects such as highlighting and increasing the buttons. This adds dynamics and improves the overall experience of using the site.</p>
-            </section>
-        </div>
-    </main>
-    <section aria-label="Subscribe example">
-        <div class="container">
-            <article>
-                <div>
-                    <h2>Subscribe to us</h2>
-                    <h3>Stay up to date with new stories!</h3>
-                </div>
-                <form class="grid">
-                    <input type="text" id="firstname" name="firstname" placeholder="Your name" aria-label="Your name" required>
-                    <input type="email" id="email" name="email" placeholder="E-mail" aria-label="Your mail" required>
-                    <button type="submit" class="hover-highlight" href="app2/index.html">To subscribe</button>
-                </form>
-            </article>
-        </div>
+  <main id="main">
+    <section class="hero night">
+      <div class="hero-scene" data-art="hero"></div>
+      <div class="wrap hero-text">
+        <p class="status"><strong data-i18n="home.badgeTitle">Проект в разработке</strong><span data-i18n="home.badgeText">Форум откроется уже скоро</span></p>
+        <h1 data-i18n="home.title">Мир историй и легенд</h1>
+        <p class="hero-lead" data-i18n="home.lead">Место, где читатели и авторы фэнтези со всего мира делятся историями — от старинных сказок до новых эпосов.</p>
+        <form class="hero-search" action="stories.html" method="get" role="search">
+          <label class="visually-hidden" for="hero-q" data-i18n="home.searchLabel">Найти историю</label>
+          <input id="hero-q" name="q" type="search" autocomplete="off" placeholder="Название, автор или слово" data-i18n-attr="placeholder:home.searchPh">
+          <button class="btn btn-primary" type="submit" data-i18n="home.searchBtn">Найти</button>
+        </form>
+        <p class="hero-links"><a href="stories.html" data-i18n="home.ctaRead">Читать истории</a><a href="#subscribe" data-i18n="home.ctaSubscribe">Подписаться на новости</a></p>
+      </div>
     </section>
-    <footer class="container">
-        <small>
-            <a href="index.html#" target="_blank">Privacy policy</a> • <a href="index.html#" target="_blank">Terms of use</a>
-        </small>
-    </footer>
+
+    <section class="band">
+      <div class="wrap">
+        <div class="head-row">
+          <h2 data-i18n="home.latestTitle">Новые истории</h2>
+          <a class="link-arrow" href="stories.html" data-i18n="home.allStories">Все истории</a>
+        </div>
+        <div class="cards" data-latest="3"></div>
+      </div>
+    </section>
+
+    <section class="band" style="padding-top:0">
+      <div class="wrap">
+        <h2 data-i18n="home.featTitle">Читайте, пишите, обсуждайте</h2>
+        <div class="features">
+          <div class="feature">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.5C4.5 4 8 4 12 6c4-2 7.5-2 10-.5v13c-2.5-1.5-6-1.5-10 .5-4-2-7.5-2-10-.5z"/><path d="M12 6v13.5"/></svg></div>
+            <h3 data-i18n="feat.read.title">Читайте</h3>
+            <p data-i18n="feat.read.text">Истории от авторов со всего мира — на русском, английском и иврите.</p>
+          </div>
+          <div class="feature">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4 9 15l-3 1 1-3L18 2z"/><path d="M4 20h16"/></svg></div>
+            <h3 data-i18n="feat.write.title">Пишите</h3>
+            <p data-i18n="feat.write.text">Публикуйте свои рассказы и получайте отзывы от тех, кто любит жанр так же, как вы.</p>
+          </div>
+          <div class="feature">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></div>
+            <h3 data-i18n="feat.discuss.title">Обсуждайте</h3>
+            <p data-i18n="feat.discuss.text">Делитесь мнением о проекте и помогайте решать, каким станет форум.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band band-mist" id="subscribe">
+      <div class="wrap subscribe">
+        <div>
+          <h2 data-i18n="sub.title">Будьте в курсе</h2>
+          <p data-i18n="sub.text">Раз в месяц — письмо с новыми историями, новостями проекта и датой запуска форума. Без спама, отписаться можно в один клик.</p>
+        </div>
+        <form class="subscribe-form" id="subscribe-form" novalidate>
+          <div class="field">
+            <label for="sub-name" data-i18n="sub.nameLabel">Имя</label>
+            <input id="sub-name" name="fname" type="text" autocomplete="given-name" maxlength="80" placeholder="Как к вам обращаться" data-i18n-attr="placeholder:sub.namePh">
+          </div>
+          <div class="field">
+            <label for="sub-email" data-i18n="sub.emailLabel">Email</label>
+            <input id="sub-email" name="email" type="email" dir="ltr" autocomplete="email" required placeholder="you@example.com">
+          </div>
+          <div class="hp-field" aria-hidden="true"><input type="text" name="website" tabindex="-1" autocomplete="off"></div>
+          <label class="consent">
+            <input type="checkbox" name="consent" required>
+            <span data-i18n-html="sub.consent">Я согласен(на) получать рассылку и принимаю <a href="privacy.html">политику конфиденциальности</a></span>
+          </label>
+          <button class="btn btn-primary" type="submit" data-i18n="sub.button">Подписаться</button>
+          <p class="form-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap cta-row">
+        <div>
+          <h2 data-i18n="home.discussTitle">Каким должен стать форум?</h2>
+          <p data-i18n="home.discussText">Проект только растёт. Расскажите, чего вам не хватает, — мы читаем каждый комментарий.</p>
+        </div>
+        <a class="btn btn-primary" href="about.html#discussion" data-i18n="home.discussBtn">Оставить комментарий</a>
+      </div>
+    </section>
+  </main>
+
+  <div data-site-footer></div>
 </body>
 </html>

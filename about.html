@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ru" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="about.pageTitle">О проекте — JoJo ING</title>
+  <meta name="claude:search" content="Страница о проекте JoJo ING: зачем нужен фэнтези-форум, иллюстрация с открытой книгой, из которой вырастают лес и замок, дорожная карта в виде тропы с фонарями (готово, в работе, скоро) и блок обсуждения проекта с комментариями.">
+  <meta name="description" data-i18n-attr="content:about.metaDesc" content="Что такое JoJo ING, дорожная карта фэнтези-форума и обсуждение проекта.">
+  <link rel="icon" href="favicon.ico">
+  <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Onest:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&family=Assistant:wght@400;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js" defer></script>
+  <script src="js/translations.js" defer></script>
+  <script src="js/stories.js" defer></script>
+  <script src="js/art.js" defer></script>
+  <script src="js/main.js" defer></script>
+</head>
+<body data-page="about">
+  <div data-site-header></div>
+
+  <main id="main">
+    <section class="page-hero night">
+      <div class="wrap">
+        <h1 data-i18n="about.title">Зачем нужен JoJo ING</h1>
+        <p data-i18n="about.lead">Мы делаем уютное место для всех, кто любит фэнтези: читать, писать и обсуждать истории на родном языке.</p>
+      </div>
+      <div class="strip" data-art="page"></div>
+    </section>
+
+    <section class="band">
+      <div class="wrap split">
+        <div class="art-book" data-art="book" role="img" aria-label="Открытая книга, из которой вырастают лес и замок" data-i18n-attr="aria-label:about.imgAlt"></div>
+        <div>
+          <h2 data-i18n="about.storyTitle">С чего всё началось</h2>
+          <p data-i18n="about.p1">JoJo ING начинался как личный проект: несколько страниц и большая мечта о форуме, где фэнтези объединяет людей из разных стран.</p>
+          <p data-i18n="about.p2">Сейчас мы строим его шаг за шагом и открыто. Каждое изменение можно обсудить внизу страницы, а главные новости приходят в рассылке.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band band-mist">
+      <div class="wrap">
+        <h2 data-i18n="about.roadmapTitle">Планы развития</h2>
+        <ol class="trail">
+          <li class="done">
+            <span class="lantern" aria-hidden="true"></span>
+            <span class="tag" data-i18n="status.done">Готово</span>
+            <div><h3 data-i18n="road.1.title">Новый сайт</h3><p data-i18n="road.1.text">Главная страница, каталог историй и три языка: русский, английский и иврит.</p></div>
+          </li>
+          <li class="now">
+            <span class="lantern" aria-hidden="true"></span>
+            <span class="tag" data-i18n="status.progress">В работе</span>
+            <div><h3 data-i18n="road.2.title">Рассылка новостей</h3><p data-i18n="road.2.text">Письмо раз в месяц: новые истории и рассказ о том, как растёт проект.</p></div>
+          </li>
+          <li>
+            <span class="lantern" aria-hidden="true"></span>
+            <span class="tag" data-i18n="status.planned">Скоро</span>
+            <div><h3 data-i18n="road.3.title">Публикация историй</h3><p data-i18n="road.3.text">Авторы смогут размещать свои рассказы прямо на сайте.</p></div>
+          </li>
+          <li>
+            <span class="lantern" aria-hidden="true"></span>
+            <span class="tag" data-i18n="status.planned">Скоро</span>
+            <div><h3 data-i18n="road.4.title">Форум</h3><p data-i18n="road.4.text">Разделы для обсуждений, жанровые клубы и истории, которые пишут вместе.</p></div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="band" id="discussion">
+      <div class="wrap narrow">
+        <h2 data-i18n="about.discussTitle">Обсуждение проекта</h2>
+        <p class="lede" data-i18n="about.discussText">Что вам нравится, чего не хватает, какие истории хотите прочитать? Для комментария нужен аккаунт GitHub.</p>
+        <div class="discussion" id="giscus">
+          <p class="discussion-placeholder" data-i18n="discussion.notReady">Комментарии скоро появятся здесь.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div data-site-footer></div>
+</body>
+</html>

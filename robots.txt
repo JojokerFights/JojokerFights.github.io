@@ -1,3 +1,2 @@
 User-agent: *
-Disallow: /app2/
-Disallow: /app/
+Disallow: /archive/
