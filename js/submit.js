@@ -215,7 +215,7 @@ export function start(ctx) {
     applyMode();
   });
   window.addEventListener("hashchange", () => {
-    if (/^#(mine|queue)$/.test(location.hash) || (!location.hash && mode.kind === "new")) return; // just a jump
+    if (/^#(mine|queue|reports)$/.test(location.hash) || (!location.hash && mode.kind === "new")) return; // just a jump
     applyMode();
     if (/^#(edit|tale)-/.test(location.hash)) form.scrollIntoView({ behavior: "smooth", block: "start" });
   });

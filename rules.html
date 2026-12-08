@@ -3,21 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://assets.mailerlite.com; frame-src https://jojo-ing-45269.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title data-i18n="rules.pageTitle">Правила сообщества — JoJo ING</title>
   <meta name="claude:search" content="Правила сообщества фэнтези-форума JoJo ING: семь коротких пунктов об уважении, авторских правах, предупреждениях о тяжёлых сценах, отзывах, спаме и личных данных, и что бывает при нарушениях.">
   <meta name="description" data-i18n-attr="content:rules.metaDesc" content="Правила общения и публикации историй в сообществе JoJo ING.">
   <link rel="icon" href="favicon.ico">
+  <!-- The Content-Security-Policy above allows this script by its sha256 hash: if it changes, update the hash. -->
   <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Onest:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&family=Assistant:wght@400;600&display=swap">
-  <link rel="stylesheet" href="css/style.css">
-  <script src="js/config.js" defer></script>
-  <script src="js/translations.js" defer></script>
-  <script src="js/stories.js" defer></script>
-  <script src="js/art.js" defer></script>
-  <script src="js/main.js" defer></script>
-  <script src="js/community.js" type="module"></script>
+  <link rel="stylesheet" href="css/style.css?v=dev">
+  <script src="js/config.js?v=dev" defer></script>
+  <script src="js/translations.js?v=dev" defer></script>
+  <script src="js/stories.js?v=dev" defer></script>
+  <script src="js/art.js?v=dev" defer></script>
+  <script src="js/main.js?v=dev" defer></script>
+  <script src="js/community.js?v=dev" type="module"></script>
 </head>
 <body data-page="rules">
   <div data-site-header></div>

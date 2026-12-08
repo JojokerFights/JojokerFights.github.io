@@ -1,4 +1,7 @@
-
+# Publishes the site to GitHub Pages in two jobs: "build" packs the files into
+# the github-pages artifact, "deploy" starts only after that upload has
+# finished. In one job the deploy step could look for the artifact before it
+# was registered ("No artifacts named github-pages were found").
 name: Deploy static content to Pages
 
 on:
@@ -12,23 +15,14 @@ on:
 permissions:
   contents: read
 
+# One deployment at a time; a newer push waits instead of cancelling.
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
+  build:
     runs-on: ubuntu-latest
-
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -36,12 +30,33 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
+      # Pages and scripts link their files as "file.js?v=dev"; each deploy puts
+      # the commit there, so browsers fetch the new files at once instead of
+      # keeping cached ones for up to 10 minutes.
+      - name: Stamp file versions
+        run: |
+          v="${GITHUB_SHA::8}"
+          sed -i "s/?v=dev/?v=$v/g" *.html js/*.js
+          grep -c "?v=$v" *.html js/community.js
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          name: github-pages
           path: './'
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    permissions:
+      pages: write
+      id-token: write
+
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

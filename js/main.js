@@ -26,7 +26,7 @@
   STORIES.forEach(function (st) { st.key = "story-" + st.id; st.seed = st.id; });
   var SAMPLES = STORIES.slice();
   var talesReady = !((config.firebase || {}).apiKey && (config.firebase || {}).projectId); // nothing to wait for without Firebase
-  var viewer = { uid: null, admin: false };
+  var viewer = { uid: null, admin: false, reported: {} };
   var ART = window.JOJO_ART || null;
   // Russian taken from the page. Text is only ever written back as text; the Russian
   // of data-i18n-html elements is kept as copies of their nodes, never as an HTML string.
@@ -266,7 +266,7 @@
     return t(key, { n: nStories });
   }
   // Sample counts until community.js reports the real ones (setLikes below).
-  var liveLikes = false, myLikes = {}, likeCounts = {};
+  var liveLikes = false, myLikes = {}, likeCounts = {}, likeBusy = {};
   function isoDay(ms) {
     var d = new Date(ms);
     return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
@@ -295,7 +295,7 @@
   function likesHTML(story, asButton) {
     var label = esc(t("meta.likes", { n: story.likes }));
     if (asButton && liveLikes) {
-      return '<button class="likes like-btn" type="button" data-like-story="' + story.key + '" aria-pressed="' + !!myLikes[story.key] +
+      return '<button class="likes like-btn" type="button" data-like-story="' + story.key + '" aria-pressed="' + !!myLikes[story.key] + (likeBusy[story.key] ? '" disabled aria-busy="true' : "") +
         '" aria-label="' + label + '" title="' + esc(t("c.like")) + '">' + ICONS.heart + story.likes + "</button>";
     }
     return '<span class="likes" aria-label="' + label + '">' + ICONS.heart + story.likes + "</span>";
@@ -489,6 +489,11 @@
       if (viewer.uid && (viewer.uid === story.uid || viewer.admin)) {
         tools += '<button class="btn btn-quiet btn-sm" type="button" data-tale-remove="' + story.id + '">' + esc(t("tale.remove")) + "</button>";
       }
+      if (viewer.uid !== story.uid) {
+        tools += viewer.reported[story.id]
+          ? '<span class="tale-reported">' + esc(t("c.reported")) + "</span>"
+          : '<button class="btn btn-quiet btn-sm" type="button" data-tale-report="' + story.id + '">' + esc(t("tale.report")) + "</button>";
+      }
       return '<p class="source-line"><span' + langAttrs(story) + ">" + esc(line) + "</span></p>" + (tools ? '<p class="tale-tools">' + tools + "</p>" : "");
     }
     var size = SIZES.indexOf(+recall(FONT_KEY));
@@ -662,6 +667,15 @@
       STORIES.forEach(function (st) { st.likes = likeCounts[st.key] || 0; });
       document.dispatchEvent(new CustomEvent("jojo:data"));
     },
+    /* Disables a story's like buttons while its like is being saved. */
+    setLikeBusy: function (key, on) {
+      if (on) likeBusy[key] = true; else delete likeBusy[key];
+      document.querySelectorAll(".like-btn[data-like-story]").forEach(function (b) {
+        if (b.getAttribute("data-like-story") !== key) return;
+        b.disabled = !!on;
+        if (on) b.setAttribute("aria-busy", "true"); else b.removeAttribute("aria-busy");
+      });
+    },
     /* Published readers' stories (null when they could not be loaded):
        [{ id, lang, genre, title, summary, body, sourceType, sourceNote, uid, authorName, published (ms) }] */
     setTales: function (list) {
@@ -673,9 +687,10 @@
       document.dispatchEvent(new CustomEvent("jojo:data"));
     },
     /* The signed-in reader, for the author's and moderators' tools on the reading page. */
-    setViewer: function (uid, admin) {
-      if (viewer.uid === uid && viewer.admin === !!admin) return;
-      viewer = { uid: uid || null, admin: !!admin };
+    setViewer: function (uid, admin, reported) {
+      reported = reported || {};
+      if (viewer.uid === (uid || null) && viewer.admin === !!admin && JSON.stringify(viewer.reported) === JSON.stringify(reported)) return;
+      viewer = { uid: uid || null, admin: !!admin, reported: reported };
       document.dispatchEvent(new CustomEvent("jojo:data"));
     },
     findStory: function (key) {
