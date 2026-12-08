@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="reader.pageTitle">История — JoJo ING</title>
-  <meta name="claude:search" content="Страница чтения истории на фэнтези-форуме JoJo ING: широкая нарисованная обложка-пейзаж, название, автор, жанр и время чтения, затем текст с буквицей и обсуждение истории в комментариях. Можно менять размер шрифта, копировать ссылку и переходить к соседним историям; полоса вверху показывает, сколько прочитано.">
+  <meta name="claude:search" content="Страница чтения истории на фэнтези-форуме JoJo ING: широкая нарисованная обложка-пейзаж, название, автор, жанр и время чтения, затем текст с буквицей и обсуждение истории: комментарии с ответами и лайками, писать можно после входа на сайт. Историю тоже можно лайкнуть. Можно менять размер шрифта, копировать ссылку и переходить к соседним историям; полоса вверху показывает, сколько прочитано.">
   <meta name="description" data-i18n-attr="content:reader.metaDesc" content="Читайте фэнтези-истории сообщества JoJo ING.">
   <link rel="icon" href="favicon.ico">
   <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
@@ -17,6 +17,7 @@
   <script src="js/stories.js" defer></script>
   <script src="js/art.js" defer></script>
   <script src="js/main.js" defer></script>
+  <script src="js/community.js" type="module"></script>
 </head>
 <body data-page="story">
   <div class="progress" aria-hidden="true"><span></span></div>
@@ -47,8 +48,8 @@
         <nav class="pager" data-pager aria-label="Другие истории" data-i18n-attr="aria-label:reader.more"></nav>
         <section class="comments" id="comments" aria-labelledby="comments-title">
           <h2 id="comments-title" data-i18n="reader.commentsTitle">Обсуждение истории</h2>
-          <p class="lede" data-i18n="reader.commentsText">Поделитесь впечатлениями или задайте вопрос автору. У каждой истории своя ветка обсуждения, общая для всех языков. Для комментария нужен аккаунт GitHub.</p>
-          <div class="discussion" id="giscus">
+          <p class="lede" data-i18n="reader.commentsText">Поделитесь впечатлениями или задайте вопрос автору. У каждой истории своя ветка обсуждения, общая для всех языков. Чтобы написать, войдите на сайт.</p>
+          <div class="thread" id="thread">
             <p class="discussion-placeholder" data-i18n="discussion.notReady">Комментарии скоро появятся здесь.</p>
           </div>
         </section>

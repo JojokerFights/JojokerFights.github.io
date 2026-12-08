@@ -1,0 +1,1069 @@
+/*
+ * Accounts, comments and likes on Google Firebase (Authentication + Cloud Firestore).
+ *
+ * - Header: a "Sign in" button, or the reader's avatar that opens their profile.
+ * - Dialog: sign in, sign up, password reset, email confirmation, profile
+ *   (name and avatar), sign out and account deletion. Email + password or Google.
+ * - Threads: the element #thread[data-thread] ("project" on About, "story-N" on
+ *   the reading page) shows live comments with one level of replies, editing,
+ *   deleting, likes and, for moderators, hiding comments and blocking readers.
+ * - Story likes: real counts replace the sample numbers through JOJO_SITE.setLikes.
+ *
+ * Settings are in config.js (firebase block); while they are empty nothing
+ * loads and the page keeps its "coming soon" text. What may be written is
+ * enforced by firestore.rules, this script only offers what the rules allow.
+ * Runs after main.js and uses window.JOJO_SITE (translations, escaping, likes).
+ */
+
+const site = window.JOJO_SITE;
+const cfg = (window.JOJO_CONFIG || {}).firebase || {};
+const SDK = "https://www.gstatic.com/firebasejs/13.3.0/";
+const MAX_LEN = 2000;
+const WAIT_MS = 16000; // the rules allow one comment every 15 s
+const PHOTO_RE = /^https:\/\/lh[0-9]\.googleusercontent\.com\/.{1,500}$/;
+
+let A, F, auth, db; // Firebase Auth and Firestore modules, then their instances
+
+const t = (key, vars) => site.t(key, vars);
+const esc = (s) => site.esc(s == null ? "" : String(s));
+
+/* ---------- Avatars: eight drawn sigils, or the Google profile photo ---------- */
+
+const SIGILS = [
+  { c: "#4f6f45", d: "M12 2.5l2.7 5.8 6.3.7-4.7 4.3 1.3 6.3L12 16.4l-5.6 3.2 1.3-6.3L3 9l6.3-.7z", fill: 1 },              // star
+  { c: "#3d6878", d: "M15 3a9 9 0 1 0 6 15.5A7.5 7.5 0 1 1 15 3z", fill: 1 },                                                // moon
+  { c: "#7a5a37", d: "M5 19C5 10 10 4.5 20 4c-.5 10-6 15-15 15zM5 19l8-8" },                                                    // leaf
+  { c: "#8a4433", d: "M12 2.5c1.2 4 5.5 6 5.5 11.3a5.5 5.5 0 0 1-11 0c0-3.2 2-4.6 2.3-7.6 1.6 1.2 2.4 2.8 2.4 4.6 1.3-1.7 1.6-4.7.8-8.3z", fill: 1 }, // flame
+  { c: "#355f86", d: "M2.5 9.5c3-3 6.3 3 9.5 0s6.5 3 9.5 0M2.5 15c3-3 6.3 3 9.5 0s6.5 3 9.5 0" },                                // waves
+  { c: "#66497c", d: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" }, // eye
+  { c: "#5c5f6e", d: "M7 21V9.5L5.8 4.5H9v2h2v-2h2v2h2v-2h3.2L17 9.5V21zM10.5 21v-4a1.5 1.5 0 0 1 3 0v4", fill: 1 },           // tower
+  { c: "#8a6d2c", d: "M4 18l-1.2-10 5.2 4.2L12 4.5l4 7.7 5.2-4.2L20 18z", fill: 1 }                                              // crown
+];
+
+function hash(s) {
+  let h = 0;
+  for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return h;
+}
+
+function sigilSVG(index) {
+  const s = SIGILS[((index % 8) + 8) % 8];
+  const ink = s.fill ? 'fill="#f6efdd"' : 'fill="none" stroke="#f6efdd" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"';
+  return '<svg class="avatar" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="' + s.c + '"/>' +
+    '<g transform="translate(5.5 5.5) scale(.875)" ' + ink + ' fill-rule="evenodd"><path d="' + s.d + '"/></g></svg>';
+}
+
+/* person: { avatar: "sigil-3" | "photo", photoURL, uid } */
+function avatarHTML(person) {
+  if (person && person.avatar === "photo" && PHOTO_RE.test(person.photoURL || "")) {
+    return '<img class="avatar" src="' + esc(person.photoURL) + '" alt="" referrerpolicy="no-referrer" loading="lazy" data-sigil="' +
+      (hash(person.uid || "") % 8) + '">';
+  }
+  const m = /^sigil-(\d)$/.exec((person && person.avatar) || "");
+  return sigilSVG(m ? +m[1] : hash((person && person.uid) || "") % 8);
+}
+
+// A Google photo that fails to load turns into a sigil.
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (img && img.matches && img.matches("img.avatar[data-sigil]")) img.outerHTML = sigilSVG(+img.getAttribute("data-sigil"));
+}, true);
+
+/* ---------- Small helpers ---------- */
+
+function plural(base, n) {
+  let cat = "other";
+  try { cat = new Intl.PluralRules(site.lang()).select(n); } catch (e) { /* old browser */ }
+  const key = base + "." + cat;
+  return t(key, { n }) !== key ? t(key, { n }) : t(base + ".other", { n });
+}
+
+function millis(ts) {
+  if (!ts) return 0;
+  if (typeof ts.toMillis === "function") return ts.toMillis();
+  return +ts || 0;
+}
+
+function relTime(ms) {
+  const lang = site.lang();
+  const diff = (ms - Date.now()) / 1000;
+  const abs = Math.abs(diff);
+  if (abs < 60) return t("c.justNow");
+  try {
+    const rtf = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
+    if (abs < 3600) return rtf.format(Math.round(diff / 60), "minute");
+    if (abs < 86400) return rtf.format(Math.round(diff / 3600), "hour");
+    if (abs < 7 * 86400) return rtf.format(Math.round(diff / 86400), "day");
+  } catch (e) { /* fall through to a date */ }
+  const d = new Date(ms);
+  const opts = { day: "numeric", month: "long" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString(lang, opts);
+}
+
+function fullTime(ms) {
+  try { return new Date(ms).toLocaleString(site.lang(), { dateStyle: "long", timeStyle: "short" }); } catch (e) { return new Date(ms).toISOString(); }
+}
+
+function cleanName(s) {
+  const name = String(s || "").replace(/\s+/g, " ").trim().slice(0, 40).trim();
+  return name.length >= 2 ? name : t("auth.defaultName");
+}
+
+function googlePhoto(user) {
+  const g = (user.providerData || []).find((p) => p.providerId === "google.com");
+  const url = (g && g.photoURL) || user.photoURL || "";
+  return PHOTO_RE.test(url) ? url : null;
+}
+
+function hasPassword(user) {
+  return (user.providerData || []).some((p) => p.providerId === "password");
+}
+
+const ERRORS = {
+  "auth/invalid-email": "err.email",
+  "auth/missing-email": "err.email",
+  "auth/user-not-found": "err.credentials",
+  "auth/wrong-password": "err.credentials",
+  "auth/invalid-credential": "err.credentials",
+  "auth/invalid-login-credentials": "err.credentials",
+  "auth/missing-password": "err.password",
+  "auth/user-disabled": "err.disabled",
+  "auth/email-already-in-use": "err.emailTaken",
+  "auth/weak-password": "err.weakPassword",
+  "auth/password-does-not-meet-requirements": "err.weakPassword",
+  "auth/too-many-requests": "err.tooMany",
+  "auth/network-request-failed": "err.network",
+  "auth/popup-blocked": "err.popupBlocked",
+  "auth/account-exists-with-different-credential": "err.otherMethod",
+  "auth/requires-recent-login": "err.recentLogin",
+  "auth/unauthorized-domain": "err.setup",
+  "auth/operation-not-allowed": "err.setup",
+  "auth/user-mismatch": "err.mismatch",
+  "auth/internal-error": "err.googleLoad", // e.g. Google's sign-in script blocked by an ad blocker
+  "permission-denied": "err.denied",
+  "unavailable": "err.network",
+  "jojo/wait": "c.wait",
+  "jojo/empty": "c.emptyText",
+  "jojo/long": "c.tooLong"
+};
+const SILENT = ["auth/popup-closed-by-user", "auth/cancelled-popup-request"];
+
+function errorText(e) {
+  const key = ERRORS[e && e.code];
+  if (!key) console.warn("[community]", e);
+  return t(key || "err.generic", { n: e && e.n });
+}
+
+let toastTimer = 0;
+function toast(message) {
+  let el = document.querySelector(".toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "toast";
+    el.setAttribute("role", "status");
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 4000);
+}
+
+/* ---------- The signed-in reader ---------- */
+
+const me = { user: null, profile: null, verified: false, admin: false, banned: false, known: false };
+let watches = [];
+let generation = 0;
+let pendingName = ""; // the name typed on the sign-up form, used when the profile is created
+let bannedUids = new Set(); // for moderators
+
+function stopWatches() {
+  watches.forEach((stop) => stop());
+  watches = [];
+}
+
+async function onUser(user) {
+  const gen = ++generation;
+  stopWatches();
+  Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, banned: false, known: true });
+  bannedUids = new Set();
+  changed();
+  if (!user) return;
+
+  // A link opened in another tab may have confirmed the email since the last visit.
+  if (!user.emailVerified) {
+    try { await refreshVerified(); } catch (e) { /* offline */ }
+    if (gen !== generation) return;
+  }
+  try { await ensureProfile(user); } catch (e) { console.warn("[community] profile", e); }
+  if (gen !== generation) return;
+
+  watches.push(F.onSnapshot(F.doc(db, "users", user.uid), (snap) => {
+    me.profile = snap.exists() ? snap.data({ serverTimestamps: "estimate" }) : null;
+    changed();
+  }, () => {}));
+  watches.push(F.onSnapshot(F.doc(db, "bans", user.uid), (snap) => { me.banned = snap.exists(); changed(); }, () => {}));
+  try { me.admin = (await F.getDoc(F.doc(db, "admins", user.uid))).exists(); } catch (e) { me.admin = false; }
+  if (gen !== generation) return;
+  if (me.admin) {
+    watches.push(F.onSnapshot(F.collection(db, "bans"), (snap) => {
+      bannedUids = new Set(snap.docs.map((d) => d.id));
+      changed();
+    }, () => {}));
+  }
+  changed();
+}
+
+const profileChecks = {}; // one check per account, even if sign-in events repeat
+function ensureProfile(user) {
+  if (!profileChecks[user.uid]) {
+    profileChecks[user.uid] = createProfile(user).catch((e) => { delete profileChecks[user.uid]; throw e; });
+  }
+  return profileChecks[user.uid];
+}
+
+async function createProfile(user) {
+  const ref = F.doc(db, "users", user.uid);
+  if ((await F.getDoc(ref)).exists()) return;
+  const photo = googlePhoto(user);
+  await F.setDoc(ref, {
+    name: cleanName(pendingName || user.displayName || (user.email || "").split("@")[0]),
+    avatar: photo ? "photo" : "sigil-" + (hash(user.uid) % 8),
+    photoURL: photo,
+    createdAt: F.serverTimestamp()
+  });
+  pendingName = "";
+}
+
+/* Reloads the account and, once the email is confirmed, gets a token that says so
+   (the rules read email_verified from the token). Returns true when confirmed. */
+async function refreshVerified() {
+  const user = auth.currentUser;
+  if (!user) return false;
+  await user.reload();
+  if (user.emailVerified) {
+    await user.getIdToken(true);
+    if (!me.verified) {
+      me.verified = true;
+      changed();
+    }
+  }
+  return user.emailVerified;
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !me.user || me.verified || !auth) return;
+  refreshVerified().then((ok) => {
+    if (!ok) return;
+    if (dialog.view === "verify") dialog.close();
+    toast(t("auth.verifiedNow"));
+  }, () => {});
+});
+
+function sendVerification(user) {
+  return A.sendEmailVerification(user, { url: location.href }).catch((e) => {
+    // The page's domain may be missing from the authorized domains: send without a return link.
+    if (/continue-uri|unauthorized/.test(e.code || "")) return A.sendEmailVerification(user);
+    throw e;
+  });
+}
+
+/* Readers must be signed in and confirmed to write or like. */
+function canWrite() {
+  if (!me.user) { dialog.open("signin"); return false; }
+  if (!me.verified) { dialog.open("verify"); return false; }
+  return true;
+}
+
+let changeQueued = false;
+function changed() {
+  if (changeQueued) return;
+  changeQueued = true;
+  queueMicrotask(() => {
+    changeQueued = false;
+    renderAccount();
+    thread.renderComposer();
+    thread.renderList();
+    pushStoryLikes();
+    dialog.refresh();
+  });
+}
+
+/* ---------- Header: sign-in button or avatar ---------- */
+
+function renderAccount() {
+  const slot = document.querySelector("[data-account]");
+  if (!slot) return;
+  if (!me.known) { slot.innerHTML = ""; return; }
+  if (!me.user) {
+    slot.innerHTML = '<button class="btn btn-quiet account-signin" type="button" data-act="signin">' + esc(t("auth.signin")) + "</button>";
+    return;
+  }
+  const name = (me.profile && me.profile.name) || "";
+  slot.innerHTML = '<button class="account-btn" type="button" data-act="profile" aria-label="' + esc(t("auth.profileOf", { name })) +
+    '" title="' + esc(name) + '">' + avatarHTML(Object.assign({ uid: me.user.uid }, me.profile)) +
+    (me.verified ? "" : '<span class="account-dot" aria-hidden="true"></span>') + "</button>";
+}
+
+/* ---------- Dialog: sign in, sign up, reset, verify, profile, delete ---------- */
+
+const GOOGLE_G = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>';
+const CLOSE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+function field(name, type, labelKey, opts) {
+  opts = opts || {};
+  const id = "f-" + name;
+  return '<div class="field"><label for="' + id + '">' + esc(t(labelKey)) + "</label>" +
+    '<input id="' + id + '" name="' + name + '" type="' + type + '"' + (opts.auto ? ' autocomplete="' + opts.auto + '"' : "") +
+    (opts.max ? ' maxlength="' + opts.max + '"' : "") + (opts.value != null ? ' value="' + esc(opts.value) + '"' : "") +
+    (opts.hint ? ' aria-describedby="' + id + '-hint"' : "") + (type === "email" ? ' dir="ltr" spellcheck="false"' : "") + ">" +
+    (opts.hint ? '<p class="field-hint" id="' + id + '-hint">' + esc(t(opts.hint)) + "</p>" : "") + "</div>";
+}
+
+const status = '<p class="form-error" role="alert" data-error></p><p class="form-note" role="status" data-note></p>';
+function googleButton(key) {
+  return '<button class="btn btn-quiet btn-google" type="button" data-act="google">' + GOOGLE_G + esc(t(key)) + "</button>" +
+    '<p class="or"><span>' + esc(t("auth.or")) + "</span></p>";
+}
+function go(view, key) {
+  return '<button class="link-btn" type="button" data-go="' + view + '">' + esc(t(key)) + "</button>";
+}
+
+const VIEWS = {
+  signin: () =>
+    '<h2 id="modal-title">' + esc(t("auth.signinTitle")) + "</h2>" +
+    '<p class="modal-lede">' + esc(t("auth.signinLede")) + "</p>" +
+    googleButton("auth.google") +
+    '<form data-form="signin" novalidate>' +
+    field("email", "email", "auth.email", { auto: "email" }) +
+    field("password", "password", "auth.password", { auto: "current-password" }) +
+    '<p class="field-extra">' + go("reset", "auth.forgot") + "</p>" +
+    status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.signinBtn")) + "</button></form>" +
+    '<p class="modal-switch">' + esc(t("auth.noAccount")) + " " + go("signup", "auth.signupLink") + "</p>",
+
+  signup: () =>
+    '<h2 id="modal-title">' + esc(t("auth.signupTitle")) + "</h2>" +
+    '<p class="modal-lede">' + esc(t("auth.signupLede")) + "</p>" +
+    googleButton("auth.googleSignup") +
+    '<form data-form="signup" novalidate>' +
+    field("name", "text", "auth.name", { auto: "nickname", max: 40, hint: "auth.nameHint" }) +
+    field("email", "email", "auth.email", { auto: "email" }) +
+    field("password", "password", "auth.password", { auto: "new-password", hint: "auth.passwordHint" }) +
+    '<label class="check"><input type="checkbox" name="agree"> <span>' +
+    esc(t("auth.agree")).replace("{rules}", '<a href="rules.html" target="_blank">' + esc(t("auth.rulesLink")) + "</a>")
+      .replace("{privacy}", '<a href="privacy.html" target="_blank">' + esc(t("auth.privacyLink")) + "</a>") + "</span></label>" +
+    status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.signupBtn")) + "</button></form>" +
+    '<p class="modal-switch">' + esc(t("auth.haveAccount")) + " " + go("signin", "auth.signinLink") + "</p>",
+
+  reset: () =>
+    '<h2 id="modal-title">' + esc(t("auth.resetTitle")) + "</h2>" +
+    '<p class="modal-lede">' + esc(t("auth.resetLede")) + "</p>" +
+    '<form data-form="reset" novalidate>' + field("email", "email", "auth.email", { auto: "email" }) +
+    status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.resetBtn")) + "</button></form>" +
+    '<p class="modal-switch">' + go("signin", "auth.backToSignin") + "</p>",
+
+  verify: () => !me.user ? VIEWS.signin() :
+    '<h2 id="modal-title">' + esc(t("auth.verifyTitle")) + "</h2>" +
+    '<p class="modal-lede">' + esc(t("auth.verifyLede")) + '</p><p class="modal-email" dir="ltr">' + esc(me.user.email) + "</p>" +
+    '<p class="modal-lede">' + esc(t("auth.verifyHelp")) + "</p>" +
+    '<form data-form="verify" novalidate>' + status +
+    '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.verifyDone")) + "</button>" +
+    '<button class="btn btn-quiet btn-block" type="button" data-act="resend">' + esc(t("auth.verifyResend")) + "</button></form>" +
+    '<p class="modal-switch">' + esc(t("auth.wrongEmail")) + ' <button class="link-btn" type="button" data-act="signout">' + esc(t("auth.signout")) + "</button></p>",
+
+  profile: () => {
+    if (!me.user) return VIEWS.signin();
+    const p = me.profile || {};
+    const photo = googlePhoto(me.user);
+    const options = (photo ? ["photo"] : []).concat(SIGILS.map((s, i) => "sigil-" + i));
+    const chosen = dialog.draft.avatar || p.avatar || "sigil-0";
+    return '<h2 id="modal-title">' + esc(t("auth.profileTitle")) + "</h2>" +
+      '<form data-form="profile" novalidate>' +
+      field("name", "text", "auth.name", { auto: "nickname", max: 40, value: dialog.draft.name != null ? dialog.draft.name : p.name || "", hint: "auth.nameHint" }) +
+      '<fieldset class="avatars"><legend>' + esc(t("auth.avatar")) + "</legend>" +
+      options.map((a) => '<label class="avatar-pick"><input type="radio" name="avatar" value="' + a + '"' + (a === chosen ? " checked" : "") + ">" +
+        '<span class="visually-hidden">' + esc(a === "photo" ? t("auth.avatarPhoto") : t("auth.avatarN", { n: +a.slice(6) + 1 })) + "</span>" +
+        avatarHTML({ avatar: a, photoURL: photo, uid: me.user.uid }) + "</label>").join("") +
+      "</fieldset>" +
+      '<div class="field"><span class="label">' + esc(t("auth.email")) + '</span><p class="modal-email" dir="ltr">' + esc(me.user.email) +
+      (me.verified ? "" : ' <span class="badge">' + esc(t("auth.unverified")) + "</span>") + "</p>" +
+      (me.verified ? "" : go("verify", "auth.verifyOpen")) + "</div>" +
+      status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.save")) + "</button></form>" +
+      '<div class="modal-foot"><button class="btn btn-quiet" type="button" data-act="signout">' + esc(t("auth.signout")) + "</button>" +
+      go("delete", "auth.deleteLink") + "</div>";
+  },
+
+  delete: () => !me.user ? VIEWS.signin() :
+    '<h2 id="modal-title">' + esc(t("auth.deleteTitle")) + "</h2>" +
+    '<p class="modal-lede">' + esc(t("auth.deleteLede")) + "</p>" +
+    '<form data-form="delete" novalidate>' +
+    (hasPassword(me.user) ? field("password", "password", "auth.deletePassword", { auto: "current-password" }) :
+      '<p class="modal-lede">' + esc(t("auth.deleteGoogle")) + "</p>") +
+    status + '<button class="btn btn-danger btn-block" type="submit">' + esc(t("auth.deleteBtn")) + "</button>" +
+    '<button class="btn btn-quiet btn-block" type="button" data-go="profile">' + esc(t("auth.cancel")) + "</button></form>"
+};
+
+const dialog = {
+  el: null,
+  view: null,
+  busy: false,
+  dirty: false,
+  draft: {}, // profile form values kept across re-renders
+
+  build() {
+    if (this.el) return;
+    const el = document.createElement("dialog");
+    el.className = "modal";
+    el.setAttribute("aria-labelledby", "modal-title");
+    el.innerHTML = '<div class="modal-box"><button class="icon-btn modal-close" type="button" data-act="close">' + CLOSE + "</button>" +
+      '<div class="modal-body"></div></div>';
+    document.body.appendChild(el);
+    el.addEventListener("click", (e) => { if (e.target === el) this.close(); }); // backdrop
+    el.addEventListener("close", () => { this.view = null; this.draft = {}; });
+    el.addEventListener("submit", (e) => { e.preventDefault(); this.submit(e.target); });
+    el.addEventListener("input", (e) => {
+      this.dirty = true;
+      if (e.target.name === "name" || e.target.name === "avatar") this.draft[e.target.name] = e.target.value;
+    });
+    el.addEventListener("change", (e) => { if (e.target.name === "avatar") this.draft.avatar = e.target.value; });
+    this.el = el;
+  },
+
+  open(view) {
+    this.build();
+    this.show(view);
+    if (!this.el.open) this.el.showModal();
+  },
+
+  close() {
+    if (this.el && this.el.open) this.el.close();
+  },
+
+  show(view, keep) {
+    const values = keep ? this.values() : {};
+    if (!keep) { this.dirty = false; if (view !== this.view) this.draft = {}; }
+    this.view = view;
+    this.el.querySelector(".modal-close").setAttribute("aria-label", t("auth.close"));
+    this.el.querySelector(".modal-body").innerHTML = VIEWS[view]();
+    Object.keys(values).forEach((name) => {
+      const input = this.el.querySelector('input[name="' + name + '"]:not([type=radio])');
+      if (input && input.type !== "checkbox") input.value = values[name];
+      else if (input) input.checked = values[name];
+    });
+    if (!keep) {
+      const first = this.el.querySelector(".modal-body input:not([type=radio]):not([type=checkbox]), .modal-body .btn");
+      if (first) first.focus();
+    }
+  },
+
+  values() {
+    const out = {};
+    this.el.querySelectorAll(".modal-body input:not([type=radio])").forEach((i) => { out[i.name] = i.type === "checkbox" ? i.checked : i.value; });
+    return out;
+  },
+
+  /* Re-render after a change of language or account, keeping what was typed. */
+  refresh() {
+    if (!this.el || !this.el.open || this.busy) return;
+    if (this.view === "verify" && me.verified) return this.close();
+    if (this.view === "profile" && this.dirty) return;
+    this.show(this.view, true);
+  },
+
+  setStatus(error, note) {
+    const err = this.el.querySelector("[data-error]");
+    const nt = this.el.querySelector("[data-note]");
+    if (err) err.textContent = error || "";
+    if (nt) nt.textContent = note || "";
+  },
+
+  async run(button, task) {
+    if (this.busy) return;
+    this.busy = true;
+    this.setStatus("", "");
+    const buttons = this.el.querySelectorAll("button");
+    buttons.forEach((b) => { b.disabled = true; });
+    if (button) button.setAttribute("aria-busy", "true");
+    try {
+      await task();
+    } catch (e) {
+      if (SILENT.indexOf(e && e.code) < 0) this.setStatus(e && e.message && e.local ? e.message : errorText(e));
+    } finally {
+      this.busy = false;
+      if (this.el.isConnected) {
+        this.el.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+        if (button) button.removeAttribute("aria-busy");
+      }
+    }
+  },
+
+  async submit(form) {
+    const kind = form.getAttribute("data-form");
+    const v = (name) => { const i = form.querySelector('[name="' + name + '"]'); return i ? (i.type === "checkbox" ? i.checked : i.value) : ""; };
+    const fail = (key) => { const e = new Error(t(key)); e.local = true; throw e; };
+    const emailOk = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+    const btn = form.querySelector('[type="submit"]');
+
+    if (kind === "signin") return this.run(btn, async () => {
+      const email = v("email").trim();
+      if (!emailOk(email)) fail("err.email");
+      if (!v("password")) fail("err.password");
+      const cred = await A.signInWithEmailAndPassword(auth, email, v("password"));
+      if (cred.user.emailVerified) { this.close(); toast(t("auth.welcome")); } else this.show("verify");
+    });
+
+    if (kind === "signup") return this.run(btn, async () => {
+      const name = v("name").replace(/\s+/g, " ").trim();
+      const email = v("email").trim();
+      if (name.length < 2 || name.length > 40) fail("err.name");
+      if (!emailOk(email)) fail("err.email");
+      if (v("password").length < 8) fail("err.weakPassword");
+      if (!v("agree")) fail("err.agree");
+      pendingName = name;
+      const cred = await A.createUserWithEmailAndPassword(auth, email, v("password"));
+      try { await sendVerification(cred.user); } catch (e) { console.warn("[community] verification email", e); }
+      this.show("verify");
+      this.setStatus("", t("auth.verifySent"));
+    });
+
+    if (kind === "reset") return this.run(btn, async () => {
+      const email = v("email").trim();
+      if (!emailOk(email)) fail("err.email");
+      try {
+        await A.sendPasswordResetEmail(auth, email);
+      } catch (e) {
+        if (e.code !== "auth/user-not-found") throw e; // do not reveal whether the address has an account
+      }
+      this.setStatus("", t("auth.resetSent"));
+    });
+
+    if (kind === "verify") return this.run(btn, async () => {
+      if (await refreshVerified()) { this.close(); toast(t("auth.verifiedNow")); } else fail("auth.notYet");
+    });
+
+    if (kind === "profile") return this.run(btn, async () => {
+      const name = v("name").replace(/\s+/g, " ").trim();
+      if (name.length < 2 || name.length > 40) fail("err.name");
+      const checked = form.querySelector('input[name="avatar"]:checked');
+      await saveProfile(name, checked ? checked.value : "sigil-0");
+      this.dirty = false;
+      this.draft = {};
+      this.setStatus("", t("auth.saved"));
+    });
+
+    if (kind === "delete") return this.run(btn, async () => {
+      if (hasPassword(me.user) && !v("password")) fail("err.password");
+      await deleteAccount(v("password"));
+      this.close();
+      toast(t("auth.deleted"));
+    });
+  },
+
+  async act(name, button) {
+    if (name === "close") return this.close();
+    if (name === "google") return this.run(button, async () => {
+      const provider = new A.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      await A.signInWithPopup(auth, provider);
+      this.close();
+      toast(t("auth.welcome"));
+    });
+    if (name === "resend") return this.run(button, async () => {
+      await sendVerification(auth.currentUser);
+      this.setStatus("", t("auth.verifySent"));
+    });
+    if (name === "signout") {
+      await A.signOut(auth);
+      this.close();
+      toast(t("auth.signedOut"));
+    }
+  }
+};
+
+async function saveProfile(name, avatar) {
+  const user = auth.currentUser;
+  const photo = googlePhoto(user);
+  if (avatar === "photo" && !photo) avatar = "sigil-0";
+  await F.updateDoc(F.doc(db, "users", user.uid), { name, avatar, photoURL: photo });
+  // Comments carry a copy of the author's name and avatar: bring them up to date.
+  const mine = await F.getDocs(F.query(F.collection(db, "comments"), F.where("uid", "==", user.uid)));
+  const stale = mine.docs.filter((d) => {
+    const c = d.data();
+    return c.name !== name || c.avatar !== avatar || c.photoURL !== photo;
+  });
+  await inBatches(stale, (batch, d) => batch.update(d.ref, { name, avatar, photoURL: photo }));
+}
+
+async function deleteAccount(password) {
+  const user = auth.currentUser;
+  // Deleting needs a fresh sign-in; doing it first also confirms it is really them.
+  if (hasPassword(user)) await A.reauthenticateWithCredential(user, A.EmailAuthProvider.credential(user.email, password));
+  else await A.reauthenticateWithPopup(user, new A.GoogleAuthProvider());
+
+  const uid = user.uid;
+  const mine = await F.getDocs(F.query(F.collection(db, "comments"), F.where("uid", "==", uid)));
+  await inBatches(mine.docs, (batch, d) => batch.update(d.ref, { deleted: true, text: "", name: "", photoURL: null }));
+  for (const coll of ["comments", "stories"]) {
+    try {
+      const liked = await F.getDocs(F.query(F.collection(db, coll), F.where("likedBy", "array-contains", uid)));
+      await inBatches(liked.docs, (batch, d) => batch.update(d.ref, { likedBy: F.arrayRemove(uid) }));
+    } catch (e) { console.warn("[community] likes", e); }
+  }
+  await F.deleteDoc(F.doc(db, "users", uid));
+  await A.deleteUser(user);
+}
+
+async function inBatches(docs, add) {
+  for (let i = 0; i < docs.length; i += 400) {
+    const batch = F.writeBatch(db);
+    docs.slice(i, i + 400).forEach((d) => add(batch, d));
+    await batch.commit();
+  }
+}
+
+/* ---------- Story likes ---------- */
+
+let storyLikes = null; // { "story-1": [uid, ...] } once loaded
+let likesSent = "";
+const liking = {};
+
+function watchStoryLikes() {
+  F.onSnapshot(F.collection(db, "stories"), (snap) => {
+    storyLikes = {};
+    snap.forEach((d) => { storyLikes[d.id] = d.data().likedBy || []; });
+    pushStoryLikes();
+  }, (e) => console.warn("[community] story likes", e));
+}
+
+function pushStoryLikes() {
+  if (!storyLikes) return;
+  const counts = {}, mine = {};
+  const uid = me.user && me.user.uid;
+  Object.keys(storyLikes).forEach((id) => {
+    counts[id] = storyLikes[id].length;
+    if (uid && storyLikes[id].indexOf(uid) >= 0) mine[id] = true;
+  });
+  const sig = JSON.stringify([counts, mine]);
+  if (sig === likesSent) return;
+  likesSent = sig;
+  site.setLikes(counts, mine);
+}
+
+async function toggleStoryLike(id) {
+  if (!storyLikes || !canWrite() || liking[id]) return;
+  liking[id] = true;
+  const uid = me.user.uid;
+  const ref = F.doc(db, "stories", id);
+  const list = storyLikes[id];
+  try {
+    if (!list) {
+      try { await F.setDoc(ref, { likedBy: [uid] }); } catch (e) { await F.updateDoc(ref, { likedBy: F.arrayUnion(uid) }); }
+    } else {
+      await F.updateDoc(ref, { likedBy: list.indexOf(uid) >= 0 ? F.arrayRemove(uid) : F.arrayUnion(uid) });
+    }
+  } catch (e) {
+    toast(errorText(e));
+  } finally {
+    liking[id] = false;
+  }
+}
+
+/* ---------- Comment thread ---------- */
+
+const thread = {
+  box: document.querySelector("#thread"),
+  id: null,
+  stop: null,
+  comments: null, // null while loading
+  failed: false,
+  reply: null,    // id of the top-level comment being answered
+  edit: null,     // id of the comment being edited
+  confirm: null,  // { id, act } awaiting "yes"
+  drafts: {},
+  notes: {},      // form key → message under the form
+  busy: {},
+
+  start() {
+    if (!this.box) return;
+    this.box.innerHTML = '<p class="c-count" aria-live="polite"></p><div class="c-new"></div><ol class="c-list"></ol>';
+    this.box.addEventListener("click", (e) => this.click(e));
+    this.box.addEventListener("submit", (e) => { e.preventDefault(); this.submit(e.target); });
+    this.box.addEventListener("input", (e) => {
+      const key = e.target.getAttribute("data-draft");
+      if (!key) return;
+      this.drafts[key] = e.target.value;
+      const hint = e.target.form.querySelector(".c-hint");
+      const left = MAX_LEN - e.target.value.length;
+      if (hint && !this.notes[key]) hint.textContent = left < 200 ? t("c.left", { n: left }) : "";
+    });
+    this.box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target.matches("textarea")) {
+        e.preventDefault();
+        e.target.form.requestSubmit();
+      }
+    });
+    document.addEventListener("jojo:thread", () => this.subscribe());
+    setInterval(() => this.tick(), 60000);
+    this.subscribe();
+  },
+
+  subscribe() {
+    const id = this.box.getAttribute("data-thread");
+    if (!id || id === this.id) return;
+    if (this.stop) this.stop();
+    Object.assign(this, { id, comments: null, failed: false, reply: null, edit: null, confirm: null, notes: {} });
+    this.renderComposer();
+    this.renderList();
+    // Metadata changes too, so a comment stops looking "sending" once the server has it.
+    const q = F.query(F.collection(db, "comments"), F.where("thread", "==", id));
+    this.stop = F.onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+      this.comments = snap.docs.map((d) => Object.assign({ id: d.id, pending: d.metadata.hasPendingWrites }, d.data({ serverTimestamps: "estimate" })));
+      this.failed = false;
+      this.renderList();
+    }, (e) => {
+      console.warn("[community] comments", e);
+      this.failed = true;
+      this.renderList();
+    });
+  },
+
+  find(id) { return (this.comments || []).find((c) => c.id === id); },
+
+  /* Re-renders a part of the thread without losing what is typed or the cursor. */
+  preserve(el, html) {
+    const active = document.activeElement;
+    const key = active && el.contains(active) && active.getAttribute("data-draft");
+    const sel = key ? [active.selectionStart, active.selectionEnd] : null;
+    el.innerHTML = html;
+    el.querySelectorAll("textarea[data-draft]").forEach((ta) => { ta.value = this.drafts[ta.getAttribute("data-draft")] || ""; });
+    if (key) {
+      const ta = el.querySelector('textarea[data-draft="' + key + '"]');
+      if (ta) { ta.focus(); ta.setSelectionRange(sel[0], sel[1]); }
+    }
+  },
+
+  form(key, opts) {
+    const note = this.notes[key] || "";
+    return '<form class="c-form" data-key="' + key + '">' +
+      '<textarea data-draft="' + key + '" rows="' + (opts.rows || 3) + '" maxlength="' + MAX_LEN + '" aria-label="' + esc(t(opts.label)) +
+      '" placeholder="' + esc(t(opts.placeholder || opts.label)) + '"></textarea>' +
+      '<div class="c-form-row"><span class="c-hint" role="status">' + esc(note) + "</span>" +
+      (opts.cancel ? '<button class="btn btn-quiet btn-sm" type="button" data-c="cancel">' + esc(t("auth.cancel")) + "</button>" : "") +
+      '<button class="btn btn-primary btn-sm" type="submit">' + esc(t(opts.submit)) + "</button></div></form>";
+  },
+
+  renderComposer() {
+    if (!this.box || !this.id) return;
+    const box = this.box.querySelector(".c-new");
+    let html;
+    if (!me.known) html = "";
+    else if (!me.user) {
+      html = '<div class="c-gate"><p>' + esc(t("c.signinToWrite")) + "</p>" +
+        '<button class="btn btn-primary btn-sm" type="button" data-act="signin">' + esc(t("auth.signin")) + "</button>" +
+        '<button class="btn btn-quiet btn-sm" type="button" data-act="signup">' + esc(t("auth.signupLink")) + "</button></div>";
+    } else if (!me.verified) {
+      html = '<div class="c-gate"><p>' + esc(t("c.verifyToWrite")) + "</p>" +
+        '<button class="btn btn-primary btn-sm" type="button" data-act="verify">' + esc(t("auth.verifyOpen")) + "</button></div>";
+    } else if (me.banned) {
+      html = '<div class="c-gate"><p>' + esc(t("c.banned")) + "</p></div>";
+    } else {
+      html = '<div class="c-composer">' + avatarHTML(Object.assign({ uid: me.user.uid }, me.profile)) +
+        this.form(this.id + ":new", { label: "c.label", placeholder: "c.placeholder", submit: "c.send" }) + "</div>";
+    }
+    this.preserve(box, html);
+  },
+
+  renderList() {
+    if (!this.box || !this.id) return;
+    const list = this.box.querySelector(".c-list");
+    const count = this.box.querySelector(".c-count");
+    if (this.failed) {
+      count.textContent = "";
+      list.innerHTML = '<li class="c-empty">' + esc(t("c.loadFail")) + "</li>";
+      return;
+    }
+    if (!this.comments) {
+      count.textContent = "";
+      list.innerHTML = '<li class="c-empty">' + esc(t("c.loading")) + "</li>";
+      return;
+    }
+    const live = (c) => !c.deleted && !c.hidden;
+    const byTime = (a, b) => millis(a.createdAt) - millis(b.createdAt);
+    const replies = {};
+    this.comments.filter((c) => c.parent).forEach((c) => { (replies[c.parent] = replies[c.parent] || []).push(c); });
+    const shown = (c) => live(c) || (me.admin && c.hidden);
+    const tops = this.comments.filter((c) => !c.parent)
+      .filter((c) => shown(c) || (replies[c.id] || []).some(shown))
+      .sort((a, b) => byTime(b, a)); // newest first; replies oldest first
+
+    const total = this.comments.filter(live).length;
+    count.textContent = total ? plural("c.count", total) : "";
+    if (!tops.length) {
+      this.preserve(list, '<li class="c-empty">' + esc(t("c.empty")) + "</li>");
+      return;
+    }
+    this.preserve(list, tops.map((c) => {
+      const kids = (replies[c.id] || []).filter(shown).sort(byTime);
+      return '<li class="c-item" data-id="' + c.id + '">' + this.commentHTML(c, true) +
+        (kids.length ? '<ol class="c-replies">' + kids.map((r) => '<li class="c-item" data-id="' + r.id + '">' + this.commentHTML(r, false) + "</li>").join("") + "</ol>" : "") +
+        (this.reply === c.id && me.verified && !me.banned
+          ? '<div class="c-reply-form">' + this.form(this.id + ":reply:" + c.id, { label: "c.replyLabel", submit: "c.send", cancel: true, rows: 2 }) + "</div>" : "") +
+        "</li>";
+    }).join(""));
+  },
+
+  commentHTML(c, top) {
+    const uid = me.user && me.user.uid;
+    const ms = millis(c.createdAt);
+    if (c.deleted || c.hidden) {
+      const restore = c.hidden && me.admin
+        ? ' <button class="link-btn" type="button" data-c="unhide">' + esc(t("c.unhide")) + "</button>" : "";
+      return '<div class="c-body c-gone">' + esc(t(c.hidden ? "c.hidden" : "c.deleted")) + restore + "</div>";
+    }
+    const mine = uid && c.uid === uid;
+    const liked = uid && (c.likedBy || []).indexOf(uid) >= 0;
+    const likes = (c.likedBy || []).length;
+    let actions = '<button class="c-like" type="button" data-c="like" aria-pressed="' + !!liked + '" aria-label="' +
+      esc(t("c.likeN", { n: likes })) + '">' + site.icons.heart + (likes || "") + "</button>";
+    if (!me.banned) {
+      actions += '<button class="c-act" type="button" data-c="reply"' + (top ? "" : ' data-to="' + esc(c.parent) + '"') + ">" + esc(t("c.reply")) + "</button>";
+    }
+    if (mine && !me.banned) actions += '<button class="c-act" type="button" data-c="edit">' + esc(t("c.edit")) + "</button>";
+    if (mine) actions += '<button class="c-act" type="button" data-c="delete">' + esc(t("c.delete")) + "</button>";
+    if (me.admin && !mine) {
+      actions += '<button class="c-act c-mod" type="button" data-c="hide">' + esc(t("c.hide")) + "</button>";
+      actions += bannedUids.has(c.uid)
+        ? '<button class="c-act c-mod" type="button" data-c="unban">' + esc(t("c.unban")) + "</button>"
+        : '<button class="c-act c-mod" type="button" data-c="ban">' + esc(t("c.ban")) + "</button>";
+    }
+    let body;
+    if (this.edit === c.id) {
+      body = this.form(this.id + ":edit:" + c.id, { label: "c.editLabel", submit: "c.save", cancel: true, rows: 3 });
+    } else {
+      body = '<p class="c-text">' + esc(c.text) + "</p>";
+    }
+    let confirm = "";
+    if (this.confirm && this.confirm.id === c.id) {
+      const q = this.confirm.act === "ban" ? t("c.banAsk", { name: c.name }) : t("c.deleteAsk");
+      confirm = '<div class="c-confirm" role="alert"><span>' + esc(q) + "</span>" +
+        '<button class="btn btn-danger btn-sm" type="button" data-c="yes">' + esc(t(this.confirm.act === "ban" ? "c.ban" : "c.delete")) + "</button>" +
+        '<button class="btn btn-quiet btn-sm" type="button" data-c="no">' + esc(t("auth.cancel")) + "</button></div>";
+    }
+    const note = this.notes[c.id] ? '<p class="c-hint c-error" role="alert">' + esc(this.notes[c.id]) + "</p>" : "";
+    return '<article class="c-body' + (c.pending ? " c-pending" : "") + '">' + avatarHTML(c) +
+      '<div class="c-main"><header class="c-meta"><b class="c-name">' + esc(c.name) + "</b>" +
+      (mine ? '<span class="c-you">' + esc(t("c.you")) + "</span>" : "") +
+      '<time datetime="' + new Date(ms).toISOString() + '" data-ts="' + ms + '" title="' + esc(fullTime(ms)) + '">' + esc(relTime(ms)) + "</time>" +
+      (c.editedAt ? '<span class="c-edited">' + esc(t("c.edited")) + "</span>" : "") + "</header>" +
+      body + (this.edit === c.id ? "" : '<div class="c-actions">' + actions + "</div>") + confirm + note + "</div></article>";
+  },
+
+  tick() {
+    if (!this.box) return;
+    this.box.querySelectorAll("time[data-ts]").forEach((el) => { el.textContent = relTime(+el.getAttribute("data-ts")); });
+  },
+
+  focus(key) {
+    const ta = this.box.querySelector('textarea[data-draft="' + key + '"]');
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  },
+
+  async click(e) {
+    const btn = e.target.closest("[data-c]");
+    if (!btn) return;
+    const act = btn.getAttribute("data-c");
+    const item = btn.closest(".c-item");
+    const id = item && item.getAttribute("data-id");
+    const c = id && this.find(id);
+
+    if (act === "cancel") {
+      const key = btn.form.getAttribute("data-key");
+      delete this.drafts[key];
+      delete this.notes[key];
+      this.reply = null;
+      this.edit = null;
+      this.renderList();
+      return;
+    }
+    if (act === "no") { this.confirm = null; this.renderList(); return; }
+    if (!c) return;
+
+    if (act === "like") {
+      if (!canWrite() || this.busy[id]) return;
+      const uid = me.user.uid;
+      const liked = (c.likedBy || []).indexOf(uid) >= 0;
+      return this.write(id, () => F.updateDoc(F.doc(db, "comments", id), { likedBy: liked ? F.arrayRemove(uid) : F.arrayUnion(uid) }));
+    }
+    if (act === "reply") {
+      if (!canWrite()) return;
+      const top = btn.getAttribute("data-to") || id;
+      const key = this.id + ":reply:" + top;
+      if (btn.getAttribute("data-to") && !this.drafts[key]) this.drafts[key] = "@" + c.name + ", ";
+      this.reply = top;
+      this.edit = null;
+      this.renderList();
+      this.focus(key);
+      return;
+    }
+    if (act === "edit") {
+      const key = this.id + ":edit:" + id;
+      this.drafts[key] = c.text;
+      this.edit = id;
+      this.reply = null;
+      this.renderList();
+      this.focus(key);
+      return;
+    }
+    if (act === "delete" || act === "ban") { this.confirm = { id, act }; this.renderList(); return; }
+    if (act === "yes") {
+      const what = this.confirm && this.confirm.act;
+      this.confirm = null;
+      if (what === "delete") return this.write(id, () => F.updateDoc(F.doc(db, "comments", id), { deleted: true, text: "" }));
+      if (what === "ban") return this.write(id, () => F.setDoc(F.doc(db, "bans", c.uid), { by: me.user.uid, at: F.serverTimestamp() }), "c.banDone");
+      return this.renderList();
+    }
+    if (act === "unban") return this.write(id, () => F.deleteDoc(F.doc(db, "bans", c.uid)), "c.unbanDone");
+    if (act === "hide") {
+      return this.write(id, () => {
+        const batch = F.writeBatch(db);
+        batch.set(F.doc(db, "modlog", id), { text: c.text, uid: c.uid, name: c.name, thread: c.thread, by: me.user.uid, at: F.serverTimestamp() });
+        batch.update(F.doc(db, "comments", id), { hidden: true, text: "" });
+        return batch.commit();
+      });
+    }
+    if (act === "unhide") {
+      return this.write(id, async () => {
+        const log = await F.getDoc(F.doc(db, "modlog", id));
+        const batch = F.writeBatch(db);
+        batch.update(F.doc(db, "comments", id), { hidden: false, text: log.exists() ? log.data().text : "" });
+        if (log.exists()) batch.delete(log.ref);
+        return batch.commit();
+      });
+    }
+  },
+
+  async write(id, task, doneKey) {
+    this.busy[id] = true;
+    delete this.notes[id];
+    try {
+      await task();
+      if (doneKey) toast(t(doneKey));
+    } catch (e) {
+      this.notes[id] = errorText(e);
+      this.renderList();
+    } finally {
+      delete this.busy[id];
+    }
+  },
+
+  async submit(form) {
+    const key = form.getAttribute("data-key");
+    if (!key || this.busy[key]) return;
+    const text = (this.drafts[key] || "").replace(/\s+$/, "").replace(/^\s*\n/, "");
+    const [, kind, target] = key.split(":");
+    const hint = form.querySelector(".c-hint");
+    const button = form.querySelector('[type="submit"]');
+    const say = (msg) => {
+      if (msg) this.notes[key] = msg; else delete this.notes[key];
+      hint.textContent = msg || "";
+      hint.classList.toggle("c-error", !!msg);
+    };
+    try {
+      if (!canWrite()) return;
+      if (!text.trim()) throw { code: "jojo/empty" };
+      if (text.length > MAX_LEN) throw { code: "jojo/long" };
+      this.busy[key] = true;
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      say("");
+      if (kind === "edit") {
+        await F.updateDoc(F.doc(db, "comments", target), { text, editedAt: F.serverTimestamp() });
+        this.edit = null;
+      } else {
+        await this.post(text, kind === "reply" ? target : null);
+        if (kind === "reply") this.reply = null;
+      }
+      // Clear the box unless something new was typed while it was being sent.
+      if ((this.drafts[key] || "").replace(/\s+$/, "").replace(/^\s*\n/, "") === text) delete this.drafts[key];
+      delete this.notes[key];
+      this.renderComposer();
+      this.renderList();
+    } catch (e) {
+      say(errorText(e));
+    } finally {
+      delete this.busy[key];
+      if (form.isConnected) { button.disabled = false; button.removeAttribute("aria-busy"); }
+    }
+  },
+
+  async post(text, parent) {
+    const p = me.profile;
+    if (!p) throw { code: "permission-denied" };
+    const wait = Math.ceil((millis(p.lastCommentAt) + WAIT_MS - Date.now()) / 1000);
+    if (wait > 0) throw { code: "jojo/wait", n: wait };
+    const uid = me.user.uid;
+    const batch = F.writeBatch(db);
+    batch.set(F.doc(F.collection(db, "comments")), {
+      thread: this.id, parent: parent || null, uid,
+      name: p.name, avatar: p.avatar, photoURL: p.photoURL == null ? null : p.photoURL,
+      text, createdAt: F.serverTimestamp(), likedBy: [], hidden: false, deleted: false
+    });
+    batch.update(F.doc(db, "users", uid), { lastCommentAt: F.serverTimestamp() });
+    await batch.commit();
+  }
+};
+
+/* ---------- Wiring ---------- */
+
+document.addEventListener("click", (e) => {
+  const like = e.target.closest("[data-like-story]");
+  if (like) { e.preventDefault(); toggleStoryLike(like.getAttribute("data-like-story")); return; }
+  const goBtn = e.target.closest("[data-go]");
+  if (goBtn && dialog.el && dialog.el.contains(goBtn)) { dialog.setStatus("", ""); dialog.show(goBtn.getAttribute("data-go")); return; }
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const act = btn.getAttribute("data-act");
+  if (act === "signin" || act === "signup" || act === "profile" || act === "verify") dialog.open(act);
+  else dialog.act(act, btn);
+});
+
+document.addEventListener("jojo:lang", () => {
+  if (auth) auth.languageCode = site.lang();
+  renderAccount();
+  thread.notes = {}; // messages were in the old language
+  thread.renderComposer();
+  thread.renderList();
+  dialog.refresh();
+});
+
+async function main() {
+  const [app, authMod, storeMod] = await Promise.all([
+    import(SDK + "firebase-app.js"),
+    import(SDK + "firebase-auth.js"),
+    import(SDK + "firebase-firestore.js")
+  ]);
+  A = authMod;
+  F = storeMod;
+  const options = { apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId };
+  if (cfg.appId) options.appId = cfg.appId;
+  const fb = app.initializeApp(options);
+  auth = A.getAuth(fb);
+  db = F.getFirestore(fb);
+  if (cfg.emulator) { // local testing with the Firebase emulators
+    A.connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+    F.connectFirestoreEmulator(db, "127.0.0.1", 8080);
+  }
+  auth.languageCode = site.lang();
+  A.onAuthStateChanged(auth, onUser);
+  watchStoryLikes();
+  thread.start();
+}
+
+if (site && cfg.apiKey && cfg.projectId) {
+  main().catch((e) => {
+    console.warn("[community] Firebase did not load", e);
+    const box = document.querySelector("#thread");
+    if (box) box.innerHTML = '<p class="discussion-placeholder">' + esc(t("c.loadFail")) + "</p>";
+  });
+}

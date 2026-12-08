@@ -1,7 +1,8 @@
 /*
  * Site behaviour: shared header/footer, language and theme switching, mobile
  * menu, illustrations, story cards, catalog search/sort/filter, the reading
- * page, the newsletter form and Giscus comments.
+ * page and the newsletter form. Accounts, comments and live likes are in
+ * community.js, which uses window.JOJO_SITE defined below.
  *
  * Translations: Russian text lives in the HTML itself (and in the header/footer
  * templates below). On load it is captured as the "ru" dictionary, so only
@@ -69,6 +70,7 @@
       '<button type="button" data-lang="en" lang="en">EN</button>' +
       '<button type="button" data-lang="he" lang="he">עב</button>' +
       "</div>" +
+      '<div class="account" data-account></div>' +
       '<button class="icon-btn theme-toggle" type="button" data-i18n-attr="aria-label:a11y.theme,title:a11y.theme" aria-label="Сменить тему" title="Сменить тему">' + ICONS.moon + ICONS.sun + "</button>" +
       '<button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" data-i18n-attr="aria-label:a11y.menu" aria-label="Меню">' + ICONS.menu + "</button>" +
       "</div></header>";
@@ -168,7 +170,6 @@
     });
 
     store(LANG_KEY, currentLang);
-    updateGiscus();
     document.dispatchEvent(new CustomEvent("jojo:lang"));
   }
 
@@ -200,7 +201,6 @@
       var next = effectiveTheme() === "dark" ? "light" : "dark";
       root.setAttribute("data-theme", next);
       store(THEME_KEY, next);
-      updateGiscus();
     });
   }
 
@@ -244,8 +244,15 @@
     if (table[key] == null && !(currentLang === "ru" && dict.ru && dict.ru[key] != null)) key = "count.other";
     return t(key, { n: nStories });
   }
-  function likesHTML(story) {
-    return '<span class="likes" aria-label="' + esc(t("meta.likes", { n: story.likes })) + '">' + ICONS.heart + story.likes + "</span>";
+  // Sample counts until community.js reports the real ones (setLikes below).
+  var liveLikes = false, myLikes = {};
+  function likesHTML(story, asButton) {
+    var label = esc(t("meta.likes", { n: story.likes }));
+    if (asButton && liveLikes) {
+      return '<button class="likes like-btn" type="button" data-like-story="story-' + story.id + '" aria-pressed="' + !!myLikes["story-" + story.id] +
+        '" aria-label="' + label + '" title="' + esc(t("c.like")) + '">' + ICONS.heart + story.likes + "</button>";
+    }
+    return '<span class="likes" aria-label="' + label + '">' + ICONS.heart + story.likes + "</span>";
   }
   function metaHTML(story) {
     return '<div class="meta"><span class="author">' + esc(field(story, "author")) + "</span>" +
@@ -267,6 +274,7 @@
     function draw() { box.innerHTML = STORIES.slice().sort(newestFirst).slice(0, count).map(cardHTML).join(""); }
     draw();
     document.addEventListener("jojo:lang", draw);
+    document.addEventListener("jojo:data", draw);
   }
 
   /* Catalog: search, genre filter and sorting, kept in the address bar. */
@@ -366,6 +374,7 @@
       draw();
     });
     document.addEventListener("jojo:lang", draw);
+    document.addEventListener("jojo:data", draw);
     draw();
   }
 
@@ -395,8 +404,12 @@
       prev = order[(index - 1 + order.length) % order.length];
       next = order[(index + 1) % order.length];
       if (cover && ART) cover.innerHTML = ART.cover(story.genre, story.id, 1200, 360);
-      var thread = document.querySelector("#giscus");
-      if (thread) thread.setAttribute("data-term", ((config.giscus || {}).storyTermPrefix || "jojoing-story-") + story.id);
+      // community.js shows the comments of the thread named here
+      var thread = document.querySelector("#thread");
+      if (thread && thread.getAttribute("data-thread") !== "story-" + story.id) {
+        thread.setAttribute("data-thread", "story-" + story.id);
+        document.dispatchEvent(new CustomEvent("jojo:thread"));
+      }
     }
     var size = SIZES.indexOf(+recall(FONT_KEY));
     if (size < 0) size = 3;
@@ -408,7 +421,7 @@
         '<a class="genre g-' + story.genre + '" href="stories.html#genre-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</a>";
       box.querySelector("h1").textContent = field(story, "title");
       box.querySelector("[data-meta]").innerHTML = '<div class="meta"><span class="author">' + esc(field(story, "author")) + "</span>" +
-        "<span>" + esc(dateText(story.date)) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story) + "</div>";
+        "<span>" + esc(dateText(story.date)) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story, true) + "</div>";
       box.querySelector("[data-text]").innerHTML = field(story, "body").map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("");
       box.querySelector("[data-pager]").innerHTML =
         '<a class="prev" href="story.html#story-' + prev.id + '"><span class="dir">' + esc(t("reader.prev")) + '</span><span class="t">' + esc(field(prev, "title")) + "</span></a>" +
@@ -463,6 +476,7 @@
     applySize();
     progress();
     document.addEventListener("jojo:lang", function () { draw(); progress(); });
+    document.addEventListener("jojo:data", draw);
     var toComments = box.querySelector("[data-to-comments]");
     if (toComments) toComments.addEventListener("click", function () {
       document.getElementById("comments").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -471,7 +485,6 @@
     window.addEventListener("hashchange", function () {
       pick();
       draw();
-      initGiscus();
       window.scrollTo(0, 0);
       progress();
     });
@@ -541,50 +554,21 @@
     });
   }
 
-  /* ---------- Comments (Giscus) ---------- */
+  /* ---------- Shared with community.js ---------- */
 
-  var giscusLangs = { ru: "ru", en: "en", he: "he" };
-
-  /* Loads the thread named by #giscus[data-term] (a story's own thread) or, without
-     it, the project thread. Called again when the reading page switches story. */
-  function initGiscus() {
-    var box = document.querySelector("#giscus");
-    if (!box) return;
-    var g = config.giscus || {};
-    if (!g.repo || !g.repoId || !g.categoryId) return; // placeholder text stays visible
-    var term = box.getAttribute("data-term") || g.term || "jojoing-project";
-    if (box.getAttribute("data-loaded") === term) return;
-    box.setAttribute("data-loaded", term);
-
-    box.innerHTML = "";
-    var s = document.createElement("script");
-    s.src = "https://giscus.app/client.js";
-    s.async = true;
-    s.crossOrigin = "anonymous";
-    var attrs = {
-      "data-repo": g.repo,
-      "data-repo-id": g.repoId,
-      "data-category": g.category || "",
-      "data-category-id": g.categoryId,
-      "data-mapping": "specific",
-      "data-term": term,
-      "data-strict": "1",
-      "data-reactions-enabled": "1",
-      "data-emit-metadata": "0",
-      "data-input-position": "top",
-      "data-theme": effectiveTheme(),
-      "data-lang": giscusLangs[currentLang],
-      "data-loading": "lazy"
-    };
-    Object.keys(attrs).forEach(function (k) { s.setAttribute(k, attrs[k]); });
-    box.appendChild(s);
-  }
-
-  function updateGiscus() {
-    var frame = document.querySelector("iframe.giscus-frame");
-    if (!frame || !frame.contentWindow) return;
-    frame.contentWindow.postMessage({ giscus: { setConfig: { lang: giscusLangs[currentLang], theme: effectiveTheme() } } }, "https://giscus.app");
-  }
+  window.JOJO_SITE = {
+    t: t,
+    esc: esc,
+    icons: ICONS,
+    lang: function () { return currentLang; },
+    /* counts: {"story-1": 12, ...}; mine: {"story-1": true, ...} for the signed-in reader */
+    setLikes: function (counts, mine) {
+      liveLikes = true;
+      myLikes = mine || {};
+      STORIES.forEach(function (st) { st.likes = counts["story-" + st.id] || 0; });
+      document.dispatchEvent(new CustomEvent("jojo:data"));
+    }
+  };
 
   /* ---------- Boot ---------- */
 
@@ -597,7 +581,6 @@
   document.querySelectorAll(".lang-switch button").forEach(function (b) {
     b.addEventListener("click", function () { applyLanguage(b.getAttribute("data-lang")); });
   });
-  if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", updateGiscus);
 
   initTheme();
   initMenu();
@@ -606,7 +589,6 @@
   initCatalog();
   initReader();
   initSubscribe();
-  initGiscus();
 
   // The header is injected and images load after the browser's own jump to
   // #anchor, which leaves it short of the target; jump again once loaded.

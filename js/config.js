@@ -7,21 +7,21 @@
  *   form action looks like
  *   https://assets.mailerlite.com/jsonp/<accountId>/forms/<formId>/subscribe
  *
- * Giscus (comments, stored in GitHub Discussions):
- *   The repository must be public, with Discussions enabled and the giscus app
- *   installed (https://github.com/apps/giscus). Get the ids at https://giscus.app
+ * Firebase (accounts, comments, likes):
+ *   Firebase console → Project settings → Your apps → Web app → SDK setup and
+ *   configuration → Config. Copy apiKey, authDomain, projectId and appId here.
+ *   These values are public by design: access is guarded by firestore.rules.
+ *   Step-by-step setup: FIREBASE.md
  */
 window.JOJO_CONFIG = {
   mailerlite: {
     accountId: "",
     formId: ""
   },
-  giscus: {
-    repo: "JojokerFights/JojokerFights.github.io",
-    repoId: "R_kgDOLLB-Uw",
-    category: "",    // e.g. "General"
-    categoryId: "DIC_kwDOLLB-U84Cc-rC",
-    term: "jojoing-project",          // the project discussion on the About page, in every language
-    storyTermPrefix: "jojoing-story-" // each story gets its own thread: jojoing-story-1, jojoing-story-2, …
+  firebase: {
+    apiKey: "AIzaSyDj3xFpp2GeVDFnJ53i5VW1zzp1EWVVGi4",
+    authDomain: "jojo-ing-45269.firebaseapp.com",
+    projectId: "jojo-ing-45269",
+    appId: "1:475184734405:web:bd0af0cb86dea76d2dd0ac"
   }
 };
