@@ -20,7 +20,7 @@
 
 const site = window.JOJO_SITE;
 const cfg = (window.JOJO_CONFIG || {}).firebase || {};
-const SDK = "https://www.gstatic.com/firebasejs/13.3.0/";
+const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const MAX_LEN = 2000;
 const WAIT_MS = 16000; // the rules allow one comment every 15 s
 const PHOTO_RE = /^https:\/\/lh[0-9]\.googleusercontent\.com\/.{1,500}$/;
