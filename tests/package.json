@@ -1,0 +1,20 @@
+{
+  "name": "jojoing-tests",
+  "private": true,
+  "description": "Tests for jojoing.com: Firestore rules and browser tests against the Firebase emulators",
+  "scripts": {
+    "test": "npm run test:rules && npm run test:comments && npm run test:tales && npm run test:xss",
+    "test:rules": "node copy-rules.cjs && firebase emulators:exec --only firestore --project demo-jojo \"node rules.test.mjs\"",
+    "test:comments": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node comments.e2e.mjs\"",
+    "test:tales": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node tales.e2e.mjs\"",
+    "test:xss": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node xss.e2e.mjs\"",
+    "check:i18n": "node checks/i18n-check.cjs",
+    "check:theme": "node checks/theme-check.cjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.3.0",
+    "firebase-tools": "15.38.1",
+    "playwright": "1.63.0"
+  }
+}

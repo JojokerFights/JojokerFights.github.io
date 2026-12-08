@@ -1,0 +1,4 @@
+node_modules/
+shots/
+*.log
+firestore.rules

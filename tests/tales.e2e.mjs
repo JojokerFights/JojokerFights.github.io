@@ -1,0 +1,478 @@
+// End-to-end check of readers' stories against the Firebase emulators.
+// Run from tests/: npm run test:tales
+import { createRequire } from "node:module";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { serve } from "./serve.cjs";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+// The site is the folder above tests/; SITE=... overrides it.
+const SITE = path.resolve(process.env.SITE || path.join(HERE, ".."));
+const FB = path.join(HERE, "node_modules/firebase");
+const SHOTS = path.join(HERE, "shots");
+fs.mkdirSync(SHOTS, { recursive: true });
+const PORT = 8765;
+const BASE = `http://127.0.0.1:${PORT}/`;
+const PROJECT = "demo-jojo";
+
+// A copy of the site whose CSP also lets the pages reach the local emulators.
+const SERVED = path.join(os.tmpdir(), "jojoing-test-tales");
+fs.rmSync(SERVED, { recursive: true, force: true });
+fs.cpSync(SITE, SERVED, { recursive: true, filter: (f) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(f) && path.resolve(f) !== HERE });
+for (const f of fs.readdirSync(SERVED).filter((n) => n.endsWith(".html"))) {
+  const file = path.join(SERVED, f);
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:8080 http://127.0.0.1:9099"));
+}
+const server = await serve(SERVED, PORT);
+await new Promise((r) => setTimeout(r, 800));
+
+let passed = 0, failed = 0;
+const recent = [];
+async function check(name, fn) {
+  recent.length = 0;
+  try { await fn(); passed++; console.log("ok   " + name); }
+  catch (e) { failed++; console.log(recent.splice(0).map((l) => "     | " + l).join("\n")); console.log("FAIL " + name + "\n     " + String(e.message || e).split("\n").slice(0, 4).join("\n     ")); }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+
+const config = fs.readFileSync(path.join(SITE, "js/config.js"), "utf8")
+  .replace(/firebase: \{[\s\S]*?\n  \}/, `firebase: { apiKey: "demo-key", authDomain: "${PROJECT}.firebaseapp.com", projectId: "${PROJECT}", appId: "1:1:web:1", emulator: true }`);
+
+const browser = await chromium.launch();
+const consoleErrors = [];
+async function newPage(opts = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ru-RU", ...opts });
+  await ctx.route(/\/js\/config\.js(\?.*)?$/, (r) => r.fulfill({ contentType: "text/javascript", body: config }));
+  await ctx.route("https://www.gstatic.com/firebasejs/13.3.0/*", (r) => {
+    const file = path.join(FB, new URL(r.request().url()).pathname.split("/").pop());
+    r.fulfill({ contentType: "text/javascript", body: fs.readFileSync(file) });
+  });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10000);
+  page.on("console", (m) => { if (m.type() === "error" && !/ERR_FAILED/.test(m.text())) consoleErrors.push(m.text()); });
+  page.on("pageerror", (e) => consoleErrors.push("pageerror: " + e.message));
+  page.on("console", (m) => { if (m.type() === "warning" || m.type() === "error") recent.push(m.type() + ": " + m.text().slice(0, 300)); });
+  page.on("response", (r) => { if (r.status() >= 400 && !/fonts/.test(r.url())) recent.push("http " + r.status() + " " + r.url().slice(0, 160)); });
+  return page;
+}
+
+async function oobLink(email, type) {
+  const res = await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${PROJECT}/oobCodes`);
+  const { oobCodes } = await res.json();
+  const code = oobCodes.filter((c) => c.email === email && c.requestType === type).pop();
+  return code && code.oobLink;
+}
+async function verifyEmail(email) {
+  const link = await oobLink(email, "VERIFY_EMAIL");
+  assert(link, "no verification email for " + email);
+  await fetch(link.replace("&continueUrl", "&x"));
+}
+async function uidOf(name) {
+  const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/users`, { headers: { Authorization: "Bearer owner" } });
+  const { documents = [] } = await res.json();
+  const doc = documents.find((d) => d.fields.name && d.fields.name.stringValue === name);
+  return doc && doc.name.split("/").pop();
+}
+async function makeAdmin(uid) {
+  await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/admins/${uid}`, {
+    method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" }, body: JSON.stringify({ fields: {} })
+  });
+}
+async function getDoc(p) {
+  const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/${p}`, { headers: { Authorization: "Bearer owner" } });
+  return res.ok ? (await res.json()).fields : null;
+}
+async function listComments() {
+  const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/comments`, { headers: { Authorization: "Bearer owner" } });
+  return ((await res.json()).documents || []).map((d) => ({ id: d.name.split("/").pop(), ...Object.fromEntries(Object.entries(d.fields).map(([k, v]) => [k, Object.values(v)[0]])) }));
+}
+
+async function signUp(page, name, email, password) {
+  await page.click("[data-account] [data-act=signin]");
+  await page.click(".modal [data-go=signup]");
+  await page.fill("#f-name", name);
+  await page.fill("#f-email", email);
+  await page.fill("#f-password", password);
+  await page.check(".modal input[name=agree]");
+  await page.click(".modal [type=submit]");
+  await page.waitForSelector(".modal h2:text-matches('Подтвердите|Confirm')");
+}
+
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
+const api = (p) => `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/${p}`;
+async function list(coll) {
+  const res = await fetch(api(coll), { headers: { Authorization: "Bearer owner" } });
+  return ((await res.json()).documents || []).map((d) => ({ id: d.name.split("/").pop(), ...Object.fromEntries(Object.entries(d.fields).map(([k, v]) => [k, Object.values(v)[0]])) }));
+}
+// The rules allow one submission a minute; move the last one back in time.
+async function unpace(uid) {
+  assert(uid, "no such user");
+  await fetch(api("users/" + uid) + "?updateMask.fieldPaths=lastSubmitAt", {
+    method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: { lastSubmitAt: { timestampValue: "2020-01-01T00:00:00Z" } } })
+  }).then(async (r) => { if (!r.ok) console.log("     unpace", r.status, await r.text()); });
+}
+const BODY = "Давным-давно, когда реки ещё умели говорить, у подножия Серых гор жил перевозчик по имени Тарас. " +
+  "Каждую ночь он слышал, как река шепчет имена тех, кто утонул в ней.\n\n" +
+  "Однажды река назвала его собственное имя. Тарас не испугался: он взял фонарь, сел в лодку и поплыл туда, " +
+  "где вода была темнее всего, чтобы спросить, почему пришёл его черёд.\n\nРека молчала до самого рассвета.";
+const HE_BODY = "לפני שנים רבות, כשהנהרות עוד ידעו לדבר, גר למרגלות ההרים האפורים מעבורתן בשם טרס. ".repeat(3) +
+  "\n\nבכל לילה שמע איך הנהר לוחש את שמות אלה שטבעו בו, ובלילה אחד שמע את שמו שלו.";
+
+async function fillTale(page, d) {
+  await page.selectOption("#tf-lang", d.lang || "ru");
+  await page.selectOption("#tf-genre", d.genre || "myth");
+  await page.fill("#tf-title", d.title || "");
+  await page.fill("#tf-summary", d.summary || "");
+  await page.fill("#tf-body", d.body || "");
+  if (d.type) await page.check(`input[name=sourceType][value=${d.type}]`);
+  await page.fill("#tf-note", d.note || "");
+  if (d.rights !== false) await page.check("#tale-form input[name=rights]");
+}
+async function signUpVerified(page, name, email) {
+  await signUp(page, name, email, "secret-pass-1");
+  await verifyEmail(email);
+  await page.reload();
+  await page.waitForSelector("[data-account] .account-btn");
+}
+
+try {
+  const author = await newPage();
+  page_dialogs(author);
+  await author.goto(BASE + "add.html");
+  await check("visitor sees the sign-in gate", async () => {
+    await author.waitForSelector("[data-gate] .c-gate [data-act=signin]", { timeout: 15000 });
+    assert(await author.isHidden("#tale-form"), "form hidden");
+    assert(await author.isHidden("#mine"), "my stories hidden");
+  });
+  await check("unverified reader is asked to confirm the email", async () => {
+    await signUp(author, "Сказитель", "teller@example.com", "secret-pass-1");
+    await author.keyboard.press("Escape");
+    await author.waitForSelector("[data-gate] [data-act=verify]");
+    for (let i = 0; i < 50 && !(await uidOf("Сказитель")); i++) await author.waitForTimeout(100);
+    assert(await uidOf("Сказитель"), "profile keeps the chosen name");
+  });
+  await check("verified reader gets the form and an empty list", async () => {
+    await verifyEmail("teller@example.com");
+    await author.reload();
+    await author.waitForSelector("#tale-form:not([hidden])");
+    await author.waitForSelector("#mine:not([hidden]) [data-mine]:has-text('Здесь появятся истории')");
+    assert((await author.textContent("[data-send]")) === "Отправить на проверку", "send label");
+  });
+  await check("validation: title, body, source", async () => {
+    await fillTale(author, { title: "Ок", summary: "Короткое описание истории для карточки.", body: BODY, type: "folk", note: "Записано в Полесье" });
+    await author.click("[data-send]");
+    await author.waitForSelector("#tale-form [data-error]:has-text('Название')");
+    await fillTale(author, { title: "Перевозчик", summary: "Короткое описание истории для карточки.", body: "Слишком коротко", type: "folk", note: "Полесье" });
+    await author.click("[data-send]");
+    await author.waitForSelector("#tale-form [data-error]:has-text('слишком короткий')");
+    await fillTale(author, { title: "Перевозчик", summary: "Короткое описание истории для карточки.", body: BODY, type: "folk", note: "" });
+    await author.click("[data-send]");
+    await author.waitForSelector("#tale-form [data-error]:has-text('Поясните источник')");
+    assert((await author.textContent("[data-tf-note-label]")) === "Откуда история", "note label for folk");
+    await author.check("input[name=sourceType][value=own]");
+    assert((await author.textContent("[data-tf-note-label]")) === "Пояснение (по желанию)", "note label for own");
+  });
+  await check("the draft survives a reload", async () => {
+    await fillTale(author, { title: "Перевозчик", summary: "Легенда о реке, которая знает имена утонувших.", body: BODY, type: "folk", note: "Полесская легенда, записано со слов бабушки", rights: false });
+    await author.uncheck("#tale-form input[name=rights]");
+    await author.reload();
+    await author.waitForSelector("#tale-form:not([hidden])");
+    assert((await author.inputValue("#tf-title")) === "Перевозчик", "title kept");
+    assert(await author.isChecked("input[name=sourceType][value=folk]"), "type kept");
+    assert((await author.textContent("[data-count]")).includes("знаков"), "counter");
+    await shot(author, "t01-form");
+  });
+  await check("the rights box is required", async () => {
+    await author.click("[data-send]");
+    await author.waitForSelector("#tale-form [data-error]:has-text('Подтвердите')");
+  });
+  let subId;
+  await check("send: the story waits for review", async () => {
+    await author.check("#tale-form input[name=rights]");
+    await author.click("[data-send]");
+    await author.waitForSelector("#tale-form [data-note]:has-text('История отправлена')");
+    await author.waitForSelector("[data-mine] .tale-item:has-text('Перевозчик') .st-pending:text('На проверке')");
+    assert((await author.inputValue("#tf-title")) === "", "form cleared");
+    const subs = await list("submissions");
+    assert(subs.length === 1 && subs[0].status === "pending" && subs[0].sourceType === "folk", JSON.stringify(subs));
+    subId = subs[0].id;
+    await author.evaluate(() => document.querySelector("#mine").scrollIntoView({ behavior: "instant" }));
+    await shot(author, "t02-mine");
+  });
+  await check("a second story within a minute is refused", async () => {
+    await fillTale(author, { title: "Вторая", summary: "Ещё одна история для проверки ограничения.", body: BODY, type: "own" });
+    await author.click("[data-send]");
+    await author.waitForSelector("#tale-form [data-error]:has-text('раз в минуту')");
+    await author.click("[data-clear]");
+  });
+  await check("stories under review are not public", async () => {
+    const visitor = await newPage();
+    await visitor.goto(BASE + "stories.html");
+    await visitor.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 6);
+    await visitor.goto(BASE + "story.html#tale-" + subId);
+    await visitor.waitForSelector("[data-not-found]:not([hidden])");
+    await visitor.context().close();
+  });
+
+  /* ---------- Moderator ---------- */
+  const mod = await newPage();
+  page_dialogs(mod);
+  await mod.goto(BASE + "add.html");
+  await mod.waitForSelector("[data-account] [data-act=signin]", { timeout: 15000 });
+  await signUpVerified(mod, "Хранитель", "keeper@example.com");
+  await makeAdmin(await uidOf("Хранитель"));
+  // A catalog left open in another tab since before anything was published.
+  const leftOpen = await newPage();
+  await leftOpen.goto(BASE + "stories.html");
+  await leftOpen.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 6, null, { timeout: 15000 });
+  const openedAt = Date.now();
+  await check("moderator sees the queue and a badge", async () => {
+    await mod.reload();
+    await mod.waitForSelector("#queue:not([hidden]) .q-item:has-text('Перевозчик')");
+    assert((await mod.textContent("[data-account] .account-badge")) === "1", "badge");
+    assert((await mod.textContent(".q-item .tale-meta")).includes("Полесская легенда"), "source shown");
+    await mod.click(".q-item summary");
+    await mod.waitForSelector(".q-item .q-body p:has-text('Давным-давно')");
+    await mod.evaluate(() => document.querySelector("#queue").scrollIntoView({ behavior: "instant" }));
+    await shot(mod, "t03-queue");
+  });
+  await check("reject needs a reason, then returns the story", async () => {
+    await mod.click(".q-item [data-tale-act=reject-open]");
+    await mod.click(".q-item [data-tale-act=reject]");
+    assert(!!(await mod.$(".q-item textarea[data-reason]")), "reason form stays");
+    await mod.fill(".q-item textarea[data-reason]", "Добавьте, пожалуйста, где именно записана легенда.");
+    await mod.click(".q-item [data-tale-act=reject]");
+    await mod.waitForSelector("[data-queue]:has-text('Новых историй на проверку нет')");
+    const sub = await getDoc("submissions/" + subId);
+    assert(sub.status.stringValue === "rejected", "rejected");
+  });
+  await check("the author sees the reason and edits", async () => {
+    await author.reload();
+    await author.waitForSelector("[data-mine] .st-rejected");
+    await author.waitForSelector("[data-mine] .tale-reason:has-text('где именно записана')");
+    await author.click(`[data-mine] a[href="#edit-${subId}"]`);
+    await author.waitForSelector("[data-editing]:has-text('Модератор вернул')");
+    assert((await author.inputValue("#tf-title")) === "Перевозчик", "filled");
+    assert((await author.textContent("[data-send]")) === "Отправить снова", "label");
+    await author.fill("#tf-note", "Полесская легенда, записано со слов бабушки в селе Ветлы, 1998");
+    await author.check("#tale-form input[name=rights]");
+    await unpace(await uidOf("Сказитель"));
+    await author.reload(); // picks up the moved timestamp
+    await author.waitForSelector("[data-editing]:has-text('Модератор вернул')");
+    await author.fill("#tf-note", "Полесская легенда, записано со слов бабушки в селе Ветлы, 1998");
+    await author.check("#tale-form input[name=rights]");
+    await author.click("[data-send]");
+    await author.waitForSelector("#tale-form [data-note]:has-text('Правка отправлена')");
+    await author.waitForSelector("[data-mine] .st-pending");
+    assert(await author.isHidden("[data-editing]"), "back to a new story");
+  });
+  let taleId;
+  await check("moderator publishes", async () => {
+    await mod.reload();
+    await mod.waitForSelector(".q-item:has-text('Ветлы')");
+    await mod.click(".q-item [data-tale-act=publish]");
+    await mod.waitForSelector("[data-queue]:has-text('Новых историй на проверку нет')");
+    const tales = await list("tales");
+    assert(tales.length === 1 && tales[0].id === subId && tales[0].authorName === "Сказитель", JSON.stringify(tales));
+    assert(!(await getDoc("submissions/" + subId)), "submission removed");
+    taleId = tales[0].id;
+  });
+  await check("a catalog left open catches up when the reader returns", async () => {
+    const wait = 31000 - (Date.now() - openedAt);
+    if (wait > 0) await leftOpen.waitForTimeout(wait);
+    assert((await leftOpen.$$("[data-catalog] .card")).length === 6, "no live updates on a lite page");
+    await leftOpen.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await leftOpen.waitForSelector("[data-catalog] .card:has-text('Перевозчик')");
+    await leftOpen.context().close();
+  });
+  await check("the story is in the catalog with a language badge", async () => {
+    const v = await newPage();
+    await v.goto(BASE + "stories.html");
+    await v.waitForSelector("[data-catalog] .card:has-text('Перевозчик') .lang-badge:text('RU')");
+    assert((await v.$$("[data-catalog] .card")).length === 7, "7 cards");
+    assert((await v.textContent("[data-catalog] .card:first-child h3")) === "Перевозчик", "newest first");
+    await shot(v, "t04-catalog");
+    await v.selectOption("#story-lang", "en");
+    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 6);
+    await v.selectOption("#story-lang", "ru");
+    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 7);
+    await v.goto(BASE + "index.html");
+    await v.waitForSelector("[data-latest] .card:first-child:has-text('Перевозчик')");
+    await v.context().close();
+  });
+  await check("the reading page shows the text and the source", async () => {
+    const v = await newPage();
+    await v.goto(BASE + "story.html#tale-" + taleId);
+    await v.waitForSelector("[data-reader] h1:text('Перевозчик')");
+    assert(await v.isHidden(".sample-note"), "no sample note");
+    assert((await v.textContent("[data-source]")).includes("Источник: Народная. Полесская легенда"), await v.textContent("[data-source]"));
+    assert((await v.$$("[data-text] p")).length === 3, "3 paragraphs");
+    assert((await v.$$("[data-source] .tale-tools > *")).length === 1, "visitors only get the report button");
+    await v.click("[data-tale-report]");
+    await v.waitForSelector(".modal[open] h2:text('Вход')");
+    await v.keyboard.press("Escape");
+    await v.waitForSelector("[data-like-story=tale-" + taleId + "]");
+    await v.waitForSelector("#thread .c-gate");
+    await shot(v, "t05-reader");
+    await v.goto(BASE + "story.html#story-6");
+    await v.waitForSelector("[data-pager] .next[href='story.html#tale-" + taleId + "']");
+    await v.context().close();
+  });
+  await check("the author likes and comments on the story", async () => {
+    await author.goto(BASE + "story.html#tale-" + taleId);
+    await author.waitForSelector("#thread .c-composer textarea");
+    await author.click("[data-like-story=tale-" + taleId + "]");
+    await author.waitForSelector("[data-like-story=tale-" + taleId + "][aria-pressed=true]");
+    await author.fill("#thread .c-composer textarea", "Спасибо, что прочитали!");
+    await author.click("#thread .c-composer [type=submit]");
+    await author.waitForSelector("#thread .c-text:text('Спасибо, что прочитали!')");
+  });
+  await check("the author proposes an edit; readers keep the old text", async () => {
+    await author.click("[data-source] a:text('Изменить историю')");
+    await author.waitForSelector("[data-editing]:has-text('опубликованную историю')");
+    assert((await author.textContent("[data-send]")) === "Отправить правку на проверку", "label");
+    await unpace(await uidOf("Сказитель"));
+    await author.reload();
+    await author.waitForSelector("[data-editing]:has-text('опубликованную историю')");
+    await author.fill("#tf-title", "Перевозчик и река");
+    await author.check("#tale-form input[name=rights]");
+    await author.click("[data-send]");
+    await author.waitForSelector("#tale-form [data-note]:has-text('Правка отправлена')");
+    await author.waitForSelector("[data-mine] .st-pending:text('Правка на проверке')");
+    await author.waitForSelector("[data-mine] .st-published");
+    const tale = await getDoc("tales/" + taleId);
+    assert(tale.title.stringValue === "Перевозчик", "public text unchanged");
+  });
+  await check("publishing the edit keeps the date and updates the story", async () => {
+    const before = (await getDoc("tales/" + taleId)).publishedAt.timestampValue;
+    await mod.reload();
+    await mod.waitForSelector(".q-item:has-text('Правка опубликованной')");
+    await mod.click(".q-item [data-tale-act=publish]");
+    await mod.waitForSelector("[data-queue]:has-text('Новых историй на проверку нет')");
+    const tale = await getDoc("tales/" + taleId);
+    assert(tale.title.stringValue === "Перевозчик и река", "new title");
+    assert(tale.publishedAt.timestampValue === before, "date kept");
+    assert((await list("tales")).length === 1, "still one story");
+    assert((await list("submissions")).length === 0, "queue empty");
+  });
+  await check("a reader reports the story; the moderator sees and dismisses it", async () => {
+    const r = await newPage();
+    await r.goto(BASE + "story.html#tale-" + taleId);
+    await r.waitForSelector("[data-account] [data-act=signin]", { timeout: 15000 });
+    await signUpVerified(r, "Читатель", "reader@example.com");
+    await r.waitForSelector("[data-tale-report]");
+    await r.click("[data-tale-report]");
+    await r.waitForSelector(".modal[open] h2:text('Что не так с историей?')");
+    await r.click(".modal [type=submit]");
+    await r.waitForSelector(".modal [data-error]:has-text('Выберите причину')");
+    await r.check(".modal input[name=reason][value=source]");
+    await r.fill(".modal #f-note", "Похоже на рассказ из сборника 1985 года");
+    await shot(r, "t09-report-story");
+    await r.click(".modal [type=submit]");
+    await r.waitForSelector(".modal", { state: "hidden" });
+    await r.waitForSelector("[data-source] .tale-reported:text('Жалоба отправлена')");
+    const reps = await list("taleReports");
+    assert(reps.length === 1 && reps[0].tale === taleId && reps[0].reason === "source", JSON.stringify(reps));
+    await r.context().close();
+
+    await author.goto(BASE + "story.html#tale-" + taleId);
+    await author.waitForSelector("[data-source] a:text('Изменить историю')");
+    assert(!(await author.$("[data-tale-report]")), "no report button for the author");
+
+    await mod.goto(BASE + "index.html");
+    await mod.waitForSelector("[data-account] .account-badge:text('1')");
+    await mod.click("[data-account] .account-btn");
+    await mod.waitForSelector(".modal .report-item:has-text('История'):has-text('Чужой текст или неверный источник')");
+    await mod.waitForSelector(".modal .report-notes:has-text('1985')");
+    await shot(mod, "t10-mod-story-report");
+    await mod.click(".modal .profile-links a:text('Жалобы: 1')");
+    await mod.waitForURL(/add\.html#reports/);
+    await mod.waitForSelector("#reports:not([hidden]) .report-item:has-text('Перевозчик')");
+    await mod.evaluate(() => document.querySelector("#reports").scrollIntoView({ behavior: "instant" }));
+    await shot(mod, "t11-reports-page");
+    await mod.click("#reports [data-act=dismissTale]");
+    await mod.waitForSelector("#reports:has-text('Новых жалоб нет')");
+    assert((await list("taleReports")).length === 0, "dismissed");
+    assert(!(await mod.$(".modal[open]")), "no dialog opened");
+  });
+  await check("renaming the profile renames the story's author", async () => {
+    await author.goto(BASE + "add.html");
+    await author.click("[data-account] .account-btn");
+    await author.waitForSelector(".modal .profile-links a:text('Мои истории')");
+    await author.fill(".modal #f-name", "Сказитель Тарас");
+    await author.click(".modal [type=submit]");
+    await author.waitForSelector(".modal [data-note]:has-text('Сохранено')");
+    await author.click(".modal .profile-links a");
+    await author.waitForSelector(".modal", { state: "hidden" });
+    const tale = await getDoc("tales/" + taleId);
+    assert(tale.authorName.stringValue === "Сказитель Тарас", tale.authorName.stringValue);
+  });
+  await check("a Hebrew story reads right to left", async () => {
+    await unpace(await uidOf("Сказитель Тарас"));
+    await author.reload();
+    await author.waitForSelector("#tale-form:not([hidden])");
+    await fillTale(author, { lang: "he", genre: "fairy", title: "המעבורתן", summary: "אגדה על נהר שיודע את שמות הטובעים.", body: HE_BODY, type: "translation", note: "תרגום מרוסית של אגדה עממית" });
+    assert((await author.getAttribute("#tf-body", "dir")) === "rtl", "textarea rtl");
+    await author.click("[data-send]");
+    await author.waitForSelector("#tale-form [data-note]:has-text('История отправлена')");
+    await mod.goto(BASE + "add.html");
+    await mod.click(".q-item:has-text('המעבורתן') [data-tale-act=publish]");
+    await mod.waitForSelector("[data-queue]:has-text('Новых историй на проверку нет')");
+    const he = (await list("tales")).find((x) => x.lang === "he");
+    const v = await newPage({ locale: "en-US" });
+    await v.goto(BASE + "story.html#tale-" + he.id);
+    await v.waitForSelector("[data-reader] h1:text('המעבורתן')");
+    assert((await v.getAttribute("[data-reader] h1", "dir")) === "rtl", "h1 rtl");
+    assert((await v.textContent("[data-source]")).includes("Source: Translation"), await v.textContent("[data-source]"));
+    await shot(v, "t06-hebrew-in-english");
+    await v.goto(BASE + "stories.html");
+    await v.selectOption("#story-lang", "he");
+    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 7);
+    await v.context().close();
+  });
+  await check("a moderator can take a story down from the reading page", async () => {
+    const he = (await list("tales")).find((x) => x.lang === "he");
+    await mod.goto(BASE + "story.html#tale-" + he.id);
+    await mod.click("[data-tale-remove]");
+    await mod.waitForURL(/stories\.html/);
+    await mod.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 7);
+    assert((await list("tales")).length === 1, "one left");
+  });
+  await check("phone layout", async () => {
+    const phone = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await phone.goto(BASE + "add.html");
+    await phone.waitForSelector("[data-gate] .c-gate");
+    await shot(phone, "t07-phone-add");
+    await phone.goto(BASE + "story.html#tale-" + taleId);
+    await phone.waitForSelector("[data-reader] h1:text('Перевозчик и река')");
+    await phone.evaluate(() => document.querySelector("[data-source]").scrollIntoView({ behavior: "instant", block: "center" }));
+    await shot(phone, "t08-phone-source");
+    await phone.context().close();
+  });
+  await check("deleting the account removes the reader's stories", async () => {
+    await author.goto(BASE + "add.html");
+    await author.click("[data-account] .account-btn");
+    await author.click(".modal [data-go=delete]");
+    await author.fill(".modal #f-password", "secret-pass-1");
+    await author.click(".modal [type=submit]");
+    await author.waitForSelector("[data-account] [data-act=signin]");
+    assert((await list("tales")).length === 0, "tales gone");
+    assert((await list("submissions")).length === 0, "submissions gone");
+  });
+
+  console.log(consoleErrors.length ? "console errors:\n  " + [...new Set(consoleErrors)].join("\n  ") : "no console errors");
+} finally {
+  await browser.close();
+  server.close();
+}
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
+
+function page_dialogs(page) { page.on("dialog", (d) => d.accept()); }
