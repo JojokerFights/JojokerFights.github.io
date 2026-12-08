@@ -3,10 +3,29 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://assets.mailerlite.com; frame-src https://jojo-ing-45269.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://assets.mailerlite.com; frame-src https://jojo-ing-45269.firebaseapp.com https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title data-i18n="add.pageTitle">Добавить историю — JoJo ING</title>
   <meta name="claude:search" content="Страница, где читатели фэнтези-форума JoJo ING присылают свою историю, легенду или сказку: язык, жанр, название, краткое описание, текст и обязательный источник (своя история, народная, пересказ или перевод с пояснением). Перед публикацией историю проверяет модератор. Ниже список «Мои истории» со статусами, а модераторы видят очередь на проверку.">
   <meta name="description" data-i18n-attr="content:add.metaDesc" content="Пришлите свою историю, легенду или сказку на JoJo ING. Модератор проверит её перед публикацией.">
+  <link rel="canonical" href="https://jojoing.com/add.html">
+  <link rel="alternate" hreflang="ru" href="https://jojoing.com/add.html?lang=ru">
+  <link rel="alternate" hreflang="en" href="https://jojoing.com/add.html?lang=en">
+  <link rel="alternate" hreflang="he" href="https://jojoing.com/add.html?lang=he">
+  <link rel="alternate" hreflang="x-default" href="https://jojoing.com/add.html">
+  <!-- Link previews (Telegram, WhatsApp, Facebook, X…): crawlers read this HTML as is, without scripts. -->
+  <meta property="og:site_name" content="JoJo ING">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Добавить историю — JoJo ING">
+  <meta property="og:description" content="Пришлите свою историю, легенду или сказку на JoJo ING. Модератор проверит её перед публикацией.">
+  <meta property="og:url" content="https://jojoing.com/add.html">
+  <meta property="og:image" content="https://jojoing.com/images/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="JoJo ING — Мир историй и легенд">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="he_IL">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.ico">
   <!-- The Content-Security-Policy above allows this script by its sha256 hash: if it changes, update the hash. -->
   <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
@@ -101,9 +120,22 @@
             <p class="form-note" role="status" data-note></p>
             <div class="tf-actions">
               <button class="btn btn-primary" type="submit" data-send></button>
+              <button class="btn btn-quiet" type="button" data-preview-open aria-controls="tale-preview" aria-expanded="false" data-i18n="add.preview">Предпросмотр</button>
               <button class="btn btn-quiet" type="button" data-clear></button>
             </div>
           </form>
+
+          <section class="tale-preview" id="tale-preview" data-preview hidden aria-labelledby="tp-title">
+            <div class="tale-preview-bar">
+              <h2 id="tp-title" tabindex="-1" data-i18n="add.previewTitle">Предпросмотр</h2>
+              <button class="btn btn-quiet btn-sm" type="button" data-preview-close data-i18n="add.previewClose">Скрыть</button>
+            </div>
+            <p class="field-hint" data-i18n="add.previewHint">Так историю увидят читатели после публикации. Каждая новая строка текста — отдельный абзац.</p>
+            <div class="tale-preview-card">
+              <div class="tale-preview-cover" data-preview-cover aria-hidden="true"></div>
+              <div class="tale-preview-body" data-preview-body></div>
+            </div>
+          </section>
         </div>
 
         <aside class="submit-aside">

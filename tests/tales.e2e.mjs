@@ -198,6 +198,27 @@ try {
     assert((await author.textContent("[data-count]")).includes("знаков"), "counter");
     await shot(author, "t01-form");
   });
+  await check("preview shows the story as readers will see it and follows the form", async () => {
+    await author.click("[data-preview-open]");
+    await author.waitForSelector("[data-preview]:not([hidden]) .tale-preview-title:text('Перевозчик')");
+    assert((await author.getAttribute("[data-preview-open]", "aria-expanded")) === "true", "expanded");
+    assert(await author.evaluate(() => document.activeElement.id === "tp-title"), "focus moves to the preview");
+    const paras = await author.$$eval("[data-preview] .story-text p", (ps) => ps.length);
+    assert(paras === 3, "three paragraphs: " + paras);
+    assert((await author.textContent("[data-preview] .meta .author")) === "Сказитель", "author name");
+    assert((await author.textContent("[data-preview] .source-line")).includes("Полесская легенда"), "source line");
+    assert(await author.$("[data-preview] .tale-preview-cover svg"), "cover art");
+    await author.fill("#tf-title", "Перевозчик и река");
+    await author.waitForSelector("[data-preview] .tale-preview-title:text('Перевозчик и река')");
+    await author.selectOption("#tf-lang", "he");
+    assert((await author.getAttribute("[data-preview] .story-text", "dir")) === "rtl", "follows the language");
+    await author.selectOption("#tf-lang", "ru");
+    await author.fill("#tf-title", "Перевозчик");
+    await shot(author, "t01b-preview");
+    await author.click("[data-preview-close]");
+    assert(await author.isHidden("[data-preview]"), "hidden again");
+    assert(await author.evaluate(() => document.activeElement.hasAttribute("data-preview-open")), "focus back on the button");
+  });
   await check("the rights box is required", async () => {
     await author.click("[data-send]");
     await author.waitForSelector("#tale-form [data-error]:has-text('Подтвердите')");
@@ -262,6 +283,20 @@ try {
     const sub = await getDoc("submissions/" + subId);
     assert(sub.status.stringValue === "rejected", "rejected");
   });
+  await check("the author hears about the returned story on any page", async () => {
+    await author.goto(BASE + "rules.html");
+    await author.waitForSelector(".toast.show:has-text('вернул историю «Перевозчик»')");
+    await author.waitForSelector("[data-account] .account-badge:text('1')");
+    assert((await author.getAttribute("[data-account] .account-btn", "aria-label")).includes("новости об историях: 1"), "badge label");
+    await author.click("[data-account] .account-btn");
+    await author.waitForSelector(".modal .news-box .news-rejected:has-text('Перевозчик')");
+    assert((await author.textContent(".modal .news-rejected .news-reason")).includes("где именно записана"), "reason in the profile");
+    await shot(author, "t03b-news-rejected");
+    await author.click(`.modal .news-rejected a[href="add.html#edit-${subId}"]`);
+    await author.waitForSelector("[data-editing]:has-text('Модератор вернул')");
+    await author.waitForFunction(() => !document.querySelector("[data-account] .account-badge"));
+    await author.goto(BASE + "add.html");
+  });
   await check("the author sees the reason and edits", async () => {
     await author.reload();
     await author.waitForSelector("[data-mine] .st-rejected");
@@ -292,6 +327,20 @@ try {
     assert(tales.length === 1 && tales[0].id === subId && tales[0].authorName === "Сказитель", JSON.stringify(tales));
     assert(!(await getDoc("submissions/" + subId)), "submission removed");
     taleId = tales[0].id;
+  });
+  await check("the author hears that the story is published, once", async () => {
+    await author.goto(BASE + "index.html");
+    await author.waitForSelector(".toast.show:has-text('«Перевозчик» опубликована')");
+    await author.waitForSelector("[data-account] .account-badge:text('1')");
+    await author.goto(BASE + "add.html");
+    await author.waitForSelector(`[data-mine] [data-tale="${taleId}"] .st-new`);
+    await author.evaluate(() => document.querySelector("#mine").scrollIntoView({ behavior: "instant" }));
+    await author.waitForFunction(() => !document.querySelector("[data-account] .account-badge"), null, { timeout: 5000 });
+    await author.goto(BASE + "rules.html");
+    await author.waitForSelector("[data-account] .account-btn");
+    await author.waitForTimeout(1500);
+    assert(!(await author.$("[data-account] .account-badge")), "no badge once seen");
+    assert(!(await author.$(".toast.show")), "no second message");
   });
   await check("a catalog left open catches up when the reader returns", async () => {
     const wait = 31000 - (Date.now() - openedAt);

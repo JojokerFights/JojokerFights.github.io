@@ -1,0 +1,76 @@
+# Runs the tests in tests/ on every pull request: the Firestore rules, the
+# browser tests against the Firebase emulators and the translation and theme
+# checks. The suites run side by side, so a red mark shows which one failed.
+# Nothing here touches the real Firebase project: the emulators use the
+# offline project demo-jojo.
+name: Tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same pull request stops the run for the old commit.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: rules, suite: "test:rules" }
+          - { name: comments, suite: "test:comments" }
+          - { name: tales, suite: "test:tales" }
+          - { name: xss, suite: "test:xss" }
+          - { name: checks, suite: checks }
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+
+      # The Firestore and Auth emulators run on Java.
+      - name: Setup Java
+        if: matrix.suite != 'checks'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install test tools
+        run: npm ci
+
+      - name: Install the browser
+        if: matrix.suite != 'test:rules'
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the tests
+        run: npm run ${{ matrix.suite }}
+
+      # Screenshots and emulator logs, to see what went wrong.
+      - name: Keep screenshots and logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots-${{ matrix.name }}
+          path: |
+            tests/shots/
+            tests/*-debug.log
+          retention-days: 7
+          if-no-files-found: ignore
