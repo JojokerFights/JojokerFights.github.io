@@ -11,6 +11,7 @@ rules_version = '2';
 //   admins/{uid}        moderators; created by hand in the console, never from the site
 //   bans/{uid}          blocked readers; written by moderators
 //   modlog/{commentId}  the original text of a hidden comment, moderators only
+//   reports/{commentId_uid}  a reader's report on a comment: reason and an optional note
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -30,9 +31,15 @@ service cloud.firestore {
     function validThread(t) { return t is string && t.matches('^(story-[0-9]{1,4}|project)$'); }
 
     // A like list may change only by the signed-in reader adding or removing themselves.
+    // Blocked readers may take their likes back but not add new ones.
+    function likeAdded(before, after) {
+      return after.size() == before.size() + 1 && after.hasAll(before) && after.toSet().difference(before.toSet()) == [me()].toSet();
+    }
+    function likeRemoved(before, after) {
+      return after.size() == before.size() - 1 && before.hasAll(after) && before.toSet().difference(after.toSet()) == [me()].toSet();
+    }
     function likeToggled(before, after) {
-      return (after.size() == before.size() + 1 && after.hasAll(before) && after.toSet().difference(before.toSet()) == [me()].toSet())
-          || (after.size() == before.size() - 1 && before.hasAll(after) && before.toSet().difference(after.toSet()) == [me()].toSet());
+      return likeRemoved(before, after) || (!banned() && likeAdded(before, after));
     }
 
     // ---------- Profiles ----------
@@ -117,7 +124,7 @@ service cloud.firestore {
     // ---------- Story likes ----------
     match /stories/{storyId} {
       allow read: if true;
-      allow create: if verified() && storyId.matches('^story-[0-9]{1,4}$')
+      allow create: if verified() && !banned() && storyId.matches('^story-[0-9]{1,4}$')
         && request.resource.data.keys().hasOnly(['likedBy'])
         && request.resource.data.likedBy == [me()];
       allow update: if verified() && changed().hasOnly(['likedBy'])
@@ -138,6 +145,28 @@ service cloud.firestore {
     }
     match /modlog/{commentId} {
       allow read, write: if isAdmin();
+    }
+
+    // ---------- Reports ----------
+    // One report per reader per comment (the id is "<commentId>_<uid>"), never on
+    // their own comment. Moderators read and dismiss them; the reader sees and may
+    // withdraw their own (also when deleting the account).
+    match /reports/{reportId} {
+      function target() { return get(/databases/$(database)/documents/comments/$(request.resource.data.comment)).data; }
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow create: if verified() && !banned()
+        && request.resource.data.keys().hasOnly(['comment', 'thread', 'uid', 'reason', 'note', 'at'])
+        && request.resource.data.keys().hasAll(['comment', 'thread', 'uid', 'reason', 'note', 'at'])
+        && request.resource.data.uid == me()
+        && request.resource.data.comment is string
+        && reportId == request.resource.data.comment + '_' + me()
+        && request.resource.data.reason in ['spam', 'abuse', 'spoiler', 'other']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300
+        && request.resource.data.at == request.time
+        && target().uid != me()
+        && target().thread == request.resource.data.thread
+        && target().deleted == false && target().hidden == false;
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
     }
   }
 }
