@@ -26,6 +26,8 @@ export function start(ctx) {
   const gate = document.querySelector("[data-gate]");
   const mineBox = document.querySelector("[data-mine]");
   const queueBox = document.querySelector("[data-queue]");
+  const preview = document.querySelector("[data-preview]");
+  const previewBtn = form && form.querySelector("[data-preview-open]");
   if (!page || !form) return;
 
   let mySubs = null, myTales = null, stops = [], watchedUid = null;
@@ -93,7 +95,51 @@ export function start(ctx) {
       banner.innerHTML = esc(t(s.status === "rejected" ? "add.editingRejected" : "add.editingPending")) +
         (s.status === "rejected" && s.reason ? '<span class="tale-reason">' + esc(t("add.reason", { reason: s.reason })) + "</span>" : "");
     }
+    if (preview && !preview.hidden) renderPreview();
   }
+
+  /* ---------- Preview: the story as the reading page will show it ---------- */
+
+  const LANG_LABEL = { ru: "RU", en: "EN", he: "עב" };
+  let previewCover = "";
+
+  function renderPreview() {
+    const v = values();
+    const lang = v.lang, attrs = ' lang="' + esc(lang) + '" dir="' + dirOf(lang) + '"';
+    const words = v.body.split(/\s+/).filter(Boolean).length;
+    const body = paragraphs(v.body);
+    const art = window.JOJO_ART;
+    const coverKey = v.genre + "|" + mode.kind;
+    if (art && coverKey !== previewCover) {
+      previewCover = coverKey;
+      preview.querySelector("[data-preview-cover]").innerHTML = art.cover(v.genre, 7, 720, 160);
+    }
+    const author = (me.profile && me.profile.name) || t("add.previewYou");
+    const source = v.sourceType
+      ? '<div class="source"><p class="source-line"><span' + attrs + ">" +
+        esc(t("src.label") + " " + t("src." + v.sourceType) + (v.sourceNote ? ". " + v.sourceNote : "")) + "</span></p></div>"
+      : "";
+    preview.querySelector("[data-preview-body]").innerHTML =
+      '<div class="reader-head"><span class="card-tags"><span class="genre g-' + esc(v.genre) + '">' + esc(t("genre." + v.genre)) + "</span>" +
+      '<span class="lang-badge"' + attrs + ">" + esc(LANG_LABEL[lang] || lang) + "</span></span>" +
+      '<h3 class="tale-preview-title' + (v.title ? "" : " is-empty") + '"' + attrs + ">" + esc(v.title || t("add.previewNoTitle")) + "</h3>" +
+      '<div class="meta"><span class="author">' + esc(author) + "</span><span>" + esc(t("meta.min", { n: Math.max(1, Math.round(words / 180)) })) + "</span></div></div>" +
+      (v.summary ? '<p class="tale-preview-summary"><b>' + esc(t("add.previewSummary")) + ":</b> <span" + attrs + ">" + esc(v.summary) + "</span></p>" : "") +
+      '<div class="story-text"' + attrs + ">" + (body.length ? body.map((p) => "<p>" + esc(p) + "</p>").join("") : '<p class="is-empty">' + esc(t("add.previewNoText")) + "</p>") + "</div>" +
+      source;
+  }
+
+  function setPreview(open) {
+    if (!preview) return;
+    preview.hidden = !open;
+    if (previewBtn) previewBtn.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    renderPreview();
+    preview.scrollIntoView({ behavior: "smooth", block: "start" });
+    preview.querySelector("#tp-title").focus({ preventScroll: true });
+  }
+  if (previewBtn) previewBtn.addEventListener("click", () => setPreview(preview.hidden));
+  if (preview) preview.querySelector("[data-preview-close]").addEventListener("click", () => { setPreview(false); previewBtn.focus(); });
 
   /* What the address asks for: a new story, an edit of a submission or of a published story. */
   function wanted() {
@@ -131,6 +177,7 @@ export function start(ctx) {
     const state = !me.known ? "loading" : !me.user ? "signin" : !me.verified ? "verify" : me.banned ? "banned" : !me.profile ? "loading" : "ok";
     form.hidden = state !== "ok";
     gate.hidden = state === "ok";
+    if (form.hidden && preview && !preview.hidden) setPreview(false);
     if (state === gateKey) return;
     gateKey = state;
     if (state === "loading") gate.innerHTML = '<p class="discussion-placeholder">' + esc(t("add.loading")) + "</p>";
@@ -182,7 +229,7 @@ export function start(ctx) {
 
       const kind = mode.kind;
       if (kind === "new") dropDraft();
-      if (location.hash) history.replaceState(null, "", location.pathname);
+      if (location.hash) history.replaceState(null, "", location.pathname + location.search);
       modeKey = "new";
       mode = { kind: "new" };
       fill(kind === "new" ? {} : readDraft());
@@ -210,7 +257,7 @@ export function start(ctx) {
       fill({});
       return;
     }
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname + location.search);
     modeKey = "";
     applyMode();
   });
@@ -232,10 +279,12 @@ export function start(ctx) {
     if (!uid) return;
     stops.push(ctx.watch(F.query(F.collection(db, "submissions"), F.where("uid", "==", uid)), (snap) => {
       mySubs = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
+      if (ctx.setMine) ctx.setMine(mySubs, myTales);
       render();
     }, (e) => console.warn("[submit] my submissions", e)));
     stops.push(ctx.watch(F.query(F.collection(db, "tales"), F.where("uid", "==", uid)), (snap) => {
       myTales = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
+      if (ctx.setMine) ctx.setMine(mySubs, myTales);
       render();
     }, (e) => console.warn("[submit] my stories", e)));
   }
@@ -248,24 +297,38 @@ export function start(ctx) {
       "<span>" + esc(t("src." + d.sourceType)) + (d.sourceNote ? ": " + esc(d.sourceNote) : "") + "</span></p>";
   }
 
+  /* The moderator's decisions the author has not seen yet stay marked "new" while on this page;
+     they count as read once "My stories" has been on screen for a moment. */
+  const fresh = new Set();
+  let seenTimer = 0;
+  if (window.IntersectionObserver && ctx.markNewsSeen) {
+    new IntersectionObserver((entries) => {
+      const visible = entries.some((en) => en.isIntersecting);
+      clearTimeout(seenTimer);
+      if (visible) seenTimer = setTimeout(() => { if (ctx.news().length) ctx.markNewsSeen(); }, 1500);
+    }, { threshold: 0.2 }).observe(document.querySelector("#mine"));
+  }
+  const newBadge = (id) => (fresh.has(id) ? ' <span class="st st-new">' + esc(t("add.stNew")) + "</span>" : "");
+
   function renderMine() {
     const section = document.querySelector("#mine");
     section.hidden = !me.user;
     if (!me.user) return;
     if (!mySubs || !myTales) { mineBox.innerHTML = '<p class="discussion-placeholder">' + esc(t("add.loading")) + "</p>"; return; }
+    if (ctx.news) ctx.news().forEach((n) => fresh.add(n.id));
     const byTime = (a, b) => ctx.millis(b.updatedAt) - ctx.millis(a.updatedAt);
     const items = mySubs.slice().sort(byTime).map((s) => {
       const rejected = s.status === "rejected";
       const badge = rejected ? t("add.stRejected") : s.storyId ? t("add.stEditPending") : t("add.stPending");
       return '<article class="tale-item" data-sub="' + s.id + '">' + itemHead(s) +
-        '<p class="tale-status"><span class="st st-' + (rejected ? "rejected" : "pending") + '">' + esc(badge) + "</span> " +
+        '<p class="tale-status"><span class="st st-' + (rejected ? "rejected" : "pending") + '">' + esc(badge) + "</span>" + (rejected ? newBadge(s.id) : "") + " " +
         '<span class="tale-when">' + esc(relTime(ctx.millis(s.updatedAt))) + "</span></p>" +
         (rejected && s.reason ? '<p class="tale-reason">' + esc(t("add.reason", { reason: s.reason })) + "</p>" : "") +
         '<p class="tale-actions"><a class="btn btn-quiet btn-sm" href="#edit-' + s.id + '">' + esc(t("add.edit")) + "</a>" +
         '<button class="btn btn-quiet btn-sm" type="button" data-tale-act="withdraw" data-id="' + s.id + '">' + esc(t(s.storyId ? "add.withdrawEdit" : "add.withdraw")) + "</button></p></article>";
     }).concat(myTales.slice().sort((a, b) => ctx.millis(b.publishedAt) - ctx.millis(a.publishedAt)).map((d) =>
       '<article class="tale-item" data-tale="' + d.id + '">' + itemHead(d, "story.html#tale-" + d.id) +
-      '<p class="tale-status"><span class="st st-published">' + esc(t("add.stPublished")) + "</span> " +
+      '<p class="tale-status"><span class="st st-published">' + esc(t("add.stPublished")) + "</span>" + newBadge(d.id) + " " +
       '<span class="tale-when">' + esc(relTime(ctx.millis(d.publishedAt))) + "</span></p>" +
       '<p class="tale-actions"><a class="btn btn-quiet btn-sm" href="#tale-' + d.id + '">' + esc(t("add.edit")) + "</a>" +
       '<button class="btn btn-quiet btn-sm" type="button" data-tale-act="takedown" data-id="' + d.id + '">' + esc(t("tale.remove")) + "</button></p></article>"));
@@ -339,7 +402,7 @@ export function start(ctx) {
       if (!confirm(t("add.withdrawAsk"))) return;
       task = () => F.deleteDoc(F.doc(db, "submissions", id));
       done = "add.withdrawn";
-      if (mode.kind === "sub" && mode.id === id) { history.replaceState(null, "", location.pathname); modeKey = ""; }
+      if (mode.kind === "sub" && mode.id === id) { history.replaceState(null, "", location.pathname + location.search); modeKey = ""; }
     } else if (act === "takedown") {
       if (!confirm(t("tale.removeAsk"))) return;
       task = () => F.deleteDoc(F.doc(db, "tales", id));

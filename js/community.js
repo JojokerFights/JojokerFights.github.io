@@ -237,6 +237,8 @@ async function onUser(user) {
   taleReports = [];
   myTaleReports = {};
   pendingSubs = null;
+  mine = { subs: null, tales: null };
+  news = [];
   changed();
   if (!user) return;
 
@@ -261,6 +263,16 @@ async function onUser(user) {
     changed();
   }, () => {}));
   watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.banned = snap.exists(); changed(); }, () => {}));
+  if (!document.querySelector("[data-submit-page]")) {
+    const own = (d) => ID_RE.test(d.id);
+    const rows = (snap) => snap.docs.filter(own).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
+    watches.push(watch(F.query(F.collection(db, "submissions"), F.where("uid", "==", user.uid)), (snap) => {
+      setMine(rows(snap), mine.tales);
+    }, (e) => console.warn("[community] my submissions", e)));
+    watches.push(watch(F.query(F.collection(db, "tales"), F.where("uid", "==", user.uid)), (snap) => {
+      setMine(mine.subs, rows(snap));
+    }, (e) => console.warn("[community] my stories", e)));
+  }
   if (LIVE) {
     watches.push(watch(F.query(F.collection(db, "reports"), F.where("uid", "==", user.uid)), (snap) => {
       myReports = new Set(snap.docs.map((d) => d.data().comment));
@@ -373,6 +385,101 @@ function changed() {
     renderReportsPage();
     dialog.refresh();
   });
+}
+
+/* ---------- News for authors: the moderator's decisions ---------- */
+
+/* A story published (or an edit of it), or a submission returned with a reason,
+   since the author last looked. Nothing on the server marks a decision as read:
+   this browser remembers what the author has seen (localStorage, per account). */
+const NEWS_DAYS = 3; // on a new device, stories published in the last days still count as news
+let mine = { subs: null, tales: null };
+let news = [];
+
+function seenKey() { return "jojo-seen-" + me.user.uid; }
+function readSeen() {
+  try { return JSON.parse(localStorage.getItem(seenKey()) || "null"); } catch (e) { return null; }
+}
+function writeSeen(seen) {
+  try { localStorage.setItem(seenKey(), JSON.stringify(seen)); } catch (e) { /* storage off */ }
+}
+function newsKey(item) { return item.kind === "rejected" ? "r:" + item.id + "|" + item.reason : "t:" + item.id + "|" + item.at; }
+
+/* The author's own submissions and stories, from community.js or from add.html (submit.js). */
+function setMine(subs, tales) {
+  mine = { subs, tales };
+  computeNews();
+  changed();
+}
+
+function computeNews() {
+  news = [];
+  if (!me.user || !mine.subs || !mine.tales) return;
+  let seen = readSeen();
+  if (!seen) {
+    const recent = Date.now() - NEWS_DAYS * 864e5;
+    seen = { rejected: [], tales: {} };
+    mine.tales.forEach((d) => { const at = millis(d.updatedAt); if (at && at < recent) seen.tales[d.id] = at; });
+    writeSeen(seen);
+  }
+  mine.subs.forEach((s) => {
+    const item = { kind: "rejected", id: s.id, title: s.title, lang: s.lang, reason: s.reason || "" };
+    if (s.status === "rejected" && seen.rejected.indexOf(newsKey(item)) < 0) news.push(item);
+  });
+  mine.tales.forEach((d) => {
+    const at = millis(d.updatedAt);
+    if (!at || seen.tales[d.id] === at) return;
+    news.push({ kind: seen.tales[d.id] ? "updated" : "published", id: d.id, title: d.title, lang: d.lang, at });
+  });
+  toastNews();
+}
+
+/* One message per decision and browser session, on whatever page the author is. */
+function toastNews() {
+  let told = [];
+  try { told = JSON.parse(sessionStorage.getItem("jojo-news-told") || "[]"); } catch (e) { /* storage off */ }
+  const fresh = news.filter((n) => told.indexOf(newsKey(n)) < 0);
+  if (!fresh.length) return;
+  try { sessionStorage.setItem("jojo-news-told", JSON.stringify(told.concat(fresh.map(newsKey)))); } catch (e) { /* storage off */ }
+  if (fresh.length > 1) { toast(t("news.toastMany", { n: fresh.length })); return; }
+  const n = fresh[0];
+  toast(t(n.kind === "rejected" ? "news.toastRejected" : n.kind === "updated" ? "news.toastUpdated" : "news.toastPublished", { title: n.title }));
+}
+
+/* item: one decision, or nothing for all of them. */
+function markNewsSeen(item) {
+  if (!me.user || !mine.subs || !mine.tales) return;
+  const seen = readSeen() || { rejected: [], tales: {} };
+  const items = item ? [item] : news;
+  if (!item) {
+    // Start afresh from what is there now, so old entries do not pile up.
+    seen.rejected = [];
+    seen.tales = {};
+    mine.tales.forEach((d) => { const at = millis(d.updatedAt); if (at) seen.tales[d.id] = at; });
+    mine.subs.forEach((s) => { if (s.status === "rejected") seen.rejected.push(newsKey({ kind: "rejected", id: s.id, reason: s.reason || "" })); });
+  } else {
+    items.forEach((n) => {
+      if (n.kind === "rejected") seen.rejected.push(newsKey(n));
+      else seen.tales[n.id] = n.at;
+    });
+  }
+  writeSeen(seen);
+  computeNews();
+  changed();
+}
+
+function newsHTML() {
+  if (!news.length) return "";
+  const kind = { published: "news.published", updated: "news.updated", rejected: "news.rejected" };
+  return '<section class="news-box" aria-labelledby="news-title"><h3 id="news-title">' + esc(t("news.title")) + '</h3><ul class="news-list">' +
+    news.map((n) => {
+      const href = n.kind === "rejected" ? "add.html#edit-" + n.id : "story.html#tale-" + n.id;
+      return '<li class="news-' + n.kind + '"><span class="news-kind">' + esc(t(kind[n.kind])) + "</span> " +
+        '<b lang="' + esc(n.lang) + '" dir="' + (n.lang === "he" ? "rtl" : "ltr") + '">' + esc(n.title) + "</b>" +
+        (n.kind === "rejected" && n.reason ? '<span class="news-reason">' + esc(t("add.reason", { reason: n.reason })) + "</span>" : "") +
+        ' <a href="' + href + '" data-news="' + esc(newsKey(n)) + '">' + esc(t(n.kind === "rejected" ? "news.fix" : "news.open")) + "</a></li>";
+    }).join("") +
+    '</ul><button class="link-btn" type="button" data-act="newsSeen">' + esc(t("news.seen")) + "</button></section>";
 }
 
 /* ---------- Reports ---------- */
@@ -492,9 +599,9 @@ function renderAccount() {
   const name = (me.profile && me.profile.name) || "";
   const flagged = me.admin ? reportedIds().length + reportedTaleIds().length : 0;
   const waiting = me.admin && pendingSubs ? pendingSubs.length : 0;
-  const open = flagged + waiting;
+  const open = flagged + waiting + news.length;
   const label = t("auth.profileOf", { name }) + (flagged ? ", " + t("auth.reportsBadge", { n: flagged }) : "") +
-    (waiting ? ", " + t("auth.queueBadge", { n: waiting }) : "");
+    (waiting ? ", " + t("auth.queueBadge", { n: waiting }) : "") + (news.length ? ", " + t("news.badge", { n: news.length }) : "");
   slot.innerHTML = '<button class="account-btn" type="button" data-act="profile" aria-label="' + esc(label) +
     '" title="' + esc(name) + '">' + avatarHTML(Object.assign({ uid: me.user.uid }, me.profile)) +
     (open ? '<span class="account-badge" aria-hidden="true">' + (open > 99 ? "99+" : open) + "</span>"
@@ -585,6 +692,7 @@ const VIEWS = {
       (me.verified ? "" : ' <span class="badge">' + esc(t("auth.unverified")) + "</span>") + "</p>" +
       (me.verified ? "" : go("verify", "auth.verifyOpen")) + "</div>" +
       status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.save")) + "</button></form>" +
+      newsHTML() +
       '<p class="profile-links"><a class="btn btn-quiet btn-sm" href="add.html#mine">' + esc(t("auth.myStories")) + "</a>" +
       (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#queue">' + esc(t("auth.queueLink", { n: pendingSubs ? pendingSubs.length : 0 })) + "</a>" +
         '<a class="btn btn-quiet btn-sm" href="add.html#reports">' + esc(t("auth.reportsLink", { n: reportedIds().length + reportedTaleIds().length })) + "</a>" : "") + "</p>" +
@@ -813,6 +921,7 @@ const dialog = {
       button.disabled = true;
       return task().catch((e) => { button.disabled = false; toast(errorText(e)); });
     }
+    if (name === "newsSeen") { markNewsSeen(); return; }
     if (name === "signout") {
       await A.signOut(auth);
       this.close();
@@ -1421,6 +1530,13 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
+  const newsLink = e.target.closest("a[data-news]");
+  if (newsLink) {
+    const item = news.filter((n) => newsKey(n) === newsLink.getAttribute("data-news"))[0];
+    if (item) markNewsSeen(item);
+    dialog.close();
+    return;
+  }
   const takeDown = e.target.closest("[data-tale-remove]");
   if (takeDown) { removeTale(takeDown); return; }
   const flagStory = e.target.closest("[data-tale-report]");
@@ -1453,17 +1569,56 @@ document.addEventListener("jojo:lang", () => {
   dialog.refresh();
 });
 
+// App Check proves to Firebase that requests come from this site, not from a
+// script that copied the public apiKey. Off while js/config.js has no site key,
+// and in the emulator tests.
+const appCheckOn = !!(cfg.appCheck && cfg.appCheck.siteKey && !cfg.emulator);
+// reCAPTCHA does not accept a local address: there the SDK prints a debug token
+// to the console instead; add it in the console (App Check → Manage debug tokens).
+const appCheckDebug = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+
+// Loads reCAPTCHA before App Check starts. Left to itself, the SDK would wait
+// for it forever if a blocker or the network stops it, and every Firestore
+// request with it: so the site goes on without App Check if reCAPTCHA is not
+// ready within a few seconds (until enforcement is on, requests still work).
+function loadRecaptcha() {
+  const enterprise = cfg.appCheck.provider !== "v3";
+  const api = () => self.grecaptcha && (enterprise ? self.grecaptcha.enterprise : self.grecaptcha);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), 8000);
+    const done = () => { clearTimeout(timer); resolve(true); };
+    const s = document.createElement("script");
+    s.src = "https://www.google.com/recaptcha/" + (enterprise ? "enterprise.js" : "api.js") + "?render=explicit";
+    s.async = true;
+    s.onload = () => { const g = api(); if (g && g.ready) g.ready(done); else { clearTimeout(timer); resolve(false); } };
+    s.onerror = () => { clearTimeout(timer); resolve(false); };
+    document.head.appendChild(s);
+  });
+}
+
+function startAppCheck(mod, fb) {
+  if (appCheckDebug) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+  const Provider = cfg.appCheck.provider === "v3" ? mod.ReCaptchaV3Provider : mod.ReCaptchaEnterpriseProvider;
+  mod.initializeAppCheck(fb, { provider: new Provider(cfg.appCheck.siteKey), isTokenAutoRefreshEnabled: true });
+}
+
 async function main() {
-  const [app, authMod, storeMod] = await Promise.all([
+  const [app, authMod, storeMod, checkMod, checkReady] = await Promise.all([
     import(SDK + "firebase-app.js"),
     import(SDK + "firebase-auth.js"),
-    import(SDK + (LIVE ? "firebase-firestore.js" : "firebase-firestore-lite.js"))
+    import(SDK + (LIVE ? "firebase-firestore.js" : "firebase-firestore-lite.js")),
+    // A failed load must not stop the site: requests then go without a token.
+    appCheckOn ? import(SDK + "firebase-app-check.js").catch((e) => { console.warn("[community] App Check did not load", e); return null; }) : null,
+    appCheckOn && !appCheckDebug ? loadRecaptcha() : appCheckOn
   ]);
   A = authMod;
   F = storeMod;
   const options = { apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId };
   if (cfg.appId) options.appId = cfg.appId;
   const fb = app.initializeApp(options);
+  if (checkMod && checkReady) {
+    try { startAppCheck(checkMod, fb); } catch (e) { console.warn("[community] App Check did not start", e); }
+  } else if (appCheckOn) console.warn("[community] reCAPTCHA did not load: going on without App Check");
   auth = A.getAuth(fb);
   db = F.getFirestore(fb);
   if (cfg.emulator) { // local testing with the Firebase emulators
@@ -1480,7 +1635,8 @@ async function main() {
     page.start({
       F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, refresh,
       pending: () => pendingSubs,
-      onChange: (fn) => changeHooks.push(fn)
+      onChange: (fn) => changeHooks.push(fn),
+      setMine, markNewsSeen, news: () => news
     });
   }
 }

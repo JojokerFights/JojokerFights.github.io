@@ -9,6 +9,8 @@ const SITE = path.resolve(process.env.SITE || path.join(__dirname, "..", ".."));
   await p.goto("http://127.0.0.1:8772/index.html");
   await p.evaluate(() => localStorage.setItem("jojo-theme", "dark"));
   await p.reload();
-  console.log("data-theme after reload:", await p.getAttribute("html", "data-theme"), errs.length ? errs : "no CSP errors");
+  const theme = await p.getAttribute("html", "data-theme");
+  console.log("data-theme after reload:", theme, errs.length ? errs : "no CSP errors");
   await b.close(); srv.close();
+  if (theme !== "dark" || errs.length) process.exitCode = 1; // so CI marks the run as failed
 })();

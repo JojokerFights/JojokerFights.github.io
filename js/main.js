@@ -20,6 +20,7 @@
   var LANGS = ["ru", "en", "he"];
   var LANG_KEY = "jojo-lang", THEME_KEY = "jojo-theme", FONT_KEY = "jojo-font";
   var config = window.JOJO_CONFIG || {};
+  var appCheckOn = !!(config.firebase && config.firebase.appCheck && config.firebase.appCheck.siteKey);
   var dict = window.JOJO_I18N || {};
   var STORIES = window.JOJO_STORIES || [];
   // Sample stories are "story-N"; readers' stories, loaded by community.js, are "tale-<id>".
@@ -97,7 +98,11 @@
       '<li><a href="privacy.html" data-i18n="footer.privacy">Конфиденциальность</a></li>' +
       '<li><a href="index.html#subscribe" data-i18n="footer.subscribe">Подписка</a></li>' +
       "</ul>" +
+      // reCAPTCHA (App Check) hides its corner badge; Google then asks for this line instead.
+      (appCheckOn ? '<p class="footer-note" data-i18n-html="footer.recaptcha">Сайт защищён reCAPTCHA, действуют <a href="https://policies.google.com/privacy" rel="noopener">Политика конфиденциальности</a> и <a href="https://policies.google.com/terms" rel="noopener">Условия использования</a> Google.</p>' : "") +
       "</div></div></footer>";
+    // The privacy page tells about reCAPTCHA only while it is on.
+    if (appCheckOn) document.querySelectorAll("[data-appcheck-note]").forEach(function (el) { el.hidden = false; });
   }
 
   /* ---------- Illustrations ---------- */
@@ -187,10 +192,34 @@
     });
 
     store(LANG_KEY, currentLang);
+    syncLangUrl();
     document.dispatchEvent(new CustomEvent("jojo:lang"));
   }
 
+  /* ?lang=en in the address (links from search engines and the sitemap) wins over the saved choice. */
+  function urlLang() {
+    var l = new URLSearchParams(location.search).get("lang");
+    return l && LANGS.indexOf(l) >= 0 ? l : null;
+  }
+  function langQuery() { return urlLang() ? "?lang=" + currentLang : ""; }
+
+  /* When the address names a language, keep it and the canonical link in step with the chosen one. */
+  function syncLangUrl() {
+    if (!urlLang()) return;
+    var params = new URLSearchParams(location.search);
+    params.set("lang", currentLang);
+    try { history.replaceState(history.state, "", location.pathname + "?" + params + location.hash); } catch (e) { /* sandboxed frame */ }
+    var canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) {
+      var url = new URL(canonical.href);
+      url.searchParams.set("lang", currentLang);
+      canonical.href = url.href;
+    }
+  }
+
   function initialLanguage() {
+    var fromUrl = urlLang();
+    if (fromUrl) return fromUrl;
     var saved = recall(LANG_KEY);
     if (saved && LANGS.indexOf(saved) >= 0) return saved;
     var nav = (navigator.languages || [navigator.language || ""]).map(function (l) { return String(l).slice(0, 2).toLowerCase(); });
@@ -227,15 +256,27 @@
     var header = document.querySelector(".site-header");
     var toggle = document.querySelector(".menu-toggle");
     if (!header || !toggle) return;
+    function close(focusToggle) {
+      if (!header.classList.contains("is-open")) return;
+      header.classList.remove("is-open");
+      toggle.setAttribute("aria-expanded", "false");
+      if (focusToggle) toggle.focus();
+    }
     toggle.addEventListener("click", function () {
       var open = header.classList.toggle("is-open");
       toggle.setAttribute("aria-expanded", String(open));
+      // The links come before the button in the page, so Tab would skip them: start there.
+      var first = open && header.querySelector(".nav a");
+      if (first) first.focus();
     });
     header.querySelectorAll(".nav a").forEach(function (a) {
-      a.addEventListener("click", function () {
-        header.classList.remove("is-open");
-        toggle.setAttribute("aria-expanded", "false");
-      });
+      a.addEventListener("click", function () { close(false); });
+    });
+    header.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") close(true);
+    });
+    header.addEventListener("focusout", function (e) {
+      if (e.relatedTarget && !header.contains(e.relatedTarget)) close(false);
     });
   }
 
@@ -382,7 +423,7 @@
         sessionStorage.setItem("jojo-sort", state.sort);
         sessionStorage.setItem("jojo-text-lang", state.lang);
       } catch (e) { /* storage unavailable */ }
-      var target = location.pathname + (state.genre !== "all" ? "#genre-" + state.genre : "");
+      var target = location.pathname + langQuery() + (state.genre !== "all" ? "#genre-" + state.genre : "");
       try { history.replaceState(null, "", target); } catch (e) { /* sandboxed frame */ }
     }
 
@@ -699,10 +740,24 @@
     storyTitle: function (story) { return field(story, "title"); }
   };
 
+  /* The skip link moves focus itself: with <base href="/"> (404 page) "#main" would point at the home page. */
+  function initSkipLink() {
+    var link = document.querySelector(".skip-link");
+    var main = document.getElementById("main");
+    if (!link || !main) return;
+    link.addEventListener("click", function (e) {
+      e.preventDefault();
+      if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+      main.focus();
+      main.scrollIntoView();
+    });
+  }
+
   /* ---------- Boot ---------- */
 
   renderHeader();
   renderFooter();
+  initSkipLink();
   drawArt();
   captureRussian();
   applyLanguage(initialLanguage());
