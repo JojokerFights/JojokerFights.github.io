@@ -43,7 +43,19 @@ function watch(ref, next, error) {
   refreshers.add(load);
   return () => { alive = false; refreshers.delete(load); };
 }
-function refresh() { refreshers.forEach((load) => load()); }
+let refreshedAt = Date.now();
+function refresh() {
+  refreshedAt = Date.now();
+  refreshers.forEach((load) => load());
+}
+
+/* Lite pages read once: read again when the reader comes back to a tab left open
+   (or the browser restores the page from memory), so new stories and likes show up. */
+function catchUp() {
+  if (F && !F.onSnapshot && Date.now() - refreshedAt > 30000) refresh();
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") catchUp(); });
+window.addEventListener("pageshow", (e) => { if (e.persisted) catchUp(); });
 
 const t = (key, vars) => site.t(key, vars);
 const esc = (s) => site.esc(s == null ? "" : String(s));
@@ -201,6 +213,10 @@ let bannedUids = new Set(); // for moderators
 let reports = [];           // for moderators: every open report
 let reportedComments = {};  // for moderators: the reported comments, by id (null once gone)
 let myReports = new Set();  // comment ids this reader has reported
+let taleReports = [];       // for moderators: every open report on a published story
+let reportedTales = {};     // for moderators: the reported stories, by id (null once gone)
+let myTaleReports = {};     // story ids this reader has reported
+const TALE_REASONS = ["source", "abuse", "warning", "spam", "other"];
 let pendingSubs = null;     // for moderators: stories waiting for a check
 const changeHooks = [];     // submit.js redraws on every change too
 const REASONS = ["spam", "abuse", "spoiler", "other"];
@@ -218,6 +234,8 @@ async function onUser(user) {
   bannedUids = new Set();
   reports = [];
   myReports = new Set();
+  taleReports = [];
+  myTaleReports = {};
   pendingSubs = null;
   changed();
   if (!user) return;
@@ -248,6 +266,11 @@ async function onUser(user) {
       myReports = new Set(snap.docs.map((d) => d.data().comment));
       changed();
     }, () => {}));
+    watches.push(watch(F.query(F.collection(db, "taleReports"), F.where("uid", "==", user.uid)), (snap) => {
+      myTaleReports = {};
+      snap.docs.forEach((d) => { myTaleReports[d.data().tale] = true; });
+      changed();
+    }, () => {}));
   }
   try { me.admin = (await F.getDoc(F.doc(db, "admins", user.uid))).exists(); } catch (e) { me.admin = false; }
   if (gen !== generation) return;
@@ -261,6 +284,11 @@ async function onUser(user) {
       loadReportedComments();
       changed();
     }, () => {}));
+    watches.push(watch(F.collection(db, "taleReports"), (snap) => {
+      taleReports = snap.docs.map((d) => Object.assign({ id: d.id }, d.data())).filter((r) => ID_RE.test(r.tale || ""));
+      loadReportedTales();
+      changed();
+    }, (e) => console.warn("[community] story reports", e)));
     watches.push(watch(F.query(F.collection(db, "submissions"), F.where("status", "==", "pending")), (snap) => {
       pendingSubs = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
       changed();
@@ -340,8 +368,9 @@ function changed() {
     thread.renderComposer();
     thread.renderList();
     pushStoryLikes();
-    site.setViewer(me.user ? me.user.uid : null, me.admin);
+    site.setViewer(me.user ? me.user.uid : null, me.admin, myTaleReports);
     changeHooks.forEach((fn) => fn());
+    renderReportsPage();
     dialog.refresh();
   });
 }
@@ -378,11 +407,49 @@ function threadLink(threadId) {
   return { href: "story.html#" + threadId, title: story ? site.storyTitle(story) : t("auth.readerStory") };
 }
 
-function reportsHTML() {
+function taleReportsFor(taleId) { return taleReports.filter((r) => r.tale === taleId); }
+function reportedTaleIds() { return [...new Set(taleReports.map((r) => r.tale))]; }
+
+async function loadReportedTales() {
+  const missing = reportedTaleIds().filter((id) => !(id in reportedTales));
+  if (!missing.length) return;
+  await Promise.all(missing.map(async (id) => {
+    try {
+      const snap = await F.getDoc(F.doc(db, "tales", id));
+      reportedTales[id] = snap.exists() ? snap.data() : null;
+    } catch (e) { reportedTales[id] = null; }
+  }));
+  changed();
+}
+
+/* Removes every report on a story: when they are dismissed or the story is taken down. */
+function dismissTaleReports(taleId, batch) {
+  const own = !batch;
+  batch = batch || F.writeBatch(db);
+  taleReportsFor(taleId).forEach((r) => batch.delete(F.doc(db, "taleReports", r.id)));
+  return own ? batch.commit().then(() => refresh()) : batch;
+}
+
+function taleReportHTML(id) {
+  const list = taleReportsFor(id);
+  const story = reportedTales[id];
+  const reasons = TALE_REASONS.filter((r) => list.some((x) => x.reason === r))
+    .map((r) => { const n = list.filter((x) => x.reason === r).length; return t("tale.reason." + r) + (n > 1 ? " ×" + n : ""); }).join(", ");
+  const notes = list.filter((x) => x.note).map((x) => '<li>«' + esc(x.note) + "»</li>").join("");
+  const title = story === undefined ? "…" : !story ? t("tale.gone") : story.title + " — " + story.authorName;
+  return '<li class="report-item"><p class="report-where"><span class="report-kind">' + esc(t("auth.kindStory")) + "</span> " +
+    esc(title) + ' · <b>' + esc(plural("c.flags", list.length)) + "</b></p>" +
+    '<p class="report-why">' + esc(reasons) + "</p>" + (notes ? '<ul class="report-notes">' + notes + "</ul>" : "") +
+    '<p class="report-actions">' + (story ? '<a class="btn btn-quiet btn-sm" href="story.html#tale-' + esc(id) + '">' + esc(t("auth.reportsOpen")) + "</a>" : "") +
+    '<button class="btn btn-quiet btn-sm" type="button" data-act="dismissTale" data-id="' + esc(id) + '">' + esc(t("c.dismiss")) + "</button></p></li>";
+}
+
+/* Every open report, stories first: in the moderator's profile and on add.html#reports. */
+function reportsListHTML() {
   const ids = reportedIds();
-  let html = '<section class="reports" aria-labelledby="reports-title"><h3 id="reports-title">' + esc(t("auth.reportsTitle")) + "</h3>";
-  if (!ids.length) return html + '<p class="modal-lede">' + esc(t("auth.reportsNone")) + "</p></section>";
-  html += '<ul class="report-list">' + ids.map((id) => {
+  const tales = reportedTaleIds();
+  if (!ids.length && !tales.length) return '<p class="modal-lede">' + esc(t("auth.reportsNone")) + "</p>";
+  return '<ul class="report-list">' + tales.map(taleReportHTML).join("") + ids.map((id) => {
     const list = reportsFor(id);
     const c = reportedComments[id];
     const link = threadLink(list[0].thread);
@@ -390,13 +457,26 @@ function reportsHTML() {
       .map((r) => { const n = list.filter((x) => x.reason === r).length; return t("c.reason." + r) + (n > 1 ? " ×" + n : ""); }).join(", ");
     const notes = list.filter((x) => x.note).map((x) => '<li>«' + esc(x.note) + "»</li>").join("");
     const excerpt = c === undefined ? "…" : !c || c.deleted ? t("c.commentGone") : c.hidden ? t("c.hidden") : (c.name + ": " + c.text).slice(0, 140);
-    return '<li class="report-item"><p class="report-where">' + esc(link.title) + ' · <b>' + esc(plural("c.flags", list.length)) + "</b></p>" +
+    return '<li class="report-item"><p class="report-where"><span class="report-kind">' + esc(t("auth.kindComment")) + "</span> " + esc(link.title) + ' · <b>' + esc(plural("c.flags", list.length)) + "</b></p>" +
       '<p class="report-text">' + esc(excerpt) + "</p>" +
       '<p class="report-why">' + esc(reasons) + "</p>" + (notes ? '<ul class="report-notes">' + notes + "</ul>" : "") +
       '<p class="report-actions"><a class="btn btn-quiet btn-sm" href="' + link.href + '" data-focus="' + esc(id) + '">' + esc(t("auth.reportsOpen")) + "</a>" +
       '<button class="btn btn-quiet btn-sm" type="button" data-act="dismiss" data-id="' + esc(id) + '">' + esc(t("c.dismiss")) + "</button></p></li>";
-  }).join("") + "</ul></section>";
-  return html;
+  }).join("") + "</ul>";
+}
+
+function reportsHTML() {
+  return '<section class="reports" aria-labelledby="reports-title"><h3 id="reports-title">' + esc(t("auth.reportsTitle")) + "</h3>" +
+    reportsListHTML() + "</section>";
+}
+
+/* add.html: the same list in its own section, for moderators. */
+function renderReportsPage() {
+  const box = document.querySelector("[data-reports]");
+  if (!box) return;
+  const section = box.closest("section");
+  section.hidden = !me.admin;
+  box.innerHTML = me.admin ? reportsListHTML() : "";
 }
 
 /* ---------- Header: sign-in button or avatar ---------- */
@@ -410,7 +490,7 @@ function renderAccount() {
     return;
   }
   const name = (me.profile && me.profile.name) || "";
-  const flagged = me.admin ? reportedIds().length : 0;
+  const flagged = me.admin ? reportedIds().length + reportedTaleIds().length : 0;
   const waiting = me.admin && pendingSubs ? pendingSubs.length : 0;
   const open = flagged + waiting;
   const label = t("auth.profileOf", { name }) + (flagged ? ", " + t("auth.reportsBadge", { n: flagged }) : "") +
@@ -506,11 +586,22 @@ const VIEWS = {
       (me.verified ? "" : go("verify", "auth.verifyOpen")) + "</div>" +
       status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.save")) + "</button></form>" +
       '<p class="profile-links"><a class="btn btn-quiet btn-sm" href="add.html#mine">' + esc(t("auth.myStories")) + "</a>" +
-      (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#queue">' + esc(t("auth.queueLink", { n: pendingSubs ? pendingSubs.length : 0 })) + "</a>" : "") + "</p>" +
+      (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#queue">' + esc(t("auth.queueLink", { n: pendingSubs ? pendingSubs.length : 0 })) + "</a>" +
+        '<a class="btn btn-quiet btn-sm" href="add.html#reports">' + esc(t("auth.reportsLink", { n: reportedIds().length + reportedTaleIds().length })) + "</a>" : "") + "</p>" +
       (me.admin ? reportsHTML() : "") +
       '<div class="modal-foot"><button class="btn btn-quiet" type="button" data-act="signout">' + esc(t("auth.signout")) + "</button>" +
       go("delete", "auth.deleteLink") + "</div>";
   },
+
+  taleReport: () => !me.user ? VIEWS.signin() :
+    '<h2 id="modal-title">' + esc(t("tale.reportTitle")) + "</h2>" +
+    '<p class="modal-lede">' + esc(t("tale.reportLede")) + "</p>" +
+    '<form data-form="taleReport" novalidate><fieldset class="report-reasons"><legend class="visually-hidden">' + esc(t("tale.reportTitle")) + "</legend>" +
+    TALE_REASONS.map((r) => '<label class="check"><input type="radio" name="reason" value="' + r + '"' + (dialog.draft.reason === r ? " checked" : "") + "> <span>" +
+      esc(t("tale.reason." + r)) + "</span></label>").join("") + "</fieldset>" +
+    field("note", "text", "c.reportNote", { max: 300 }) +
+    status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("c.reportSend")) + "</button>" +
+    '<button class="btn btn-quiet btn-block" type="button" data-act="close">' + esc(t("auth.cancel")) + "</button></form>",
 
   delete: () => !me.user ? VIEWS.signin() :
     '<h2 id="modal-title">' + esc(t("auth.deleteTitle")) + "</h2>" +
@@ -528,6 +619,7 @@ const dialog = {
   busy: false,
   dirty: false,
   draft: {}, // profile form values kept across re-renders
+  target: null, // the story being reported
 
   build() {
     if (this.el) return;
@@ -548,7 +640,7 @@ const dialog = {
       e.target.setAttribute("data-typed", "");
       if (e.target.name === "name" || e.target.name === "avatar") this.draft[e.target.name] = e.target.value;
     });
-    el.addEventListener("change", (e) => { if (e.target.name === "avatar") this.draft.avatar = e.target.value; });
+    el.addEventListener("change", (e) => { if (e.target.name === "avatar" || e.target.name === "reason") this.draft[e.target.name] = e.target.value; });
     this.el = el;
   },
 
@@ -678,6 +770,20 @@ const dialog = {
       this.setStatus("", t("auth.saved"));
     });
 
+    if (kind === "taleReport") return this.run(btn, async () => {
+      const checked = form.querySelector('input[name="reason"]:checked');
+      if (!checked) fail("c.reportPick");
+      const id = this.target;
+      if (!ID_RE.test(id || "")) return this.close();
+      await F.setDoc(F.doc(db, "taleReports", id + "_" + me.user.uid), {
+        tale: id, uid: me.user.uid, reason: checked.value, note: v("note").replace(/\s+/g, " ").trim().slice(0, 300), at: F.serverTimestamp()
+      });
+      myTaleReports = Object.assign({}, myTaleReports, { [id]: true });
+      changed();
+      this.close();
+      toast(t("c.reportThanks"));
+    });
+
     if (kind === "delete") return this.run(btn, async () => {
       if (hasPassword(me.user) && !v("password")) fail("err.password");
       await deleteAccount(v("password"));
@@ -699,8 +805,13 @@ const dialog = {
       await sendVerification(auth.currentUser);
       this.setStatus("", t("auth.verifySent"));
     });
-    if (name === "dismiss") {
-      return this.run(button, () => dismissReports(button.getAttribute("data-id")).then(() => toast(t("c.dismissDone"))));
+    if (name === "dismissTale" || name === "dismiss") {
+      const id = button.getAttribute("data-id");
+      const task = () => (name === "dismiss" ? dismissReports(id) : dismissTaleReports(id)).then(() => toast(t("c.dismissDone")));
+      if (this.el && this.el.contains(button)) return this.run(button, task);
+      // The list on add.html, outside the dialog.
+      button.disabled = true;
+      return task().catch((e) => { button.disabled = false; toast(errorText(e)); });
     }
     if (name === "signout") {
       await A.signOut(auth);
@@ -744,7 +855,7 @@ async function deleteAccount(password) {
       await inBatches(liked.docs, (batch, d) => batch.update(d.ref, { likedBy: F.arrayRemove(uid) }));
     } catch (e) { console.warn("[community] likes", e); }
   }
-  for (const coll of ["reports", "submissions", "tales"]) {
+  for (const coll of ["reports", "taleReports", "submissions", "tales"]) {
     try {
       const own = await F.getDocs(F.query(F.collection(db, coll), F.where("uid", "==", uid)));
       await inBatches(own.docs, (batch, d) => batch.delete(d.ref));
@@ -801,6 +912,7 @@ async function toggleStoryLike(id) {
     toast(t("c.bannedLike"));
     return;
   }
+  site.setLikeBusy(id, true);
   try {
     if (!list) {
       try { await F.setDoc(ref, { likedBy: [uid] }); } catch (e) { await F.updateDoc(ref, { likedBy: F.arrayUnion(uid) }); }
@@ -811,6 +923,7 @@ async function toggleStoryLike(id) {
     toast(errorText(e));
   } finally {
     liking[id] = false;
+    site.setLikeBusy(id, false);
   }
 }
 
@@ -832,7 +945,10 @@ async function removeTale(button) {
   if (!confirm(t("tale.removeAsk"))) return;
   button.disabled = true;
   try {
-    await F.deleteDoc(F.doc(db, "tales", button.getAttribute("data-tale-remove")));
+    const id = button.getAttribute("data-tale-remove");
+    const batch = me.admin ? dismissTaleReports(id, F.writeBatch(db)) : F.writeBatch(db);
+    batch.delete(F.doc(db, "tales", id));
+    await batch.commit();
     toast(t("tale.removed"));
     location.href = "stories.html";
   } catch (e) {
@@ -1006,7 +1122,8 @@ const thread = {
     const mine = uid && c.uid === uid;
     const liked = uid && (c.likedBy || []).indexOf(uid) >= 0;
     const likes = (c.likedBy || []).length;
-    let actions = '<button class="c-like" type="button" data-c="like" aria-pressed="' + !!liked + '" aria-label="' +
+    let actions = '<button class="c-like" type="button" data-c="like" aria-pressed="' + !!liked +
+      (this.busy[c.id] ? '" disabled aria-busy="true' : "") + '" aria-label="' +
       esc(t("c.likeN", { n: likes })) + '">' + site.icons.heart + (likes || "") + "</button>";
     if (!me.banned) {
       actions += '<button class="c-act" type="button" data-c="reply"' + (top ? "" : ' data-to="' + esc(c.parent) + '"') + ">" + esc(t("c.reply")) + "</button>";
@@ -1146,7 +1263,9 @@ const thread = {
       const uid = me.user.uid;
       const liked = (c.likedBy || []).indexOf(uid) >= 0;
       if (!liked && me.banned) { toast(t("c.bannedLike")); return; }
-      return this.write(id, () => F.updateDoc(F.doc(db, "comments", id), { likedBy: liked ? F.arrayRemove(uid) : F.arrayUnion(uid) }));
+      this.setLikeBusy(id, true);
+      return this.write(id, () => F.updateDoc(F.doc(db, "comments", id), { likedBy: liked ? F.arrayRemove(uid) : F.arrayUnion(uid) }))
+        .finally(() => this.setLikeBusy(id, false));
     }
     if (act === "reply") {
       if (!canWrite()) return;
@@ -1205,6 +1324,14 @@ const thread = {
         return batch.commit();
       });
     }
+  },
+
+  /* Disables a comment's like button while its like is being saved (the list may be re-rendered meanwhile). */
+  setLikeBusy(id, on) {
+    const item = this.box && this.box.querySelector('.c-item[data-id="' + id + '"] > .c-body .c-like');
+    if (!item) return;
+    item.disabled = on;
+    if (on) item.setAttribute("aria-busy", "true"); else item.removeAttribute("aria-busy");
   },
 
   async write(id, task, doneKey) {
@@ -1296,6 +1423,15 @@ document.addEventListener("click", (e) => {
   }
   const takeDown = e.target.closest("[data-tale-remove]");
   if (takeDown) { removeTale(takeDown); return; }
+  const flagStory = e.target.closest("[data-tale-report]");
+  if (flagStory) {
+    if (!canWrite()) return;
+    if (me.banned) { toast(t("c.banned")); return; }
+    dialog.build();
+    dialog.target = flagStory.getAttribute("data-tale-report");
+    dialog.open("taleReport");
+    return;
+  }
   const like = e.target.closest("[data-like-story]");
   if (like) { e.preventDefault(); toggleStoryLike(like.getAttribute("data-like-story")); return; }
   const goBtn = e.target.closest("[data-go]");
@@ -1310,6 +1446,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("jojo:lang", () => {
   if (auth) auth.languageCode = site.lang();
   renderAccount();
+  renderReportsPage();
   thread.notes = {}; // messages were in the old language
   thread.renderComposer();
   thread.renderList();
@@ -1339,7 +1476,7 @@ async function main() {
   watchTales();
   thread.start();
   if (document.querySelector("[data-submit-page]")) {
-    const page = await import("./submit.js");
+    const page = await import("./submit.js?v=dev");
     page.start({
       F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, refresh,
       pending: () => pendingSubs,

@@ -431,6 +431,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .c-like svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
 .c-like[aria-pressed="true"] { color: var(--glow); }
 .c-like[aria-pressed="true"] svg { fill: currentColor; }
+/* While a like is being saved the button turns grey and ignores clicks. */
+.c-like[aria-busy="true"], .c-like[aria-busy="true"]:hover { background: none; color: var(--muted); cursor: progress; }
 .c-mod { color: var(--danger); }
 .c-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .c-confirm span { margin-inline-end: auto; font-size: .93rem; }
@@ -450,6 +452,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .like-btn svg { fill: none; stroke: currentColor; stroke-width: 2; color: var(--glow); }
 .like-btn[aria-pressed="true"] { border-color: var(--glow); background: color-mix(in srgb, var(--glow) 14%, transparent); }
 .like-btn[aria-pressed="true"] svg { fill: currentColor; }
+.like-btn[aria-busy="true"], .like-btn[aria-busy="true"]:hover { border-color: var(--line); background: var(--surface); color: var(--muted); cursor: progress; }
+.like-btn[aria-busy="true"] svg { color: var(--muted); }
 
 /* Reports (community.js) */
 .c-flag { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); font-size: .78rem; font-weight: 600; }
@@ -531,3 +535,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .q-reject { display: grid; gap: 8px; margin-top: 10px; }
 .q-reject label { font-weight: 600; font-size: .9rem; }
 .profile-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
+.tale-reported { display: inline-flex; align-items: center; min-height: 38px; padding: 0 6px; color: var(--muted); font-size: .92rem; }
+.report-kind { display: inline-block; padding: 1px 8px; margin-inline-end: 4px; border: 1px solid var(--line); border-radius: 999px; font-size: .75rem; font-weight: 600; color: var(--ink); }
+.report-reasons { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 10px; }
+.reports-page .report-item { background: var(--surface); }
+.reports-page .report-list { margin-top: 16px; }

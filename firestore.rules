@@ -12,6 +12,7 @@ rules_version = '2';
 //   bans/{uid}          blocked readers; written by moderators
 //   modlog/{commentId}  the original text of a hidden comment, moderators only
 //   reports/{commentId_uid}  a reader's report on a comment: reason and an optional note
+//   taleReports/{storyId_uid}  a reader's report on a published story
 //   submissions/{id}    a reader's story waiting for a moderator (or sent back with a reason)
 //   tales/{id}          published reader stories; the sample stories live in the site's code
 
@@ -185,6 +186,27 @@ service cloud.firestore {
         && target().uid != me()
         && target().thread == request.resource.data.thread
         && target().deleted == false && target().hidden == false;
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+    }
+
+    // One report per reader per published story (the id is "<storyId>_<uid>"),
+    // never on their own story. Moderators read and dismiss them; the reader
+    // sees and may withdraw their own.
+    match /taleReports/{reportId} {
+      function story() { return get(/databases/$(database)/documents/tales/$(request.resource.data.tale)).data; }
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow create: if verified() && !banned()
+        && request.resource.data.keys().hasOnly(['tale', 'uid', 'reason', 'note', 'at'])
+        && request.resource.data.keys().hasAll(['tale', 'uid', 'reason', 'note', 'at'])
+        && request.resource.data.uid == me()
+        && request.resource.data.tale is string
+        && request.resource.data.tale.matches('^[A-Za-z0-9]{20}$')
+        && reportId == request.resource.data.tale + '_' + me()
+        && request.resource.data.reason in ['source', 'abuse', 'warning', 'spam', 'other']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300
+        && request.resource.data.at == request.time
+        && exists(/databases/$(database)/documents/tales/$(request.resource.data.tale))
+        && story().uid != me();
       allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
     }
 
