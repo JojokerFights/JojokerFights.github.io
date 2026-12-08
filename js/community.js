@@ -8,6 +8,9 @@
  *   the reading page) shows live comments with one level of replies, editing,
  *   deleting, likes and, for moderators, hiding comments and blocking readers.
  * - Story likes: real counts replace the sample numbers through JOJO_SITE.setLikes.
+ * - Readers' stories: published ones ("tales") are handed to main.js through
+ *   JOJO_SITE.setTales; the form, "My stories" and the moderators' queue on
+ *   add.html are in submit.js, loaded only there.
  *
  * Settings are in config.js (firebase block); while they are empty nothing
  * loads and the page keeps its "coming soon" text. What may be written is
@@ -197,6 +200,8 @@ let bannedUids = new Set(); // for moderators
 let reports = [];           // for moderators: every open report
 let reportedComments = {};  // for moderators: the reported comments, by id (null once gone)
 let myReports = new Set();  // comment ids this reader has reported
+let pendingSubs = null;     // for moderators: stories waiting for a check
+const changeHooks = [];     // submit.js redraws on every change too
 const REASONS = ["spam", "abuse", "spoiler", "other"];
 const FOCUS_KEY = "jojo-focus"; // a comment to scroll to after opening its page
 
@@ -212,17 +217,26 @@ async function onUser(user) {
   bannedUids = new Set();
   reports = [];
   myReports = new Set();
+  pendingSubs = null;
   changed();
   if (!user) return;
+
+  // The profile first: a reload right after signing up must not lose the chosen name.
+  try { await ensureProfile(user); } catch (e) { console.warn("[community] profile", e); }
+  if (gen !== generation) return;
 
   // A link opened in another tab may have confirmed the email since the last visit.
   if (!user.emailVerified) {
     try { await refreshVerified(); } catch (e) { /* offline */ }
     if (gen !== generation) return;
+  } else {
+    // The account can be confirmed while the saved token still says otherwise
+    // (the rules read the token): get a fresh one, or every write is refused.
+    try {
+      if (!(await user.getIdTokenResult()).claims.email_verified) await user.getIdToken(true);
+    } catch (e) { /* offline */ }
+    if (gen !== generation) return;
   }
-  try { await ensureProfile(user); } catch (e) { console.warn("[community] profile", e); }
-  if (gen !== generation) return;
-
   watches.push(watch(F.doc(db, "users", user.uid), (snap) => {
     me.profile = snap.exists() ? snap.data({ serverTimestamps: "estimate" }) : null;
     changed();
@@ -246,6 +260,10 @@ async function onUser(user) {
       loadReportedComments();
       changed();
     }, () => {}));
+    watches.push(watch(F.query(F.collection(db, "submissions"), F.where("status", "==", "pending")), (snap) => {
+      pendingSubs = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
+      changed();
+    }, (e) => console.warn("[community] story queue", e)));
   }
   changed();
 }
@@ -321,6 +339,8 @@ function changed() {
     thread.renderComposer();
     thread.renderList();
     pushStoryLikes();
+    site.setViewer(me.user ? me.user.uid : null, me.admin);
+    changeHooks.forEach((fn) => fn());
     dialog.refresh();
   });
 }
@@ -352,11 +372,9 @@ function dismissReports(commentId, batch) {
 }
 
 function threadLink(threadId) {
-  const m = /^story-(\d+)$/.exec(threadId || "");
-  if (!m) return { href: "about.html#discussion", title: t("auth.projectThread") };
-  const story = (window.JOJO_STORIES || []).find((st) => st.id === +m[1]);
-  const text = story && (story[site.lang()] || story.ru);
-  return { href: "story.html#story-" + m[1], title: text ? text.title : threadId };
+  if (!/^(story|tale)-/.test(threadId || "")) return { href: "about.html#discussion", title: t("auth.projectThread") };
+  const story = site.findStory(threadId);
+  return { href: "story.html#" + threadId, title: story ? site.storyTitle(story) : t("auth.readerStory") };
 }
 
 function reportsHTML() {
@@ -391,8 +409,11 @@ function renderAccount() {
     return;
   }
   const name = (me.profile && me.profile.name) || "";
-  const open = me.admin ? reportedIds().length : 0;
-  const label = t("auth.profileOf", { name }) + (open ? ", " + t("auth.reportsBadge", { n: open }) : "");
+  const flagged = me.admin ? reportedIds().length : 0;
+  const waiting = me.admin && pendingSubs ? pendingSubs.length : 0;
+  const open = flagged + waiting;
+  const label = t("auth.profileOf", { name }) + (flagged ? ", " + t("auth.reportsBadge", { n: flagged }) : "") +
+    (waiting ? ", " + t("auth.queueBadge", { n: waiting }) : "");
   slot.innerHTML = '<button class="account-btn" type="button" data-act="profile" aria-label="' + esc(label) +
     '" title="' + esc(name) + '">' + avatarHTML(Object.assign({ uid: me.user.uid }, me.profile)) +
     (open ? '<span class="account-badge" aria-hidden="true">' + (open > 99 ? "99+" : open) + "</span>"
@@ -483,6 +504,8 @@ const VIEWS = {
       (me.verified ? "" : ' <span class="badge">' + esc(t("auth.unverified")) + "</span>") + "</p>" +
       (me.verified ? "" : go("verify", "auth.verifyOpen")) + "</div>" +
       status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.save")) + "</button></form>" +
+      '<p class="profile-links"><a class="btn btn-quiet btn-sm" href="add.html#mine">' + esc(t("auth.myStories")) + "</a>" +
+      (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#queue">' + esc(t("auth.queueLink", { n: pendingSubs ? pendingSubs.length : 0 })) + "</a>" : "") + "</p>" +
       (me.admin ? reportsHTML() : "") +
       '<div class="modal-foot"><button class="btn btn-quiet" type="button" data-act="signout">' + esc(t("auth.signout")) + "</button>" +
       go("delete", "auth.deleteLink") + "</div>";
@@ -513,7 +536,10 @@ const dialog = {
     el.innerHTML = '<div class="modal-box"><button class="icon-btn modal-close" type="button" data-act="close">' + CLOSE + "</button>" +
       '<div class="modal-body"></div></div>';
     document.body.appendChild(el);
-    el.addEventListener("click", (e) => { if (e.target === el) this.close(); }); // backdrop
+    el.addEventListener("click", (e) => {
+      if (e.target === el) this.close(); // backdrop
+      else if (e.target.closest("a[href]")) this.close(); // a link may only change the #hash
+    });
     el.addEventListener("close", () => { this.view = null; this.draft = {}; });
     el.addEventListener("submit", (e) => { e.preventDefault(); this.submit(e.target); });
     el.addEventListener("input", (e) => {
@@ -695,6 +721,11 @@ async function saveProfile(name, avatar) {
     return c.name !== name || c.avatar !== avatar || c.photoURL !== photo;
   });
   await inBatches(stale, (batch, d) => batch.update(d.ref, { name, avatar, photoURL: photo }));
+  // So do the reader's published stories.
+  try {
+    const tales = await F.getDocs(F.query(F.collection(db, "tales"), F.where("uid", "==", user.uid)));
+    await inBatches(tales.docs.filter((d) => d.data().authorName !== name), (batch, d) => batch.update(d.ref, { authorName: name }));
+  } catch (e) { console.warn("[community] story author names", e); }
 }
 
 async function deleteAccount(password) {
@@ -712,10 +743,12 @@ async function deleteAccount(password) {
       await inBatches(liked.docs, (batch, d) => batch.update(d.ref, { likedBy: F.arrayRemove(uid) }));
     } catch (e) { console.warn("[community] likes", e); }
   }
-  try {
-    const filed = await F.getDocs(F.query(F.collection(db, "reports"), F.where("uid", "==", uid)));
-    await inBatches(filed.docs, (batch, d) => batch.delete(d.ref));
-  } catch (e) { console.warn("[community] reports", e); }
+  for (const coll of ["reports", "submissions", "tales"]) {
+    try {
+      const own = await F.getDocs(F.query(F.collection(db, coll), F.where("uid", "==", uid)));
+      await inBatches(own.docs, (batch, d) => batch.delete(d.ref));
+    } catch (e) { console.warn("[community] " + coll, e); }
+  }
   await F.deleteDoc(F.doc(db, "users", uid));
   await A.deleteUser(user);
 }
@@ -777,6 +810,33 @@ async function toggleStoryLike(id) {
     toast(errorText(e));
   } finally {
     liking[id] = false;
+  }
+}
+
+/* ---------- Readers' stories ---------- */
+
+/* Published stories for the home page, the catalog and the reading page. */
+function watchTales() {
+  if (!document.querySelector("[data-latest], [data-catalog], [data-reader]")) return;
+  watch(F.query(F.collection(db, "tales"), F.orderBy("publishedAt", "desc"), F.limit(500)), (snap) => {
+    site.setTales(snap.docs.map((d) => {
+      const x = d.data({ serverTimestamps: "estimate" });
+      return Object.assign({}, x, { id: d.id, published: millis(x.publishedAt) });
+    }));
+  }, (e) => { console.warn("[community] stories", e); site.setTales(null); });
+}
+
+/* The author or a moderator takes a story off the site (reading page). */
+async function removeTale(button) {
+  if (!confirm(t("tale.removeAsk"))) return;
+  button.disabled = true;
+  try {
+    await F.deleteDoc(F.doc(db, "tales", button.getAttribute("data-tale-remove")));
+    toast(t("tale.removed"));
+    location.href = "stories.html";
+  } catch (e) {
+    button.disabled = false;
+    toast(errorText(e));
   }
 }
 
@@ -1233,6 +1293,8 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
+  const takeDown = e.target.closest("[data-tale-remove]");
+  if (takeDown) { removeTale(takeDown); return; }
   const like = e.target.closest("[data-like-story]");
   if (like) { e.preventDefault(); toggleStoryLike(like.getAttribute("data-like-story")); return; }
   const goBtn = e.target.closest("[data-go]");
@@ -1273,12 +1335,24 @@ async function main() {
   auth.languageCode = site.lang();
   A.onAuthStateChanged(auth, onUser);
   watchStoryLikes();
+  watchTales();
   thread.start();
+  if (document.querySelector("[data-submit-page]")) {
+    const page = await import("./submit.js");
+    page.start({
+      F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, refresh,
+      pending: () => pendingSubs,
+      onChange: (fn) => changeHooks.push(fn)
+    });
+  }
 }
 
 if (site && cfg.apiKey && cfg.projectId) {
   main().catch((e) => {
     console.warn("[community] Firebase did not load", e);
+    site.setTales(null);
+    const gate = document.querySelector("[data-gate]");
+    if (gate) gate.innerHTML = '<p class="discussion-placeholder">' + esc(t("add.loadFail")) + "</p>";
     const box = document.querySelector("#thread");
     if (box) box.innerHTML = '<p class="discussion-placeholder">' + esc(t("c.loadFail")) + "</p>";
   });
