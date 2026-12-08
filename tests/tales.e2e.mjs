@@ -127,6 +127,36 @@ async function list(coll) {
   const res = await fetch(api(coll), { headers: { Authorization: "Bearer owner" } });
   return ((await res.json()).documents || []).map((d) => ({ id: d.name.split("/").pop(), ...Object.fromEntries(Object.entries(d.fields).map(([k, v]) => [k, Object.values(v)[0]])) }));
 }
+// The catalog document (catalog/tales): { id: { field: value } }, or null while there is none.
+async function catalogItems() {
+  const f = await getDoc("catalog/tales");
+  if (!f) return null;
+  const items = (f.items.mapValue.fields) || {};
+  return Object.fromEntries(Object.entries(items).map(([id, v]) => [id, Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, Object.values(x)[0]]))]));
+}
+async function waitForCatalog(test, what) {
+  for (let i = 0; i < 50; i++) {
+    const items = await catalogItems();
+    if (test(items)) return items;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error("catalog: " + what + " — " + JSON.stringify(await catalogItems()));
+}
+// What a page asks Firestore (Lite pages talk REST to the emulator).
+function firestoreRequests(page) {
+  const seen = [];
+  page.on("request", (r) => {
+    const u = r.url();
+    if (!u.startsWith("http://127.0.0.1:8080/")) return;
+    const body = r.postData() || "";
+    const coll = (/"collectionId":"(\w+)"/.exec(body) || [])[1];
+    if (coll) seen.push("query " + coll);
+    else if (/:batchGet/.test(u)) (body.match(/documents\/[^"]+/g) || []).forEach((d) => seen.push("GET " + d.replace("documents/", "")));
+    else seen.push(r.method() + " " + decodeURIComponent(u.split("?")[0].replace(/^.*\/documents\/?/, "")));
+  });
+  return seen;
+}
+
 // The rules allow one submission a minute; move the last one back in time.
 async function unpace(uid) {
   assert(uid, "no such user");
@@ -280,6 +310,8 @@ try {
     await mod.waitForSelector(".q-item .q-body p:has-text('Давным-давно')");
     await mod.evaluate(() => document.querySelector("#queue").scrollIntoView({ behavior: "instant" }));
     await shot(mod, "t03-queue");
+    // the moderator's first visit builds the (still empty) catalog of published stories
+    await waitForCatalog((items) => items && Object.keys(items).length === 0, "built and empty");
   });
   await check("reject needs a reason, then returns the story", async () => {
     await mod.click(".q-item [data-tale-act=reject-open]");
@@ -335,6 +367,9 @@ try {
     assert(tales.length === 1 && tales[0].id === subId && tales[0].authorName === "Сказитель", JSON.stringify(tales));
     assert(!(await getDoc("submissions/" + subId)), "submission removed");
     taleId = tales[0].id;
+    const items = await catalogItems();
+    const e = items && items[taleId];
+    assert(e && e.title === "Перевозчик" && e.authorName === "Сказитель" && +e.words > 50 && !("body" in e), "catalog entry: " + JSON.stringify(items));
   });
   await check("the author hears that the story is published, once", async () => {
     await author.goto(BASE + "index.html");
@@ -360,6 +395,7 @@ try {
   });
   await check("the story is in the catalog with a language badge", async () => {
     const v = await newPage();
+    const asked = firestoreRequests(v);
     await v.goto(BASE + "stories.html");
     await v.waitForSelector("[data-catalog] .card:has-text('Перевозчик') .lang-badge:text('RU')");
     assert((await v.$$("[data-catalog] .card")).length === 7, "7 cards");
@@ -369,8 +405,16 @@ try {
     await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 6);
     await v.selectOption("#story-lang", "ru");
     await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 7);
+    // one document for all the stories, not the stories themselves
+    assert(asked.includes("GET catalog/tales") && !asked.includes("query tales"), "catalog page asked: " + asked.join(", "));
     await v.goto(BASE + "index.html");
     await v.waitForSelector("[data-latest] .card:first-child:has-text('Перевозчик')");
+    assert(!asked.includes("query tales"), "home page asked: " + asked.join(", "));
+    asked.length = 0;
+    await v.goto(BASE + "rules.html");
+    await v.waitForSelector("[data-account] [data-act=signin]");
+    await v.waitForTimeout(500);
+    assert(!asked.some((x) => /catalog|tales|stories/.test(x)), "a page without stories reads none: " + asked.join(", "));
     await v.context().close();
   });
   await check("the reading page shows the text and the source", async () => {
@@ -427,6 +471,8 @@ try {
     assert(tale.publishedAt.timestampValue === before, "date kept");
     assert((await list("tales")).length === 1, "still one story");
     assert((await list("submissions")).length === 0, "queue empty");
+    const e = (await catalogItems())[taleId];
+    assert(e && e.title === "Перевозчик и река" && e.publishedAt === before, "catalog entry follows: " + JSON.stringify(e));
   });
   await check("a reader reports the story; the moderator sees and dismisses it", async () => {
     const r = await newPage();
@@ -479,6 +525,19 @@ try {
     await author.waitForSelector(".modal", { state: "hidden" });
     const tale = await getDoc("tales/" + taleId);
     assert(tale.authorName.stringValue === "Сказитель Тарас", tale.authorName.stringValue);
+    await waitForCatalog((items) => items[taleId] && items[taleId].authorName === "Сказитель Тарас", "renamed entry");
+  });
+  await check("without the catalog pages read the stories; a moderator's visit builds it again", async () => {
+    await fetch(api("catalog/tales"), { method: "DELETE", headers: { Authorization: "Bearer owner" } });
+    const v = await newPage();
+    const asked = firestoreRequests(v);
+    await v.goto(BASE + "stories.html");
+    await v.waitForSelector("[data-catalog] .card:has-text('Перевозчик и река')");
+    assert(asked.includes("query tales"), "fallback query: " + asked.join(", "));
+    await v.context().close();
+    const published = (await list("tales")).length;
+    await mod.goto(BASE + "index.html");
+    await waitForCatalog((items) => items && items[taleId] && items[taleId].authorName === "Сказитель Тарас" && Object.keys(items).length === published, "rebuilt");
   });
   await check("a Hebrew story reads right to left", async () => {
     await unpace(await uidOf("Сказитель Тарас"));
@@ -510,6 +569,8 @@ try {
     await mod.waitForURL(/stories\.html/);
     await mod.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 7);
     assert((await list("tales")).length === 1, "one left");
+    const items = await catalogItems();
+    assert(!items[he.id] && items[taleId], "catalog entry gone: " + Object.keys(items));
   });
   await check("phone layout", async () => {
     const phone = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -531,6 +592,7 @@ try {
     await author.waitForSelector("[data-account] [data-act=signin]");
     assert((await list("tales")).length === 0, "tales gone");
     assert((await list("submissions")).length === 0, "submissions gone");
+    assert(Object.keys(await catalogItems()).length === 0, "catalog entries gone");
   });
 
   console.log(consoleErrors.length ? "console errors:\n  " + [...new Set(consoleErrors)].join("\n  ") : "no console errors");
