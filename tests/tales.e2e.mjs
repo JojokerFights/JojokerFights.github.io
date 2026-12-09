@@ -639,6 +639,17 @@ try {
     await author.click("[data-account] .account-btn");
     await author.click(".modal [data-go=delete]");
     await author.fill(".modal #f-password", "secret-pass-1");
+    // a story was sent today: the daily limit lives in the profile, so it cannot go yet
+    await author.click(".modal [type=submit]");
+    await author.waitForSelector(".modal [data-error]:text-matches('можно будет удалить')");
+    assert((await list("tales")).length > 0, "nothing deleted while the limit runs");
+    const uid = await uidOf("Сказитель Тарас");
+    const old = { timestampValue: "2020-01-01T00:00:00Z" };
+    const r = await fetch(api("users/" + uid) + "?updateMask.fieldPaths=lastSubmitAt&updateMask.fieldPaths=sendsFrom&updateMask.fieldPaths=lastCommentAt", {
+      method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: { lastSubmitAt: old, sendsFrom: old, lastCommentAt: old } })
+    });
+    assert(r.ok, "move the limits back: " + r.status);
     await author.click(".modal [type=submit]");
     await author.waitForSelector("[data-account] [data-act=signin]");
     assert((await list("tales")).length === 0, "tales gone");

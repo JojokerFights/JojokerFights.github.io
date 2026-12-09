@@ -8,7 +8,6 @@ on:
   push:
     branches:
       - Jojoing.com
-      - main
 
   workflow_dispatch:
 
@@ -39,9 +38,10 @@ jobs:
           sed -i "s/?v=dev/?v=$v/g" *.html js/*.js
           grep -c "?v=$v" *.html js/community.js
 
-      # tests/ and cloudflare/ are for development only and are not published.
-      - name: Leave out the tests
-        run: rm -rf tests cloudflare
+      # tests/ and cloudflare/ are for development only; archive/ holds old versions of
+      # the site (login forms, jQuery from a CDN) that must not run on jojoing.com.
+      - name: Leave out the tests and the archive
+        run: rm -rf tests cloudflare archive
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

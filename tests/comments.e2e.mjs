@@ -420,6 +420,10 @@ try {
     await alice.click(".modal [data-go=delete]");
     await shot(alice, "08-delete");
     await alice.fill("#f-password", "secret123");
+    // right after a comment the pause is still on, and it lives in the profile
+    await alice.click(".modal [type=submit]");
+    await alice.waitForSelector(".modal [data-error]:text-matches('Подождите')");
+    await alice.waitForTimeout(16500);
     await alice.click(".modal [type=submit]");
     await alice.waitForSelector(".modal", { state: "hidden", timeout: 15000 });
     await alice.waitForSelector("[data-account] [data-act=signin]");
