@@ -583,3 +583,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .log-item { padding: 10px 0; border-bottom: 1px solid var(--line); line-height: 1.5; }
 .log-item time { display: block; font-size: .85em; opacity: .75; }
 .log-note { display: block; font-size: .92em; opacity: .85; }
+
+/* The team (add.html#team) */
+.team-list { list-style: none; margin: 0 0 20px; padding: 0; }
+.team-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.team-add input { flex: 1; min-width: 0; }

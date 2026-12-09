@@ -94,10 +94,11 @@ async function uidOf(name) {
   }
   return undefined;
 }
-async function makeAdmin(uid) {
+async function makeAdmin(uid, role) {
   assert(uid, "makeAdmin: no profile, so no uid");
   const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/admins/${uid}`, {
-    method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" }, body: JSON.stringify({ fields: {} })
+    method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: role ? { role: { stringValue: role } } : {} })
   });
   assert(res.ok, "makeAdmin: " + res.status);
 }
@@ -385,6 +386,19 @@ try {
     assert(!(await author.$("[data-account] .account-badge")), "no badge once seen");
     assert(!(await author.$(".toast.show")), "no second message");
   });
+  await check("news marked as read stay read on another device", async () => {
+    const other = await newPage(); // a fresh browser: nothing in localStorage
+    await other.goto(BASE + "rules.html");
+    await other.click("[data-account] [data-act=signin]");
+    await other.fill(".modal #f-email", "teller@example.com");
+    await other.fill(".modal #f-password", "secret-pass-1");
+    await other.click(".modal [type=submit]");
+    await other.waitForSelector("[data-account] .account-btn");
+    await other.waitForTimeout(1500);
+    assert(!(await other.$("[data-account] .account-badge")), "no badge on a new device");
+    assert(!(await other.$(".toast.show:has-text('опубликована')")), "no news message on a new device: " + await other.$$eval(".toast", (t) => t.map((x) => x.textContent).join(" | ")));
+    await other.context().close();
+  });
   await check("a catalog left open catches up when the reader returns", async () => {
     const wait = 31000 - (Date.now() - openedAt);
     if (wait > 0) await leftOpen.waitForTimeout(wait);
@@ -586,6 +600,28 @@ try {
     await author.goto(BASE + "add.html");
     await author.waitForSelector("#mine:not([hidden])");
     assert(await author.$eval("#log", (el) => el.hidden), "readers do not see the log");
+  });
+  await check("the owner adds and removes a moderator on the team page", async () => {
+    const modUid = await uidOf("Хранитель"), authorUid = await uidOf("Сказитель Тарас");
+    await mod.goto(BASE + "add.html#team");
+    await mod.waitForSelector("#team:not([hidden]) .team-item");
+    assert(!(await mod.$("#team form[data-form=addMod]")), "a moderator without the owner role cannot add");
+    await makeAdmin(modUid, "owner");
+    await mod.reload();
+    await mod.waitForSelector("#team .team-item:has-text('владелец')");
+    await mod.fill("#team-uid", authorUid);
+    await mod.click("#team form[data-form=addMod] [type=submit]");
+    await mod.waitForSelector("#team .team-item:has-text('Сказитель')");
+    await author.goto(BASE + "add.html#team");
+    await author.reload(); // the role is read when the page loads
+    await author.waitForSelector("#team:not([hidden]) .team-item:has-text('Хранитель')");
+    assert(!(await author.$("#team [data-act=removeMod]")), "a moderator cannot remove others");
+    await mod.click(`#team [data-act=removeMod][data-id="${authorUid}"]`);
+    await mod.waitForFunction(() => !document.querySelector("#team").textContent.includes("Сказитель"));
+    await author.reload();
+    await author.waitForSelector("[data-account] .account-btn");
+    await author.waitForTimeout(1000);
+    assert(await author.$eval("#team", (el) => el.hidden), "the removed moderator no longer sees the team");
   });
   await check("phone layout", async () => {
     const phone = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

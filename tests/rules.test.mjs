@@ -150,6 +150,14 @@ await t("empty like list may be deleted", async () => {
   await assertFails(deleteDoc(doc(db("alice"), "likes", "alice")));
   await assertFails(deleteDoc(doc(db("alice"), "likes", "bob")));
 });
+// news marked as read: seen/{uid}
+await t("author saves what they have seen", () => assertSucceeds(setDoc(doc(db("alice"), "seen", "alice"), { rejected: ["r:x|why"], tales: { AbCdEfGhIjKlMnOpQrSt: 1 } })));
+await t("author reads own seen", () => assertSucceeds(getDoc(doc(db("alice"), "seen", "alice"))));
+await t("other cannot read seen", () => assertFails(getDoc(doc(db("bob"), "seen", "alice"))));
+await t("other cannot write seen", () => assertFails(setDoc(doc(db("bob"), "seen", "alice"), { rejected: [], tales: {} })));
+await t("seen extra field denied", () => assertFails(setDoc(doc(db("alice"), "seen", "alice"), { rejected: [], tales: {}, x: 1 })));
+await t("seen too long denied", () => assertFails(setDoc(doc(db("alice"), "seen", "alice"), { rejected: Array.from({ length: 201 }, (_, i) => "r" + i), tales: {} })));
+await t("author deletes own seen", () => assertSucceeds(deleteDoc(doc(db("alice"), "seen", "alice"))));
 // reports
 const report = (uid, extra = {}) => ({ comment: "CommentOneAaaaaaaaaa", thread: "story-1", uid, reason: "spam", note: "", at: serverTimestamp(), ...extra });
 await t("report ok", () => assertSucceeds(setDoc(doc(db("bob"), "reports", "CommentOneAaaaaaaaaa_bob"), report("bob"))));
@@ -192,15 +200,40 @@ await seed();
 const ID = "AbCdEfGhIjKlMnOpQrSt", ID2 = "ZyXwVuTsRqPoNmLkJiHg";
 const content = (extra = {}) => ({ lang: "ru", genre: "myth", title: "Легенда о реке", summary: "Короткое описание истории для карточки.", body: "Слово ".repeat(80), sourceType: "folk", sourceNote: "Записано со слов бабушки", ...extra });
 const sub = (uid, name, extra = {}) => ({ ...content(), uid, authorName: name, storyId: null, status: "pending", reason: "", createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra });
-function send(d, uid, id, data, op = "set") {
+// a send stamps the profile: lastSubmitAt, and the 24-hour count (sends, sendsFrom)
+async function send(d, uid, id, data, op = "set") {
+  let u = {};
+  await env.withSecurityRulesDisabled(async (c) => { u = (await getDoc(doc(c.firestore(), "users", uid))).data() || {}; });
+  const fresh = !u.sendsFrom || Date.now() > u.sendsFrom.toMillis() + 864e5;
   const b = writeBatch(d);
   if (op === "set") b.set(doc(d, "submissions", id), data); else b.update(doc(d, "submissions", id), data);
-  b.update(doc(d, "users", uid), { lastSubmitAt: serverTimestamp() });
+  b.update(doc(d, "users", uid), fresh ? { lastSubmitAt: serverTimestamp(), sendsFrom: serverTimestamp(), sends: 1 } : { lastSubmitAt: serverTimestamp(), sends: u.sends + 1 });
   return b.commit();
 }
 const unpace = (uid) => env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", uid), { lastSubmitAt: longAgo }));
 await t("submit ok", () => assertSucceeds(send(db("alice"), "alice", ID, sub("alice", "Алиса"))));
 await t("submit again within a minute denied", () => assertFails(send(db("alice"), "alice", ID2, sub("alice", "Алиса"))));
+await t("submit without counting denied", async () => {
+  await unpace("alice");
+  const d = db("alice"), b = writeBatch(d);
+  b.set(doc(d, "submissions", ID2), sub("alice", "Алиса"));
+  b.update(doc(d, "users", "alice"), { lastSubmitAt: serverTimestamp() });
+  await assertFails(b.commit());
+});
+await t("a sixth send in 24 hours denied", async () => {
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "fresh"), { lastSubmitAt: longAgo, sendsFrom: longAgo, sends: 5 }));
+  await assertFails(send(db("fresh"), "fresh", "FiVeSeNdSfIvEsEnDs01", sub("fresh", "Новичок")));
+});
+await t("the count cannot be reset early", async () => {
+  await assertFails(updateDoc(doc(db("fresh"), "users", "fresh"), { sends: 0 }));
+  await assertFails(updateDoc(doc(db("fresh"), "users", "fresh"), { lastSubmitAt: serverTimestamp(), sendsFrom: serverTimestamp(), sends: 1 }));
+  await assertFails(deleteField && updateDoc(doc(db("fresh"), "users", "fresh"), { sendsFrom: deleteField(), sends: deleteField() }));
+});
+await t("a new day starts a new count", async () => {
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "fresh"), { lastSubmitAt: longAgo, sendsFrom: Timestamp.fromMillis(Date.now() - 25 * 3600e3), sends: 5 }));
+  await assertSucceeds(send(db("fresh"), "fresh", "FiVeSeNdSfIvEsEnDs01", sub("fresh", "Новичок")));
+  await env.withSecurityRulesDisabled((c) => deleteDoc(doc(c.firestore(), "submissions", "FiVeSeNdSfIvEsEnDs01")));
+});
 await t("submit without stamping denied", () => assertFails(setDoc(doc(db("bob"), "submissions", ID2), sub("bob", "Боб"))));
 await t("submit unverified denied", () => assertFails(send(db("bob", false), "bob", ID2, sub("bob", "Боб"))));
 await t("submit banned denied", () => assertFails(send(db("evil"), "evil", ID2, sub("evil", "Злодей"))));
@@ -386,6 +419,32 @@ await seed();
   await t("author cannot dismiss", () => assertFails(deleteDoc(doc(db("alice"), "taleReports", T + "_bob"))));
   await t("mod dismisses story report", () => assertSucceeds(deleteDoc(doc(db("mod"), "taleReports", T + "_bob"))));
   await t("reporter withdraws story report", async () => { await setDoc(doc(db("fresh"), "taleReports", T + "_fresh"), rep("fresh")); await assertSucceeds(deleteDoc(doc(db("fresh"), "taleReports", T + "_fresh"))); });
+}
+
+// the team: an owner (role "owner", set in the console) adds and removes moderators
+await seed();
+{
+  const mod = (by = "mod") => ({ role: "moderator", by, at: serverTimestamp() });
+  await t("owner adds a moderator", () => assertSucceeds(setDoc(doc(db("mod"), "admins", "alice"), mod())));
+  await t("a moderator cannot add another", () => assertFails(setDoc(doc(db("alice"), "admins", "bob"), mod("alice"))));
+  await t("a reader cannot add themselves", () => assertFails(setDoc(doc(db("bob"), "admins", "bob"), mod("bob"))));
+  await t("nobody makes an owner from the site", () => assertFails(setDoc(doc(db("mod"), "admins", "bob"), { role: "owner", by: "mod", at: serverTimestamp() })));
+  await t("owner cannot add a blocked reader", () => assertFails(setDoc(doc(db("mod"), "admins", "evil"), mod())));
+  await t("owner cannot add an account without a profile", () => assertFails(setDoc(doc(db("mod"), "admins", "ghost"), mod())));
+  await t("owner cannot sign for someone else", () => assertFails(setDoc(doc(db("mod"), "admins", "bob"), mod("alice"))));
+  await t("the team reads the list, readers do not", async () => {
+    await assertSucceeds(getDocs(collection(db("alice"), "admins")));
+    await assertFails(getDocs(collection(db("bob"), "admins")));
+    await assertSucceeds(getDoc(doc(db("bob"), "admins", "bob")));
+  });
+  await t("a moderator cannot block the owner", () => assertFails(setDoc(doc(db("alice"), "bans", "mod"), { by: "alice", at: serverTimestamp() })));
+  await t("the owner cannot block a moderator", () => assertFails(setDoc(doc(db("mod"), "bans", "alice"), { by: "mod", at: serverTimestamp() })));
+  await t("a moderator still blocks a reader", () => assertSucceeds(setDoc(doc(db("alice"), "bans", "bob"), { by: "alice", at: serverTimestamp() })));
+  await t("a moderator cannot remove another", () => assertFails(deleteDoc(doc(db("alice"), "admins", "mod"))));
+  await t("the owner cannot remove themselves", () => assertFails(deleteDoc(doc(db("mod"), "admins", "mod"))));
+  await t("an entry cannot be changed", () => assertFails(updateDoc(doc(db("mod"), "admins", "alice"), { role: "owner" })));
+  await t("owner removes a moderator", () => assertSucceeds(deleteDoc(doc(db("mod"), "admins", "alice"))));
+  await t("a removed moderator loses the rights", () => assertFails(getDocs(collection(db("alice"), "admins"))));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

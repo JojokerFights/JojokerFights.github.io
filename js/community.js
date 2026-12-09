@@ -206,11 +206,12 @@ function toast(message) {
 
 /* ---------- The signed-in reader ---------- */
 
-const me = { user: null, profile: null, verified: false, admin: false, banned: false, known: false };
+const me = { user: null, profile: null, verified: false, admin: false, owner: false, banned: false, known: false };
 let watches = [];
 let generation = 0;
 let pendingName = ""; // the name typed on the sign-up form, used when the profile is created
 let bannedUids = new Set(); // for moderators
+let team = null;            // for moderators: { uid: { role, name } }, the owner and the moderators
 let reports = [];           // for moderators: every open report
 let reportedComments = {};  // for moderators: the reported comments, by id (null once gone)
 let myReports = new Set();  // comment ids this reader has reported
@@ -231,7 +232,8 @@ function stopWatches() {
 async function onUser(user) {
   const gen = ++generation;
   stopWatches();
-  Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, banned: false, known: true });
+  Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, owner: false, banned: false, known: true });
+  team = null;
   bannedUids = new Set();
   reports = [];
   myReports = new Set();
@@ -242,6 +244,7 @@ async function onUser(user) {
   news = [];
   myLiked = null;
   taleLog = null;
+  seenLoaded = false;
   changed();
   if (!user) return;
 
@@ -266,6 +269,7 @@ async function onUser(user) {
     changed();
   }, () => {}));
   watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.banned = snap.exists(); changed(); }, () => {}));
+  loadSeen(user.uid, gen);
   // the like button is on the reading page only; elsewhere counts are enough
   if (document.querySelector("[data-reader]")) watches.push(watchMyLikes(user.uid));
   if (!document.querySelector("[data-submit-page]")) {
@@ -289,10 +293,15 @@ async function onUser(user) {
       changed();
     }, () => {}));
   }
-  try { me.admin = (await F.getDoc(F.doc(db, "admins", user.uid))).exists(); } catch (e) { me.admin = false; }
+  try {
+    const entry = await F.getDoc(F.doc(db, "admins", user.uid));
+    me.admin = entry.exists();
+    me.owner = me.admin && entry.data().role === "owner";
+  } catch (e) { me.admin = false; me.owner = false; }
   if (gen !== generation) return;
   if (me.admin && catalog.exists !== true) catalogState(); // builds the catalog if there is none yet
   if (me.admin && document.querySelector("[data-tale-log]")) watches.push(watchTaleLog());
+  if (me.admin && (LIVE || document.querySelector("[data-team]"))) watches.push(watchTeam());
   if (me.admin) {
     watches.push(watch(F.collection(db, "bans"), (snap) => {
       bannedUids = new Set(snap.docs.map((d) => d.id));
@@ -391,6 +400,7 @@ function changed() {
     changeHooks.forEach((fn) => fn());
     renderReportsPage();
     renderTaleLog();
+    renderTeam();
     dialog.refresh();
   });
 }
@@ -398,18 +408,49 @@ function changed() {
 /* ---------- News for authors: the moderator's decisions ---------- */
 
 /* A story published (or an edit of it), or a submission returned with a reason,
-   since the author last looked. Nothing on the server marks a decision as read:
-   this browser remembers what the author has seen (localStorage, per account). */
-const NEWS_DAYS = 3; // on a new device, stories published in the last days still count as news
+   since the author last looked. What the author has seen is kept in seen/{uid}
+   (only they can read it), so "mark as read" holds on every device and in private
+   windows; this browser keeps a copy (localStorage) to show the news at once. */
+const NEWS_DAYS = 3; // with nothing saved yet, stories published in the last days count as news
 let mine = { subs: null, tales: null };
 let news = [];
+let seenLoaded = false; // seen/{uid} read: no news is shown before, so nothing flashes
 
 function seenKey() { return "jojo-seen-" + me.user.uid; }
 function readSeen() {
   try { return JSON.parse(localStorage.getItem(seenKey()) || "null"); } catch (e) { return null; }
 }
-function writeSeen(seen) {
+function writeSeen(seen, local) {
   try { localStorage.setItem(seenKey(), JSON.stringify(seen)); } catch (e) { /* storage off */ }
+  if (local || !me.user) return;
+  const rejected = seen.rejected.slice(-200), tales = {};
+  Object.keys(seen.tales).slice(-1000).forEach((id) => { tales[id] = seen.tales[id]; });
+  F.setDoc(F.doc(db, "seen", me.user.uid), { rejected, tales }).catch((e) => console.warn("[community] seen", e));
+}
+function validSeen(x) {
+  return !!x && Array.isArray(x.rejected) && x.tales && typeof x.tales === "object";
+}
+/* What this browser and the server know together: either one having seen it is enough. */
+function mergeSeen(a, b) {
+  if (!validSeen(a)) return validSeen(b) ? b : null;
+  if (!validSeen(b)) return a;
+  const tales = Object.assign({}, b.tales);
+  Object.keys(a.tales).forEach((id) => { tales[id] = Math.max(a.tales[id] || 0, tales[id] || 0); });
+  return { rejected: [...new Set(b.rejected.concat(a.rejected))], tales };
+}
+async function loadSeen(uid, gen) {
+  let server = null;
+  try {
+    const snap = await F.getDoc(F.doc(db, "seen", uid));
+    if (snap.exists()) server = snap.data();
+  } catch (e) { console.warn("[community] seen", e); }
+  if (gen !== generation) return;
+  const local = readSeen();
+  const both = mergeSeen(local, server);
+  if (both) writeSeen(both, JSON.stringify(both) === JSON.stringify(server));
+  seenLoaded = true;
+  computeNews();
+  changed();
 }
 function newsKey(item) { return item.kind === "rejected" ? "r:" + item.id + "|" + item.reason : "t:" + item.id + "|" + item.at; }
 
@@ -422,7 +463,7 @@ function setMine(subs, tales) {
 
 function computeNews() {
   news = [];
-  if (!me.user || !mine.subs || !mine.tales) return;
+  if (!me.user || !mine.subs || !mine.tales || !seenLoaded) return;
   let seen = readSeen();
   if (!seen) {
     const recent = Date.now() - NEWS_DAYS * 864e5;
@@ -456,7 +497,7 @@ function toastNews() {
 
 /* item: one decision, or nothing for all of them. */
 function markNewsSeen(item) {
-  if (!me.user || !mine.subs || !mine.tales) return;
+  if (!me.user || !mine.subs || !mine.tales || !seenLoaded) return;
   const seen = readSeen() || { rejected: [], tales: {} };
   const items = item ? [item] : news;
   if (!item) {
@@ -580,6 +621,55 @@ function renderTaleLog() {
       "<b>" + esc(x.byName || "—") + "</b> " + esc(t("log." + x.action)) + " «" + story + "»" +
       (x.note ? '<span class="log-note">' + esc(t("add.reason", { reason: x.note })) + "</span>" : "") + "</li>";
   }).join("") + "</ol>";
+}
+
+/* ---------- The team: the owner and the moderators ----------
+   admins/{uid}: role "owner" (set in the Firebase console) or "moderator" (an owner adds
+   and removes moderators here). Every moderator sees the list; only an owner changes it. */
+function watchTeam() {
+  return watch(F.collection(db, "admins"), async (snap) => {
+    const next = {};
+    await Promise.all(snap.docs.map(async (d) => {
+      let name = (team && team[d.id] && team[d.id].name) || "";
+      if (!name) {
+        try { const u = await F.getDoc(F.doc(db, "users", d.id)); name = u.exists() ? u.data().name || "" : ""; } catch (e) { /* no profile */ }
+      }
+      next[d.id] = { role: d.data().role === "owner" ? "owner" : "moderator", name };
+    }));
+    team = next;
+    changed();
+  }, (e) => console.warn("[community] team", e));
+}
+
+function addModerator(uid) {
+  return F.setDoc(F.doc(db, "admins", uid), { role: "moderator", by: me.user.uid, at: F.serverTimestamp() }).then(() => refresh());
+}
+function removeModerator(uid) {
+  return F.deleteDoc(F.doc(db, "admins", uid)).then(() => refresh());
+}
+
+function renderTeam() {
+  const box = document.querySelector("[data-team]");
+  if (!box) return;
+  box.closest("section").hidden = !me.admin;
+  if (!me.admin) { box.innerHTML = ""; return; }
+  if (!team) { box.innerHTML = '<p class="lede">…</p>'; return; }
+  const ids = Object.keys(team).sort((a, b) => (team[a].role === "owner" ? 0 : 1) - (team[b].role === "owner" ? 0 : 1) || team[a].name.localeCompare(team[b].name));
+  const rows = ids.map((uid) => {
+    const m = team[uid];
+    const remove = me.owner && m.role !== "owner" && uid !== me.user.uid
+      ? ' <button class="btn btn-quiet btn-sm" type="button" data-act="removeMod" data-id="' + esc(uid) + '">' + esc(t("team.remove")) + "</button>" : "";
+    return '<li class="team-item"><b>' + esc(m.name || "—") + "</b> " +
+      '<span class="st st-' + (m.role === "owner" ? "published" : "pending") + '">' + esc(t("team." + m.role)) + "</span>" +
+      (uid === me.user.uid ? ' <span class="c-you">' + esc(t("c.you")) + "</span>" : "") + remove + "</li>";
+  }).join("");
+  const add = me.owner
+    ? '<form class="team-add" data-form="addMod"><label for="team-uid">' + esc(t("team.addLabel")) + "</label>" +
+      '<div class="c-form-row"><input id="team-uid" name="uid" autocomplete="off" spellcheck="false" maxlength="128" required>' +
+      '<button class="btn btn-primary btn-sm" type="submit">' + esc(t("team.addBtn")) + "</button></div>" +
+      '<p class="form-note">' + esc(t("team.addHint")) + "</p></form>"
+    : '<p class="form-note">' + esc(t("team.ownerOnly")) + "</p>";
+  box.innerHTML = '<ul class="team-list">' + rows + "</ul>" + add;
 }
 
 /* Removes every report on a story: when they are dismissed or the story is taken down. */
@@ -977,6 +1067,13 @@ const dialog = {
       return task().catch((e) => { button.disabled = false; toast(errorText(e)); });
     }
     if (name === "newsSeen") { markNewsSeen(); return; }
+    if (name === "removeMod") { // the team list on add.html
+      const uid = button.getAttribute("data-id");
+      const who = (team && team[uid] && team[uid].name) || uid;
+      if (!confirm(t("team.removeAsk", { name: who }))) return;
+      button.disabled = true;
+      return removeModerator(uid).then(() => toast(t("team.removed")), (e) => { button.disabled = false; toast(errorText(e)); });
+    }
     if (name === "signout") {
       await A.signOut(auth);
       this.close();
@@ -1031,6 +1128,7 @@ async function deleteAccount(password) {
     for (const id of list.exists() ? list.data().stories || [] : []) await writeStoryLike(id, false);
     if (list.exists()) await F.deleteDoc(F.doc(db, "likes", uid));
   } catch (e) { console.warn("[community] story likes", e); }
+  try { await F.deleteDoc(F.doc(db, "seen", uid)); } catch (e) { console.warn("[community] seen", e); }
   for (const coll of ["reports", "taleReports", "submissions"]) {
     try {
       const own = await F.getDocs(F.query(F.collection(db, coll), F.where("uid", "==", uid)));
@@ -1128,7 +1226,9 @@ function pushStoryLikes() {
 }
 
 /* Adds or removes the reader's like on a story: reads both documents and writes both
-   back in one transaction, which Firestore retries if someone else liked meanwhile. */
+   back in one transaction, which Firestore retries if someone else liked meanwhile.
+   add: true / false, or undefined to toggle what the database holds. Resolves to the
+   new state (true = liked). */
 function writeStoryLike(id, add) {
   const uid = me.user.uid;
   const storyRef = F.doc(db, "stories", id);
@@ -1138,16 +1238,20 @@ function writeStoryLike(id, add) {
     const list = await tx.get(listRef);
     const keys = list.exists() ? (list.data().stories || []).slice() : [];
     const has = keys.indexOf(id) >= 0;
-    if (has === add) return; // already so (another tab)
+    if (add === undefined) add = !has;
+    if (has === add) return has; // already so (another tab)
+    if (add && me.banned) throw Object.assign(new Error(t("c.bannedLike")), { local: true });
     const count = story.exists() ? likeCount(story.data()) : 0;
     tx.set(storyRef, { likes: add ? count + 1 : Math.max(0, count - 1) });
     tx.set(listRef, { stories: add ? keys.concat(id) : keys.filter((k) => k !== id), last: id });
+    return add;
   });
 }
 
 async function toggleStoryLike(id) {
-  if (!storyLikes || !canWrite() || liking[id] || !myLiked) return;
-  const add = !myLiked.has(id);
+  if (!storyLikes || !canWrite() || liking[id]) return;
+  // the reader's list may still be on its way: then the transaction decides from the database
+  const add = myLiked ? !myLiked.has(id) : undefined;
   if (me.banned && add) {
     toast(t("c.bannedLike"));
     return;
@@ -1155,15 +1259,16 @@ async function toggleStoryLike(id) {
   liking[id] = true;
   site.setLikeBusy(id, true);
   try {
-    await writeStoryLike(id, add);
+    const before = myLiked ? myLiked.has(id) : null;
+    const liked = await writeStoryLike(id, add);
     // lite pages do not listen: show the new state at once
-    if (!F.onSnapshot) {
-      if (add) myLiked.add(id); else myLiked.delete(id);
-      storyLikes[id] = Math.max(0, (storyLikes[id] || 0) + (add ? 1 : -1));
+    if (!F.onSnapshot && myLiked && before !== liked) {
+      if (liked) myLiked.add(id); else myLiked.delete(id);
+      storyLikes[id] = Math.max(0, (storyLikes[id] || 0) + (liked ? 1 : -1));
       pushStoryLikes();
     }
   } catch (e) {
-    toast(errorText(e));
+    toast(e && e.local ? e.message : errorText(e));
   } finally {
     liking[id] = false;
     site.setLikeBusy(id, false);
@@ -1489,10 +1594,17 @@ const thread = {
     const flags = me.admin ? reportsFor(c.id).length : 0;
     if (flags) actions += '<button class="c-act c-mod" type="button" data-c="dismiss">' + esc(t("c.dismiss")) + "</button>";
     if (me.admin && !mine) {
+      const onTeam = !!(team && team[c.uid]);
       actions += '<button class="c-act c-mod" type="button" data-c="hide">' + esc(t("c.hide")) + "</button>";
-      actions += bannedUids.has(c.uid)
-        ? '<button class="c-act c-mod" type="button" data-c="unban">' + esc(t("c.unban")) + "</button>"
-        : '<button class="c-act c-mod" type="button" data-c="ban">' + esc(t("c.ban")) + "</button>";
+      // the team is not blocked (the rules refuse it); the owner can add a reader to it
+      if (!onTeam) {
+        actions += bannedUids.has(c.uid)
+          ? '<button class="c-act c-mod" type="button" data-c="unban">' + esc(t("c.unban")) + "</button>"
+          : '<button class="c-act c-mod" type="button" data-c="ban">' + esc(t("c.ban")) + "</button>";
+      }
+      if (me.owner && team && !onTeam && !bannedUids.has(c.uid) && c.uid && !c.deleted) {
+        actions += '<button class="c-act c-mod" type="button" data-c="makemod">' + esc(t("team.make")) + "</button>";
+      }
     }
     let body;
     if (this.edit === c.id) {
@@ -1657,6 +1769,10 @@ const thread = {
       return this.renderList();
     }
     if (act === "unban") return this.write(id, () => F.deleteDoc(F.doc(db, "bans", c.uid)), "c.unbanDone");
+    if (act === "makemod") {
+      if (!confirm(t("team.makeAsk", { name: c.name }))) return;
+      return this.write(id, () => addModerator(c.uid), "team.added");
+    }
     if (act === "hide") {
       return this.write(id, () => {
         const batch = F.writeBatch(db);
@@ -1801,6 +1917,30 @@ document.addEventListener("click", (e) => {
   else dialog.act(act, btn);
 });
 
+/* The owner adds a moderator by their account id (add.html, the team list). */
+document.addEventListener("submit", async (e) => {
+  const form = e.target.closest && e.target.closest("form[data-form=addMod]");
+  if (!form) return;
+  e.preventDefault();
+  const uid = String(form.elements.uid.value || "").trim();
+  if (!/^[A-Za-z0-9]{10,128}$/.test(uid)) { toast(t("team.errUid")); return; }
+  if (team && team[uid]) { toast(t("team.already")); return; }
+  const btn = form.querySelector("[type=submit]");
+  btn.disabled = true;
+  try {
+    const user = await F.getDoc(F.doc(db, "users", uid));
+    if (!user.exists()) { toast(t("team.errUid")); return; }
+    if (!confirm(t("team.makeAsk", { name: user.data().name || uid }))) return;
+    await addModerator(uid);
+    form.reset();
+    toast(t("team.added"));
+  } catch (err) {
+    toast(errorText(err));
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 document.addEventListener("jojo:lang", () => {
   if (auth) auth.languageCode = site.lang();
   renderAccount();
@@ -1875,7 +2015,7 @@ async function main() {
   if (document.querySelector("[data-submit-page]")) {
     const page = await import("./submit.js?v=dev");
     page.start({
-      F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, refresh,
+      F, db, me, t, esc, toast, errorText, relTime, millis, fullTime, site, watch, refresh,
       pending: () => pendingSubs,
       logTale,
       onChange: (fn) => changeHooks.push(fn),
