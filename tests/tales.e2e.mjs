@@ -284,7 +284,7 @@ try {
   await check("stories under review are not public", async () => {
     const visitor = await newPage();
     await visitor.goto(BASE + "stories.html");
-    await visitor.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 6);
+    await visitor.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 8);
     await visitor.goto(BASE + "story.html#tale-" + subId);
     await visitor.waitForSelector("[data-not-found]:not([hidden])");
     await visitor.context().close();
@@ -300,7 +300,7 @@ try {
   // A catalog left open in another tab since before anything was published.
   const leftOpen = await newPage();
   await leftOpen.goto(BASE + "stories.html");
-  await leftOpen.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 6, null, { timeout: 15000 });
+  await leftOpen.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 8, null, { timeout: 15000 });
   const openedAt = Date.now();
   await check("moderator sees the queue and a badge", async () => {
     await mod.reload();
@@ -402,7 +402,7 @@ try {
   await check("a catalog left open catches up when the reader returns", async () => {
     const wait = 31000 - (Date.now() - openedAt);
     if (wait > 0) await leftOpen.waitForTimeout(wait);
-    assert((await leftOpen.$$("[data-catalog] .card")).length === 6, "no live updates on a lite page");
+    assert((await leftOpen.$$("[data-catalog] .card")).length === 8, "no live updates on a lite page");
     await leftOpen.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await leftOpen.waitForSelector("[data-catalog] .card:has-text('Перевозчик')");
     await leftOpen.context().close();
@@ -412,13 +412,13 @@ try {
     const asked = firestoreRequests(v);
     await v.goto(BASE + "stories.html");
     await v.waitForSelector("[data-catalog] .card:has-text('Перевозчик') .lang-badge:text('RU')");
-    assert((await v.$$("[data-catalog] .card")).length === 7, "7 cards");
+    assert((await v.$$("[data-catalog] .card")).length === 9, "9 cards");
     assert((await v.textContent("[data-catalog] .card:first-child h3")) === "Перевозчик", "newest first");
     await shot(v, "t04-catalog");
     await v.selectOption("#story-lang", "en");
-    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 6);
+    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 8);
     await v.selectOption("#story-lang", "ru");
-    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 7);
+    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 9);
     // one document for all the stories, not the stories themselves
     assert(asked.includes("GET catalog/tales") && !asked.includes("query tales"), "catalog page asked: " + asked.join(", "));
     await v.goto(BASE + "index.html");
@@ -435,7 +435,6 @@ try {
     const v = await newPage();
     await v.goto(BASE + "story.html#tale-" + taleId);
     await v.waitForSelector("[data-reader] h1:text('Перевозчик')");
-    assert(await v.isHidden(".sample-note"), "no sample note");
     assert((await v.textContent("[data-source]")).includes("Источник: Народная. Полесская легенда"), await v.textContent("[data-source]"));
     assert((await v.$$("[data-text] p")).length === 3, "3 paragraphs");
     assert((await v.$$("[data-source] .tale-tools > *")).length === 1, "visitors only get the report button");
@@ -445,7 +444,7 @@ try {
     await v.waitForSelector("[data-like-story=tale-" + taleId + "]");
     await v.waitForSelector("#thread .c-gate");
     await shot(v, "t05-reader");
-    await v.goto(BASE + "story.html#story-6");
+    await v.goto(BASE + "story.html#story-108");
     await v.waitForSelector("[data-pager] .next[href='story.html#tale-" + taleId + "']");
     await v.context().close();
   });
@@ -573,7 +572,7 @@ try {
     await shot(v, "t06-hebrew-in-english");
     await v.goto(BASE + "stories.html");
     await v.selectOption("#story-lang", "he");
-    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 7);
+    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 9);
     await v.context().close();
   });
   await check("a moderator can take a story down from the reading page", async () => {
@@ -581,7 +580,7 @@ try {
     await mod.goto(BASE + "story.html#tale-" + he.id);
     await mod.click("[data-tale-remove]");
     await mod.waitForURL(/stories\.html/);
-    await mod.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 7);
+    await mod.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 9);
     assert((await list("tales")).length === 1, "one left");
     const items = await catalogItems();
     assert(!items[he.id] && items[taleId], "catalog entry gone: " + Object.keys(items));

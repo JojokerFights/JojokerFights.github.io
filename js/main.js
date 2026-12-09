@@ -23,7 +23,7 @@
   var appCheckOn = !!(config.firebase && config.firebase.appCheck && config.firebase.appCheck.siteKey);
   var dict = window.JOJO_I18N || {};
   var STORIES = window.JOJO_STORIES || [];
-  // Sample stories are "story-N"; readers' stories, loaded by community.js, are "tale-<id>".
+  // Public-domain classics are "story-N"; readers' stories, loaded by community.js, are "tale-<id>".
   STORIES.forEach(function (st) { st.key = "story-" + st.id; st.seed = st.id; });
   var SAMPLES = STORIES.slice();
   var talesReady = !((config.firebase || {}).apiKey && (config.firebase || {}).projectId); // nothing to wait for without Firebase
@@ -350,7 +350,8 @@
       "<span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story) + "</div>";
   }
   function langBadge(story) {
-    return story.tale ? '<span class="lang-badge" lang="' + story.lang + '" title="' + esc(t("lang." + story.lang)) + '">' + LANG_LABEL[story.lang] + "</span>" : "";
+    return story.tale ? '<span class="lang-badge" lang="' + story.lang + '" title="' + esc(t("lang." + story.lang)) + '">' + LANG_LABEL[story.lang] + "</span>"
+      : '<span class="lang-badge">' + esc(t("badge.classic")) + "</span>";
   }
   function cardHTML(story) {
     return '<a class="card" href="story.html#' + story.key + '">' +
@@ -433,7 +434,7 @@
 
     function draw() {
       var q = normalize(state.q);
-      // Samples are written in every language, so they pass any language filter.
+      // Classics are written in every language, so they pass any language filter.
       var found = STORIES.filter(function (s) { return matches(s, q) && (state.lang === "all" || !s.tale || s.lang === state.lang); });
       var shown = found.filter(function (s) { return state.genre === "all" || s.genre === state.genre; }).sort(SORTS[state.sort]);
 
@@ -499,7 +500,7 @@
       var id = new URLSearchParams(location.search).get("id");
       return id ? "story-" + id : "";
     }
-    // Samples by number, then readers' stories from the oldest.
+    // Classics by number, then readers' stories from the oldest.
     function readingOrder() {
       return STORIES.filter(function (s) { return !s.tale; }).sort(function (a, b) { return a.id - b.id; })
         .concat(STORIES.filter(function (s) { return s.tale; }).sort(function (a, b) { return -newestFirst(a, b); }));
@@ -556,9 +557,12 @@
         if (story.tale) { el.setAttribute("lang", story.lang); el.setAttribute("dir", story.lang === "he" ? "rtl" : "ltr"); }
         else { el.removeAttribute("lang"); el.removeAttribute("dir"); }
       });
-      var note = box.querySelector(".sample-note"), source = box.querySelector("[data-source]");
-      if (note) note.hidden = !!story.tale;
-      if (source) { source.hidden = !story.tale; source.innerHTML = story.tale ? sourceHTML() : ""; }
+      // Classics name their author, translator and public-domain status; readers' stories their source and tools.
+      var source = box.querySelector("[data-source]");
+      if (source) {
+        source.hidden = false;
+        source.innerHTML = story.tale ? sourceHTML() : '<p class="source-line">' + esc(field(story, "source")) + "</p>";
+      }
       box.querySelector("[data-meta]").innerHTML = '<div class="meta"><span class="author">' + esc(field(story, "author")) + "</span>" +
         "<span>" + esc(dateText(story.date)) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story, true) + "</div>";
       box.querySelector("[data-text]").innerHTML = field(story, "body").map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("");
