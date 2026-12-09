@@ -310,9 +310,10 @@ input:focus, select:focus { outline: none; border-color: var(--forest); box-shad
 .split p { color: var(--muted); font-size: 1.08rem; }
 .art-book svg { display: block; width: 100%; height: auto; }
 @media (max-width: 760px) { .split { grid-template-columns: 1fr; } .art-book { max-width: 420px; } }
-.trail { list-style: none; margin: 32px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; position: relative; }
-.trail::before { content: ""; position: absolute; top: 15px; inset-inline: 16px; border-top: 2px dashed var(--line); }
+.trail { list-style: none; margin: 32px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px 24px; position: relative; }
+/* the dashed path runs from each lantern to the next one in its row */
 .trail li { position: relative; }
+.trail li:not(:last-child):not(:nth-child(3n))::before { content: ""; position: absolute; top: 15px; inset-inline-start: 16px; width: calc(100% + 24px); border-top: 2px dashed var(--line); }
 .lantern { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--bg); border: 2px solid var(--line); margin-bottom: 16px; }
 .lantern::after { content: ""; width: 10px; height: 10px; border-radius: 50%; }
 .trail .done .lantern { border-color: var(--glow); background: var(--glow); box-shadow: 0 0 0 6px color-mix(in srgb, var(--glow) 20%, transparent); }
@@ -325,7 +326,8 @@ input:focus, select:focus { outline: none; border-color: var(--forest); box-shad
 .trail p { color: var(--muted); margin: 0; font-size: .96rem; }
 @media (max-width: 860px) {
   .trail { grid-template-columns: 1fr; gap: 22px; }
-  .trail::before { top: 16px; bottom: 16px; inset-inline: 15px auto; border-top: 0; border-inline-start: 2px dashed var(--line); }
+  .trail::before { content: ""; position: absolute; top: 16px; bottom: 16px; inset-inline: 15px auto; border-inline-start: 2px dashed var(--line); }
+  .trail li:not(:last-child):not(:nth-child(3n))::before { content: none; }
   .trail li { display: grid; grid-template-columns: 32px 1fr; column-gap: 18px; }
   .lantern { grid-row: span 3; margin: 0; }
 }
@@ -336,8 +338,10 @@ input:focus, select:focus { outline: none; border-color: var(--forest); box-shad
 .prose { font-size: 1.05rem; }
 .prose h2 { font-size: 1.6rem; margin-top: 1.8em; }
 .prose ol { padding: 0; margin: 0; list-style: none; counter-reset: rule; display: grid; gap: 14px; }
-.prose ol li { counter-increment: rule; display: grid; grid-template-columns: 40px 1fr; gap: 14px; align-items: baseline; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
-.prose ol li::before { content: counter(rule); font: 700 1.5rem/1 var(--display); color: var(--glow-ink); }
+/* the number sits in its own column, so an item may hold links and other inline markup */
+.prose ol li { counter-increment: rule; position: relative; padding-inline-start: 54px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.prose ol li::before { content: counter(rule); position: absolute; inset-inline-start: 0; top: .15em; font: 700 1.5rem/1 var(--display); color: var(--glow-ink); }
+.prose ol[start="9"] { counter-reset: rule 8; }
 .prose .updated { color: var(--s-soft); }
 
 /* ---------- Reading page ---------- */

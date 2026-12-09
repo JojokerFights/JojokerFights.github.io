@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/ https://assets.mailerlite.com; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title data-i18n="privacy.pageTitle">Политика конфиденциальности — JoJo ING</title>
-  <meta name="claude:search" content="Политика конфиденциальности сайта JoJo ING: какие данные получает сайт, как работают рассылка через MailerLite аккаунты и комментарии через Firebase, что хранится в браузере и какие сторонние сервисы используются.">
+  <meta name="claude:search" content="Политика конфиденциальности сайта JoJo ING: кто отвечает за данные и как с ним связаться, какие данные получает сайт (аккаунт, комментарии, истории, лайки, жалобы, модерация) и зачем, что видно всем, сторонние сервисы (Cloudflare, GitHub Pages, Firebase, reCAPTCHA, вход через Google), хранение в браузере, сроки хранения, удаление аккаунта, права по GDPR и израильскому закону, возраст и безопасность.">
   <meta name="description" data-i18n-attr="content:privacy.metaDesc" content="Какие данные собирает сайт JoJo ING и как они используются.">
   <link rel="canonical" href="https://jojoing.com/privacy.html">
   <link rel="alternate" hreflang="ru" href="https://jojoing.com/privacy.html?lang=ru">
@@ -50,31 +50,65 @@
     <section class="page-hero night">
       <div class="wrap">
         <h1 data-i18n="privacy.title">Политика конфиденциальности</h1>
-        <p class="updated" data-i18n="privacy.updated">Обновлено 8 декабря 2026 г.</p>
+        <p class="updated" data-i18n="privacy.updated">Обновлено 9 декабря 2026 г.</p>
       </div>
       <div class="strip" data-art="page"></div>
     </section>
 
     <section class="band">
       <div class="wrap narrow prose">
+        <h2 data-i18n="privacy.h0">Кто отвечает за данные</h2>
+        <p data-i18n-html="privacy.p0">Сайт JoJo ING (jojoing.com) ведёт Виктор Сердюк (Victor Serdiuk) — частное лицо, живущее в Израиле. Он решает, какие данные собираются и зачем. Вопросы о ваших данных: <a href="mailto:privacy@jojoing.com">privacy@jojoing.com</a>.</p>
         <h2 data-i18n="privacy.h1">Какие данные мы получаем</h2>
-        <p data-i18n="privacy.p1">Читать сайт можно без регистрации. Мы получаем только то, что вы отправляете сами: email и имя при регистрации или подписке на рассылку, комментарии и отметки «нравится».</p>
-
-        <h2 data-i18n="privacy.h2">Рассылка</h2>
-        <p data-i18n="privacy.p2">Подписки хранятся в сервисе MailerLite. Email используется только для писем JoJo ING и никому не передаётся. Отписаться можно по ссылке в любом письме, после этого адрес удаляется из списка.</p>
-
-        <h2 data-i18n="privacy.h3">Аккаунт и комментарии</h2>
-        <p data-i18n-html="privacy.p3">Аккаунты, комментарии и лайки хранятся в сервисе Google Firebase. Email виден только вам и нам, а имя, аватар и ваши комментарии видны всем читателям. Сколько лайков у истории, видят все, а какие истории лайкнули вы — только вы. Лайк комментария хранится вместе с комментарием, поэтому по нему можно узнать, кто его поставил. При входе через Google мы получаем имя, email и фото профиля. Удалить аккаунт можно в профиле: тексты ваших комментариев при этом стираются. Подробнее в <a href="https://firebase.google.com/support/privacy" rel="noopener">политике конфиденциальности Firebase</a>.</p>
-
-        <h2 data-i18n="privacy.h4">Хранение в браузере</h2>
-        <p data-i18n="privacy.p4">Сайт запоминает в памяти браузера (localStorage) выбранный язык, тему оформления и размер текста на странице чтения, а после входа — данные сеанса (IndexedDB), чтобы не входить заново. Рекламных cookies и трекеров мы не используем.</p>
-
+        <p data-i18n="privacy.p1">Читать сайт можно без регистрации, и тогда мы ничего о вас не сохраняем. Закон не обязывает вас давать нам данные: без аккаунта нельзя только писать.</p>
+        <ul>
+          <li data-i18n-html="privacy.d1"><strong>Аккаунт:</strong> email, имя и выбранный аватар. Пароль хранит Firebase в защищённом виде, мы его не видим. При входе через Google мы получаем имя, email и фото профиля.</li>
+          <li data-i18n-html="privacy.d2"><strong>Что вы публикуете:</strong> комментарии под историями, в клубах и в обсуждении проекта; присланные истории — название, описание, текст, жанр, язык и источник.</li>
+          <li data-i18n-html="privacy.d3"><strong>Лайки:</strong> список историй, которые вам понравились (его видите только вы), и лайки комментариев — они хранятся в самом комментарии, поэтому видно, кто их поставил.</li>
+          <li data-i18n-html="privacy.d4"><strong>Служебное:</strong> время последнего комментария и последней отправки истории и число отправок за сутки — для защиты от спама; какие решения по вашим историям вы уже видели — чтобы показывать в профиле только новое.</li>
+          <li data-i18n-html="privacy.d5"><strong>Жалобы</strong>, которые вы отправили: причина и пояснение. Их видят только модераторы.</li>
+          <li data-i18n-html="privacy.d6"><strong>Модерация:</strong> если модератор скрыл ваш комментарий, его исходный текст хранится для команды; если вас заблокировали — отметка, кто и когда это сделал. Решения по историям записываются в журнал: название, имя автора, решение и пояснение модератора.</li>
+        </ul>
+        <h2 data-i18n="privacy.h2">Зачем</h2>
+        <ul>
+          <li data-i18n="privacy.w1">Чтобы работали аккаунт, комментарии, лайки и публикация историй — то, о чём вы просите, когда регистрируетесь.</li>
+          <li data-i18n="privacy.w2">Чтобы защищать сайт от спама и ботов и модерировать сообщество — это наш законный интерес и забота о читателях.</li>
+          <li data-i18n="privacy.w3">Рассылка — только с вашего согласия.</li>
+        </ul>
+        <p data-i18n="privacy.p2">Мы не продаём данные, не показываем рекламу и не используем данные для слежки или профилирования.</p>
+        <h2 data-i18n="privacy.h3">Что видно всем</h2>
+        <p data-i18n="privacy.p3">Имя, аватар, комментарии, опубликованные истории, число лайков у истории и кто лайкнул комментарий. Email не видит никто, кроме вас и владельца сайта.</p>
+        <h2 data-i18n="privacy.h4">Рассылка</h2>
+        <p data-i18n="privacy.p4">Рассылка пока не запущена. Когда заработает, подписки будут храниться в сервисе MailerLite, email будет использоваться только для писем JoJo ING, а отписаться можно будет по ссылке в любом письме.</p>
         <h2 data-i18n="privacy.h5">Сторонние сервисы</h2>
-        <p data-i18n="privacy.p5">Сайт размещён на GitHub Pages, а аккаунты и комментарии работают через Google Firebase. При открытии страницы эти сервисы видят ваш IP-адрес.</p>
-        <p data-i18n-html="privacy.p5b" data-appcheck-note hidden>Чтобы отличать читателей от ботов, сайт проверяет браузер с помощью Google reCAPTCHA (через Firebase App Check). Для этого reCAPTCHA получает сведения о браузере и устройстве и передаёт их Google. Действуют <a href="https://policies.google.com/privacy" rel="noopener">Политика конфиденциальности</a> и <a href="https://policies.google.com/terms" rel="noopener">Условия использования</a> Google.</p>
-
-        <h2 data-i18n="privacy.h6">Ваши права</h2>
-        <p data-i18n-html="privacy.p6">Вы можете попросить показать, исправить или удалить ваши данные. Напишите нам в <a href="about.html#discussion">обсуждении проекта</a>.</p>
+        <ul>
+          <li data-i18n-html="privacy.s1"><strong>Cloudflare</strong> — через него проходит весь трафик сайта: HTTPS, защита, кэш и страницы входа. Он видит IP-адрес, адрес страницы и сведения о браузере. Аналитику Cloudflare мы не включаем.</li>
+          <li data-i18n-html="privacy.s2"><strong>GitHub Pages</strong> — хранит файлы сайта.</li>
+          <li data-i18n-html="privacy.s3"><strong>Google Firebase</strong> (Authentication и Cloud Firestore) — аккаунты и всё, что вы публикуете. <a href="https://firebase.google.com/support/privacy" rel="noopener">Подробнее о Firebase</a>.</li>
+          <li data-appcheck-note hidden data-i18n-html="privacy.p5b"><strong>Google reCAPTCHA</strong> через Firebase App Check — отличает читателей от ботов. Для этого reCAPTCHA получает сведения о браузере и устройстве и передаёт их Google. Действуют <a href="https://policies.google.com/privacy" rel="noopener">Политика конфиденциальности</a> и <a href="https://policies.google.com/terms" rel="noopener">Условия использования</a> Google.</li>
+          <li data-i18n-html="privacy.s5"><strong>Вход через Google</strong> — если вы его выбрали: Google сообщает нам имя, email и фото профиля.</li>
+        </ul>
+        <p data-i18n="privacy.p5">Шрифты и картинки лежат на самом сайте (кроме фото профилей Google); счётчиков посещений и рекламных сетей нет. Эти компании могут обрабатывать данные на серверах за пределами Израиля и ЕС, в том числе в США, и используют для этого предусмотренные законом механизмы защиты, например стандартные договорные условия ЕС.</p>
+        <h2 data-i18n="privacy.h6">Хранение в браузере</h2>
+        <p data-i18n="privacy.p6">Сайт запоминает в памяти браузера (localStorage) язык, тему оформления, размер текста и то, какие новости по вашим историям вы уже видели, а после входа хранит сеанс в IndexedDB, чтобы не входить заново. Сами мы cookies не ставим; Cloudflare и Google (reCAPTCHA и вход) могут ставить технические cookies, без которых не работают защита и вход. Рекламных cookies и трекеров нет.</p>
+        <h2 data-i18n="privacy.h7">Сколько храним</h2>
+        <ul>
+          <li data-i18n="privacy.k1">Аккаунт, комментарии, лайки и истории — пока вы их не удалите.</li>
+          <li data-i18n="privacy.k2">На месте удалённого комментария остаётся пометка «Комментарий удалён» без текста и имени, чтобы ответы на него не потерялись.</li>
+          <li data-i18n="privacy.k3">Исходный текст скрытого комментария — пока его не восстановят или не удалят; отметка о блокировке — пока её не снимут.</li>
+          <li data-i18n="privacy.k4">Журнал решений по историям хранится, чтобы решения команды можно было проверить. По вашей просьбе мы уберём из него ваше имя.</li>
+          <li data-i18n="privacy.k5">Журналы серверов Cloudflare и Google — по правилам этих компаний.</li>
+        </ul>
+        <h2 data-i18n="privacy.h8">Удаление аккаунта</h2>
+        <p data-i18n="privacy.p8">Удалить аккаунт можно в профиле, войдя ещё раз. Вместе с ним удаляются профиль, тексты комментариев, лайки, жалобы, присланные и опубликованные истории. Если вы отправили историю меньше суток назад, удалить аккаунт можно будет, когда пройдут сутки: иначе удаление обходило бы дневной лимит.</p>
+        <h2 data-i18n="privacy.h9">Ваши права</h2>
+        <p data-i18n-html="privacy.p9">Вы можете узнать, какие данные о вас есть, получить их копию, исправить их (имя и аватар — прямо в профиле), удалить, ограничить их обработку или возразить против неё, отозвать согласие на рассылку. Напишите на <a href="mailto:privacy@jojoing.com">privacy@jojoing.com</a> — ответим в течение 30 дней. Если считаете, что ваши права нарушены, можно пожаловаться в <a href="https://www.gov.il/en/departments/the_privacy_protection_authority" rel="noopener">Управление по защите частной жизни Израиля</a>, а жителям ЕС — в орган по защите данных своей страны.</p>
+        <h2 data-i18n="privacy.h10">Возраст</h2>
+        <p data-i18n="privacy.p10">Зарегистрироваться можно с 13 лет; жителям ЕС младше 16 лет — с согласия родителей. Если мы узнаем, что аккаунт завёл ребёнок младше 13 лет, мы его удалим.</p>
+        <h2 data-i18n="privacy.h11">Безопасность</h2>
+        <p data-i18n="privacy.p11">Сайт работает только по HTTPS. Правила базы данных дают каждому доступ только к своим данным, а команде — только к тому, что нужно для модерации. Если случится утечка, затронувшая ваши данные, мы сообщим об этом на сайте и тем, кого она коснулась.</p>
+        <h2 data-i18n="privacy.h12">Изменения</h2>
+        <p data-i18n-html="privacy.p12">Дата обновления указана вверху. О важных изменениях напишем в <a href="about.html#discussion">обсуждении проекта</a>.</p>
       </div>
     </section>
   </main>
