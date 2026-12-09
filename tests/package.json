@@ -10,8 +10,10 @@
     "test:xss": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node xss.e2e.mjs\"",
     "check:i18n": "node checks/i18n-check.cjs",
     "check:theme": "node checks/theme-check.cjs",
-    "checks": "npm run check:i18n && npm run check:theme && npm run check:appcheck",
-    "check:appcheck": "node checks/appcheck-check.cjs"
+    "checks": "npm run check:i18n && npm run check:theme && npm run check:appcheck && npm run check:fonts",
+    "check:appcheck": "node checks/appcheck-check.cjs",
+    "check:fonts": "node checks/fonts-check.cjs",
+    "check:headers": "node checks/headers-check.cjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",

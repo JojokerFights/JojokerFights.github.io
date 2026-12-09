@@ -20,6 +20,14 @@
                       в подвале и на странице конфиденциальности есть
                       строка о reCAPTCHA, сайт работает, если reCAPTCHA
                       заблокирована. Google при этом не вызывается.
+  checks/fonts-check.cjs  шрифты: все страницы (ru и he) берут шрифты
+                      из папки fonts/ сайта, к Google Fonts запросов нет,
+                      CSP ничего не блокирует.
+  checks/headers-check.cjs  заголовки безопасности на настоящем сайте
+                      (HSTS, nosniff, frame-ancestors и др., их задаёт
+                      Cloudflare — см. cloudflare/security-headers.md).
+                      Обращается к jojoing.com, поэтому не входит в
+                      npm run checks: запускать вручную npm run check:headers
   serve.cjs, copy-rules.cjs, firebase.json, package.json — служебные файлы.
 
 Тесты работают только с эмуляторами Firebase на вашем компьютере
