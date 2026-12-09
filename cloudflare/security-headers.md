@@ -41,7 +41,7 @@ Rules → Overview → Create rule → **Response Header Transform Rule**.
   | `Content-Security-Policy` | `frame-ancestors 'self'` |
   | `X-Frame-Options` | `SAMEORIGIN` |
   | `Referrer-Policy` | `strict-origin-when-cross-origin` |
-  | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()` |
+  | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` |
 
 - Deploy.
 

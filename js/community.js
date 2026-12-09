@@ -240,6 +240,8 @@ async function onUser(user) {
   pendingSubs = null;
   mine = { subs: null, tales: null };
   news = [];
+  myLiked = null;
+  taleLog = null;
   changed();
   if (!user) return;
 
@@ -264,6 +266,8 @@ async function onUser(user) {
     changed();
   }, () => {}));
   watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.banned = snap.exists(); changed(); }, () => {}));
+  // the like button is on the reading page only; elsewhere counts are enough
+  if (document.querySelector("[data-reader]")) watches.push(watchMyLikes(user.uid));
   if (!document.querySelector("[data-submit-page]")) {
     const own = (d) => ID_RE.test(d.id);
     const rows = (snap) => snap.docs.filter(own).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
@@ -288,6 +292,7 @@ async function onUser(user) {
   try { me.admin = (await F.getDoc(F.doc(db, "admins", user.uid))).exists(); } catch (e) { me.admin = false; }
   if (gen !== generation) return;
   if (me.admin && catalog.exists !== true) catalogState(); // builds the catalog if there is none yet
+  if (me.admin && document.querySelector("[data-tale-log]")) watches.push(watchTaleLog());
   if (me.admin) {
     watches.push(watch(F.collection(db, "bans"), (snap) => {
       bannedUids = new Set(snap.docs.map((d) => d.id));
@@ -385,6 +390,7 @@ function changed() {
     site.setViewer(me.user ? me.user.uid : null, me.admin, myTaleReports);
     changeHooks.forEach((fn) => fn());
     renderReportsPage();
+    renderTaleLog();
     dialog.refresh();
   });
 }
@@ -529,6 +535,51 @@ async function loadReportedTales() {
     } catch (e) { reportedTales[id] = null; }
   }));
   changed();
+}
+
+/* ---------- Moderators' log of story decisions ----------
+   taleLog/{auto id}: who published, sent back or took down a story, or dismissed the
+   reports on it. Added to the decision's own batch; moderators only, never edited. */
+const LOG_ACTIONS = ["publish", "reject", "takedown", "dismiss"];
+function logTale(batch, action, story, info) {
+  info = info || {};
+  batch.set(F.doc(F.collection(db, "taleLog")), {
+    action, story,
+    title: String(info.title || "").slice(0, 120),
+    author: String(info.uid || ""),
+    note: String(info.note || "").slice(0, 500),
+    by: me.user.uid,
+    byName: (me.profile && me.profile.name) || "",
+    at: F.serverTimestamp()
+  });
+  return batch;
+}
+
+let taleLog = null; // the latest entries for the moderators' page, null while loading
+const LOG_SIZE = 50;
+function watchTaleLog() {
+  return watch(F.query(F.collection(db, "taleLog"), F.orderBy("at", "desc"), F.limit(LOG_SIZE)), (snap) => {
+    taleLog = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })))
+      .filter((x) => LOG_ACTIONS.indexOf(x.action) >= 0);
+    renderTaleLog();
+  }, (e) => console.warn("[community] story log", e));
+}
+
+function renderTaleLog() {
+  const box = document.querySelector("[data-tale-log]");
+  if (!box) return;
+  box.closest("section").hidden = !me.admin;
+  if (!me.admin) { box.innerHTML = ""; return; }
+  if (!taleLog) { box.innerHTML = '<p class="lede">…</p>'; return; }
+  if (!taleLog.length) { box.innerHTML = '<p class="lede">' + esc(t("log.empty")) + "</p>"; return; }
+  box.innerHTML = '<ol class="log-list">' + taleLog.map((x) => {
+    const when = millis(x.at);
+    const story = x.action === "takedown" || x.action === "reject"
+      ? esc(x.title) : '<a href="story.html#tale-' + esc(x.story) + '">' + esc(x.title) + "</a>";
+    return '<li class="log-item"><time datetime="' + esc(new Date(when).toISOString()) + '">' + esc(fullTime(when)) + "</time> " +
+      "<b>" + esc(x.byName || "—") + "</b> " + esc(t("log." + x.action)) + " «" + story + "»" +
+      (x.note ? '<span class="log-note">' + esc(t("add.reason", { reason: x.note })) + "</span>" : "") + "</li>";
+  }).join("") + "</ol>";
 }
 
 /* Removes every report on a story: when they are dismissed or the story is taken down. */
@@ -917,7 +968,9 @@ const dialog = {
     });
     if (name === "dismissTale" || name === "dismiss") {
       const id = button.getAttribute("data-id");
-      const task = () => (name === "dismiss" ? dismissReports(id) : dismissTaleReports(id)).then(() => toast(t("c.dismissDone")));
+      const task = () => (name === "dismiss" ? dismissReports(id)
+        : dismissTaleReports(id, logTale(F.writeBatch(db), "dismiss", id, reportedTales[id] || {})).commit().then(() => refresh()))
+        .then(() => toast(t("c.dismissDone")));
       if (this.el && this.el.contains(button)) return this.run(button, task);
       // The list on add.html, outside the dialog.
       button.disabled = true;
@@ -968,12 +1021,16 @@ async function deleteAccount(password) {
   const uid = user.uid;
   const mine = await F.getDocs(F.query(F.collection(db, "comments"), F.where("uid", "==", uid)));
   await inBatches(mine.docs, (batch, d) => batch.update(d.ref, { deleted: true, text: "", name: "", photoURL: null }));
-  for (const coll of ["comments", "stories"]) {
-    try {
-      const liked = await F.getDocs(F.query(F.collection(db, coll), F.where("likedBy", "array-contains", uid)));
-      await inBatches(liked.docs, (batch, d) => batch.update(d.ref, { likedBy: F.arrayRemove(uid) }));
-    } catch (e) { console.warn("[community] likes", e); }
-  }
+  try {
+    const liked = await F.getDocs(F.query(F.collection(db, "comments"), F.where("likedBy", "array-contains", uid)));
+    await inBatches(liked.docs, (batch, d) => batch.update(d.ref, { likedBy: F.arrayRemove(uid) }));
+  } catch (e) { console.warn("[community] likes", e); }
+  // story likes go one at a time: the rules let each write change one story's count
+  try {
+    const list = await F.getDoc(F.doc(db, "likes", uid));
+    for (const id of list.exists() ? list.data().stories || [] : []) await writeStoryLike(id, false);
+    if (list.exists()) await F.deleteDoc(F.doc(db, "likes", uid));
+  } catch (e) { console.warn("[community] story likes", e); }
   for (const coll of ["reports", "taleReports", "submissions"]) {
     try {
       const own = await F.getDocs(F.query(F.collection(db, coll), F.where("uid", "==", uid)));
@@ -1005,11 +1062,15 @@ async function inBatches(docs, add) {
 
 /* ---------- Story likes ---------- */
 
-let storyLikes = null; // { "story-1": [uid, ...] } once loaded
+/* stories/{key} holds a story's like count; likes/{uid} lists the stories this reader
+   liked, and only they can read it. A like changes both in one transaction, and the
+   database rules check that the count moves by exactly one with the list. */
+let storyLikes = null; // { "story-1": 12, ... } once loaded
+let myLiked = null;    // the signed-in reader's liked stories: Set, null until read
 let likesSent = "";
 const liking = {};
 
-/* Likes are read only where stories are shown: every story's on the home page and
+/* Counts are read only where stories are shown: every story's on the home page and
    the catalog, the open story's alone on the reading page. */
 function watchStoryLikes() {
   if (document.querySelector("[data-reader]")) {
@@ -1020,9 +1081,14 @@ function watchStoryLikes() {
   if (!document.querySelector("[data-latest], [data-catalog]")) return;
   watch(F.collection(db, "stories"), (snap) => {
     storyLikes = {};
-    snap.forEach((d) => { storyLikes[d.id] = d.data().likedBy || []; });
+    snap.forEach((d) => { storyLikes[d.id] = likeCount(d.data()); });
     pushStoryLikes();
   }, (e) => console.warn("[community] story likes", e));
+}
+
+/* Documents from before the count (likedBy[]) count as 0, as the rules do. */
+function likeCount(data) {
+  return typeof data.likes === "number" && data.likes > 0 ? data.likes : 0;
 }
 
 const readingLikes = { key: null, stop: null };
@@ -1037,42 +1103,64 @@ function watchReadingLikes() {
   if (!/^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$/.test(key)) return;
   readingLikes.stop = watch(F.doc(db, "stories", key), (snap) => {
     storyLikes = {};
-    if (snap.exists()) storyLikes[key] = snap.data().likedBy || [];
+    storyLikes[key] = snap.exists() ? likeCount(snap.data()) : 0;
     pushStoryLikes();
   }, (e) => console.warn("[community] story likes", e));
 }
 
+/* The signed-in reader's own list, started from onUser. */
+function watchMyLikes(uid) {
+  myLiked = null;
+  return watch(F.doc(db, "likes", uid), (snap) => {
+    myLiked = new Set(snap.exists() ? snap.data().stories || [] : []);
+    changed();
+  }, (e) => console.warn("[community] my likes", e));
+}
+
 function pushStoryLikes() {
   if (!storyLikes) return;
-  const counts = {}, mine = {};
-  const uid = me.user && me.user.uid;
-  Object.keys(storyLikes).forEach((id) => {
-    counts[id] = storyLikes[id].length;
-    if (uid && storyLikes[id].indexOf(uid) >= 0) mine[id] = true;
-  });
+  const counts = Object.assign({}, storyLikes), mine = {};
+  if (me.user && myLiked) myLiked.forEach((id) => { mine[id] = true; });
   const sig = JSON.stringify([counts, mine]);
   if (sig === likesSent) return;
   likesSent = sig;
   site.setLikes(counts, mine);
 }
 
-async function toggleStoryLike(id) {
-  if (!storyLikes || !canWrite() || liking[id]) return;
-  liking[id] = true;
+/* Adds or removes the reader's like on a story: reads both documents and writes both
+   back in one transaction, which Firestore retries if someone else liked meanwhile. */
+function writeStoryLike(id, add) {
   const uid = me.user.uid;
-  const ref = F.doc(db, "stories", id);
-  const list = storyLikes[id];
-  if (me.banned && !(list && list.indexOf(uid) >= 0)) {
-    liking[id] = false;
+  const storyRef = F.doc(db, "stories", id);
+  const listRef = F.doc(db, "likes", uid);
+  return F.runTransaction(db, async (tx) => {
+    const story = await tx.get(storyRef);
+    const list = await tx.get(listRef);
+    const keys = list.exists() ? (list.data().stories || []).slice() : [];
+    const has = keys.indexOf(id) >= 0;
+    if (has === add) return; // already so (another tab)
+    const count = story.exists() ? likeCount(story.data()) : 0;
+    tx.set(storyRef, { likes: add ? count + 1 : Math.max(0, count - 1) });
+    tx.set(listRef, { stories: add ? keys.concat(id) : keys.filter((k) => k !== id), last: id });
+  });
+}
+
+async function toggleStoryLike(id) {
+  if (!storyLikes || !canWrite() || liking[id] || !myLiked) return;
+  const add = !myLiked.has(id);
+  if (me.banned && add) {
     toast(t("c.bannedLike"));
     return;
   }
+  liking[id] = true;
   site.setLikeBusy(id, true);
   try {
-    if (!list) {
-      try { await F.setDoc(ref, { likedBy: [uid] }); } catch (e) { await F.updateDoc(ref, { likedBy: F.arrayUnion(uid) }); }
-    } else {
-      await F.updateDoc(ref, { likedBy: list.indexOf(uid) >= 0 ? F.arrayRemove(uid) : F.arrayUnion(uid) });
+    await writeStoryLike(id, add);
+    // lite pages do not listen: show the new state at once
+    if (!F.onSnapshot) {
+      if (add) myLiked.add(id); else myLiked.delete(id);
+      storyLikes[id] = Math.max(0, (storyLikes[id] || 0) + (add ? 1 : -1));
+      pushStoryLikes();
     }
   } catch (e) {
     toast(errorText(e));
@@ -1208,6 +1296,7 @@ async function removeTale(button) {
     const id = button.getAttribute("data-tale-remove");
     const listed = await catalogState();
     const batch = me.admin ? dismissTaleReports(id, F.writeBatch(db)) : F.writeBatch(db);
+    if (me.admin) logTale(batch, "takedown", id, reading.data || {});
     batch.delete(F.doc(db, "tales", id));
     if (listed && listed.has(id)) catalogDrop(batch, id);
     await batch.commit();
@@ -1788,6 +1877,7 @@ async function main() {
     page.start({
       F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, refresh,
       pending: () => pendingSubs,
+      logTale,
       onChange: (fn) => changeHooks.push(fn),
       setMine, markNewsSeen, news: () => news,
       catalogState, catalogPut, catalogDrop

@@ -24,7 +24,8 @@ async function seed() {
     await setDoc(doc(s, "bans", "evil"), { by: "mod", at: longAgo });
     await setDoc(doc(s, "comments", "CommentOneAaaaaaaaaa"), { thread: "story-1", parent: null, uid: "alice", name: "Алиса", avatar: "sigil-1", photoURL: null, text: "Первый", createdAt: longAgo, likedBy: [], hidden: false, deleted: false });
     await setDoc(doc(s, "comments", "ReplyOneBbbbbbbbbbbb"), { thread: "story-1", parent: "CommentOneAaaaaaaaaa", uid: "bob", name: "Боб", avatar: "sigil-1", photoURL: null, text: "Ответ", createdAt: longAgo, likedBy: [], hidden: false, deleted: false });
-    await setDoc(doc(s, "stories", "story-1"), { likedBy: ["bob"] });
+    await setDoc(doc(s, "stories", "story-1"), { likes: 1 });
+    await setDoc(doc(s, "likes", "bob"), { stories: ["story-1"], last: "story-1" });
   });
 }
 function comment(uid, name, extra = {}) {
@@ -92,15 +93,62 @@ await t("unlike self ok", () => assertSucceeds(updateDoc(doc(db("bob"), "comment
 await t("like as other denied", () => assertFails(updateDoc(doc(db("bob"), "comments", "CommentOneAaaaaaaaaa"), { likedBy: arrayUnion("alice") })));
 await t("double like add denied", () => assertFails(updateDoc(doc(db("bob"), "comments", "CommentOneAaaaaaaaaa"), { likedBy: ["bob", "zz"] })));
 await t("unverified like denied", () => assertFails(updateDoc(doc(db("bob", false), "comments", "CommentOneAaaaaaaaaa"), { likedBy: arrayUnion("bob") })));
-await t("story like create ok", () => assertSucceeds(setDoc(doc(db("alice"), "stories", "story-2"), { likedBy: arrayUnion("alice") }, { merge: true })));
-await t("story like add ok", () => assertSucceeds(setDoc(doc(db("alice"), "stories", "story-1"), { likedBy: arrayUnion("alice") }, { merge: true })));
-await t("story unlike other denied", () => assertFails(updateDoc(doc(db("alice"), "stories", "story-1"), { likedBy: arrayRemove("bob") })));
+// story likes: the count in stories/{key} and the reader's list in likes/{uid} change together
+const likeBatch = (c, uid, key, count, list, last = key) => {
+  const b = writeBatch(c);
+  b.set(doc(c, "stories", key), { likes: count });
+  b.set(doc(c, "likes", uid), { stories: list, last });
+  return b.commit();
+};
+await t("story like create ok", () => assertSucceeds(likeBatch(db("alice"), "alice", "story-2", 1, ["story-2"])));
+await t("story like add ok", () => assertSucceeds(likeBatch(db("alice"), "alice", "story-1", 2, ["story-2", "story-1"])));
+await t("story like twice denied", () => assertFails(likeBatch(db("alice"), "alice", "story-1", 3, ["story-2", "story-1", "story-1"])));
+await t("story like counted twice denied", () => assertFails(likeBatch(db("fresh"), "fresh", "story-1", 4, ["story-1"])));
+await t("story count alone denied", () => assertFails(setDoc(doc(db("fresh"), "stories", "story-1"), { likes: 3 })));
+await t("story count increment alone denied", () => assertFails(updateDoc(doc(db("fresh"), "stories", "story-1"), { likes: 100 })));
+await t("like list alone denied", () => assertFails(setDoc(doc(db("fresh"), "likes", "fresh"), { stories: ["story-1"], last: "story-1" })));
+await t("like list for another denied", () => assertFails(likeBatch(db("fresh"), "bob", "story-1", 3, ["story-1", "story-2"], "story-2")));
+await t("two stories in one write denied", async () => {
+  const c = db("fresh"), b = writeBatch(c);
+  b.set(doc(c, "stories", "story-1"), { likes: 3 });
+  b.set(doc(c, "stories", "story-2"), { likes: 2 });
+  b.set(doc(c, "likes", "fresh"), { stories: ["story-1", "story-2"], last: "story-1" });
+  await assertFails(b.commit());
+});
+await t("like list with a wrong last denied", () => assertFails(likeBatch(db("fresh"), "fresh", "story-1", 3, ["story-1"], "story-2")));
+await t("story like extra field denied", async () => {
+  const c = db("fresh"), b = writeBatch(c);
+  b.set(doc(c, "stories", "story-1"), { likes: 3, likedBy: ["fresh"] });
+  b.set(doc(c, "likes", "fresh"), { stories: ["story-1"], last: "story-1" });
+  await assertFails(b.commit());
+});
+await t("story unlike ok", () => assertSucceeds(likeBatch(db("alice"), "alice", "story-1", 1, ["story-2"])));
+await t("unlike a story not liked denied", () => assertFails(likeBatch(db("fresh"), "fresh", "story-1", 0, [])));
+await t("unverified story like denied", () => assertFails(likeBatch(db("fresh", false), "fresh", "story-1", 2, ["story-1"])));
+await t("like lists are private", async () => {
+  await assertSucceeds(getDoc(doc(db("alice"), "likes", "alice")));
+  await assertFails(getDoc(doc(db("bob"), "likes", "alice")));
+  await assertFails(getDoc(doc(anon, "likes", "alice")));
+  await assertFails(getDocs(collection(db("mod"), "likes")));
+  await assertSucceeds(getDocs(collection(anon, "stories")));
+});
+await t("old likedBy document is replaced by a count", async () => {
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "stories", "story-5"), { likedBy: ["x", "y"] }));
+  await assertSucceeds(likeBatch(db("bob"), "bob", "story-5", 1, ["story-1", "story-5"]));
+});
 await t("banned cannot like a comment", () => assertFails(updateDoc(doc(db("evil"), "comments", "CommentOneAaaaaaaaaa"), { likedBy: arrayUnion("evil") })));
-await t("banned cannot like a story", () => assertFails(updateDoc(doc(db("evil"), "stories", "story-1"), { likedBy: arrayUnion("evil") })));
-await t("banned cannot start a story's likes", () => assertFails(setDoc(doc(db("evil"), "stories", "story-3"), { likedBy: ["evil"] })));
+await t("banned cannot like a story", () => assertFails(likeBatch(db("evil"), "evil", "story-1", 2, ["story-1"])));
 await t("banned can take a like back", async () => {
-  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "stories", "story-4"), { likedBy: ["bob", "evil"] }));
-  await assertSucceeds(updateDoc(doc(db("evil"), "stories", "story-4"), { likedBy: arrayRemove("evil") }));
+  await env.withSecurityRulesDisabled(async (c) => {
+    await setDoc(doc(c.firestore(), "stories", "story-4"), { likes: 2 });
+    await setDoc(doc(c.firestore(), "likes", "evil"), { stories: ["story-4"], last: "story-4" });
+  });
+  await assertSucceeds(likeBatch(db("evil"), "evil", "story-4", 1, []));
+});
+await t("empty like list may be deleted", async () => {
+  await assertSucceeds(deleteDoc(doc(db("evil"), "likes", "evil")));
+  await assertFails(deleteDoc(doc(db("alice"), "likes", "alice")));
+  await assertFails(deleteDoc(doc(db("alice"), "likes", "bob")));
 });
 // reports
 const report = (uid, extra = {}) => ({ comment: "CommentOneAaaaaaaaaa", thread: "story-1", uid, reason: "spam", note: "", at: serverTimestamp(), ...extra });
@@ -122,7 +170,7 @@ await t("mod lists reports", () => assertSucceeds(getDocs(collection(db("mod"), 
 await t("other reader cannot dismiss", () => assertFails(deleteDoc(doc(db("alice"), "reports", "CommentOneAaaaaaaaaa_bob"))));
 await t("mod dismisses", () => assertSucceeds(deleteDoc(doc(db("mod"), "reports", "CommentOneAaaaaaaaaa_bob"))));
 await t("reporter withdraws", async () => { await setDoc(doc(db("fresh"), "reports", "CommentOneAaaaaaaaaa_fresh"), report("fresh")); await assertSucceeds(deleteDoc(doc(db("fresh"), "reports", "CommentOneAaaaaaaaaa_fresh"))); });
-await t("story bad id denied", () => assertFails(setDoc(doc(db("alice"), "stories", "hack"), { likedBy: ["alice"] })));
+await t("story bad id denied", () => assertFails(likeBatch(db("fresh"), "fresh", "hack", 1, ["hack"])));
 // moderation
 await t("mod hides", () => assertSucceeds(updateDoc(doc(db("mod"), "comments", "CommentOneAaaaaaaaaa"), { hidden: true, text: "" })));
 await t("mod writes modlog", () => assertSucceeds(setDoc(doc(db("mod"), "modlog", "CommentOneAaaaaaaaaa"), { text: "x" })));
@@ -181,11 +229,32 @@ await t("resend cannot change createdAt", async () => {
 });
 const tale = (uid, name, extra = {}) => ({ ...content(), uid, authorName: name, publishedAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra });
 await t("reader cannot publish", () => assertFails(setDoc(doc(db("alice"), "tales", ID), tale("alice", "Алиса"))));
+// moderators' log of story decisions
+const logEntry = (action, story, extra = {}) => ({ action, story, title: "Легенда о реке", author: "alice", note: "", by: "mod", byName: "Модератор", at: serverTimestamp(), ...extra });
 await t("mod publishes", async () => {
   const d = db("mod"), b = writeBatch(d);
   b.set(doc(d, "tales", ID), tale("alice", "Алиса"));
   b.delete(doc(d, "submissions", ID));
+  b.set(doc(collection(d, "taleLog")), logEntry("publish", ID));
   await assertSucceeds(b.commit());
+});
+await t("log of a publication that did not happen denied", () => assertFails(setDoc(doc(collection(db("mod"), "taleLog")), logEntry("publish", ID2))));
+await t("log of a takedown that did not happen denied", () => assertFails(setDoc(doc(collection(db("mod"), "taleLog")), logEntry("takedown", ID))));
+await t("log of a return that did not happen denied", () => assertFails(setDoc(doc(collection(db("mod"), "taleLog")), logEntry("reject", ID2))));
+await t("log under another moderator denied", () => assertFails(setDoc(doc(collection(db("mod"), "taleLog")), logEntry("dismiss", ID, { by: "alice" }))));
+await t("log with a wrong name denied", () => assertFails(setDoc(doc(collection(db("mod"), "taleLog")), logEntry("dismiss", ID, { byName: "Кто-то" }))));
+await t("log with an old date denied", () => assertFails(setDoc(doc(collection(db("mod"), "taleLog")), logEntry("dismiss", ID, { at: longAgo }))));
+await t("log unknown action denied", () => assertFails(setDoc(doc(collection(db("mod"), "taleLog")), logEntry("delete", ID))));
+await t("reader cannot write the log", () => assertFails(setDoc(doc(collection(db("alice"), "taleLog")), logEntry("dismiss", ID, { by: "alice", byName: "Алиса" }))));
+await t("mod logs dismissed reports", () => assertSucceeds(setDoc(doc(db("mod"), "taleLog", "LogDismissAaaaaaaaaa"), logEntry("dismiss", ID))));
+await t("log cannot be edited or deleted", async () => {
+  await assertFails(updateDoc(doc(db("mod"), "taleLog", "LogDismissAaaaaaaaaa"), { note: "другое" }));
+  await assertFails(deleteDoc(doc(db("mod"), "taleLog", "LogDismissAaaaaaaaaa")));
+});
+await t("only moderators read the log", async () => {
+  await assertSucceeds(getDocs(collection(db("mod"), "taleLog")));
+  await assertFails(getDocs(collection(db("alice"), "taleLog")));
+  await assertFails(getDoc(doc(anon, "taleLog", "LogDismissAaaaaaaaaa")));
 });
 await t("anyone reads tales", () => assertSucceeds(getDoc(doc(anon, "tales", ID))));
 await t("mod publish invalid denied", () => assertFails(setDoc(doc(db("mod"), "tales", ID2), tale("bob", "Боб", { body: "мало" }))));
@@ -201,11 +270,27 @@ await t("author renames on tale", async () => {
 });
 await t("other cannot rename tale", () => assertFails(updateDoc(doc(db("bob"), "tales", ID), { authorName: "Боб" })));
 await t("tale likes and comments", async () => {
-  await assertSucceeds(setDoc(doc(db("bob"), "stories", "tale-" + ID), { likedBy: ["bob"] }));
+  let own = [];
+  await env.withSecurityRulesDisabled(async (c) => { own = (await getDoc(doc(c.firestore(), "likes", "bob"))).data().stories; });
+  await assertSucceeds(likeBatch(db("bob"), "bob", "tale-" + ID, 1, own.concat("tale-" + ID)));
   await assertSucceeds(post(db("bob"), "bob", comment("bob", "Боб", { thread: "tale-" + ID })));
 });
-await t("bad tale key denied", () => assertFails(setDoc(doc(db("bob"), "stories", "tale-x"), { likedBy: ["bob"] })));
+await t("bad tale key denied", () => assertFails(likeBatch(db("fresh"), "fresh", "tale-x", 1, ["tale-x"])));
 await t("other cannot take down", () => assertFails(deleteDoc(doc(db("bob"), "tales", ID))));
+await t("mod takes down a story and logs it", async () => {
+  const ID3 = "TaKeNdOwNtAkEnDoWn03";
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "tales", ID3), tale("bob", "Боб", { publishedAt: longAgo, updatedAt: longAgo })));
+  const d = db("mod"), b = writeBatch(d);
+  b.delete(doc(d, "tales", ID3));
+  b.set(doc(collection(d, "taleLog")), logEntry("takedown", ID3, { author: "bob" }));
+  await assertSucceeds(b.commit());
+});
+await t("mod sends a story back and logs it", async () => {
+  const d = db("mod"), b = writeBatch(d);
+  b.update(doc(d, "submissions", ID2), { status: "rejected", reason: "Нет источника" });
+  b.set(doc(collection(d, "taleLog")), logEntry("reject", ID2, { author: "bob", note: "Нет источника" }));
+  await assertSucceeds(b.commit());
+});
 await t("author takes down", () => assertSucceeds(deleteDoc(doc(db("alice"), "tales", ID))));
 await t("author withdraws submission", () => assertSucceeds(deleteDoc(doc(db("bob"), "submissions", ID2))));
 

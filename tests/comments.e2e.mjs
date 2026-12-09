@@ -100,6 +100,11 @@ async function getDoc(p) {
   const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/${p}`, { headers: { Authorization: "Bearer owner" } });
   return res.ok ? (await res.json()).fields : null;
 }
+async function listDocs(coll) {
+  const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/${coll}`, { headers: { Authorization: "Bearer owner" } });
+  const plain = (v) => (v.arrayValue ? (v.arrayValue.values || []).map(plain) : Object.values(v)[0]);
+  return ((await res.json()).documents || []).map((d) => ({ id: d.name.split("/").pop(), ...Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, plain(v)])) }));
+}
 async function listComments() {
   const res = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/comments`, { headers: { Authorization: "Bearer owner" } });
   return ((await res.json()).documents || []).map((d) => ({ id: d.name.split("/").pop(), ...Object.fromEntries(Object.entries(d.fields).map(([k, v]) => [k, Object.values(v)[0]])) }));
@@ -211,7 +216,12 @@ try {
     await alice.click("[data-like-story=story-1]");
     await alice.waitForSelector("[data-like-story=story-1][aria-pressed=true]:text('1')");
     const doc = await getDoc("stories/story-1");
-    assert(doc && doc.likedBy.arrayValue.values.length === 1, "stored");
+    assert(doc && doc.likes.integerValue === "1" && !doc.likedBy, "count stored: " + JSON.stringify(doc));
+    const lists = await listDocs("likes");
+    assert(lists.length === 1 && JSON.stringify(lists[0].stories) === '["story-1"]', "reader's list: " + JSON.stringify(lists));
+    // who liked is private: a visitor's page reads the count, never the list
+    const peek = (await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/likes/${lists[0].id}`)).status;
+    assert(peek === 403, "likes list hidden from others: " + peek);
   });
   await check("edit a comment", async () => {
     await alice.click("#thread .c-act:text('Изменить')");
@@ -418,7 +428,8 @@ try {
     const left = (await listComments()).filter((c) => c.uid && c.text && c.name === "Алиса Лесная");
     assert(left.length === 0, "no text left: " + JSON.stringify(left));
     const like = await getDoc("stories/story-1");
-    assert(!like.likedBy.arrayValue.values, "story like removed");
+    assert(like.likes.integerValue === "0", "story like removed: " + JSON.stringify(like));
+    assert((await listDocs("likes")).length === 0, "like list deleted");
   });
 
   /* ---------- Other pages ---------- */

@@ -572,6 +572,21 @@ try {
     const items = await catalogItems();
     assert(!items[he.id] && items[taleId], "catalog entry gone: " + Object.keys(items));
   });
+  await check("the moderators' log lists every decision on stories", async () => {
+    const log = await list("taleLog");
+    const actions = new Set(log.map((x) => x.action));
+    for (const a of ["reject", "publish", "dismiss", "takedown"]) assert(actions.has(a), "logged " + a + ": " + [...actions]);
+    assert(log.every((x) => x.byName && x.by && x.title), "who and what: " + JSON.stringify(log[0]));
+    const back = log.find((x) => x.action === "reject");
+    assert(back.note.length >= 3, "the reason is kept");
+    await mod.goto(BASE + "add.html#log");
+    await mod.waitForSelector("#log:not([hidden]) .log-item");
+    assert((await mod.$$("#log .log-item")).length === log.length, "every entry shown");
+    await mod.waitForSelector("#log .log-item:has-text('снял(а) с сайта')");
+    await author.goto(BASE + "add.html");
+    await author.waitForSelector("#mine:not([hidden])");
+    assert(await author.$eval("#log", (el) => el.hidden), "readers do not see the log");
+  });
   await check("phone layout", async () => {
     const phone = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await phone.goto(BASE + "add.html");

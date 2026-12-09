@@ -388,6 +388,7 @@ export function start(ctx) {
     batch.set(ref, tale);
     batch.delete(F.doc(db, "submissions", s.id));
     if (listed) ctx.catalogPut(batch, id, tale);
+    ctx.logTale(batch, "publish", id, tale);
     await batch.commit();
     return id;
   }
@@ -426,7 +427,10 @@ export function start(ctx) {
       const reason = (area ? area.value : "").replace(/\s+/g, " ").trim();
       if (reason.length < 3) { toast(t("add.errReason")); if (area) area.focus(); return; }
       task = async () => {
-        await F.updateDoc(F.doc(db, "submissions", id), { status: "rejected", reason: reason.slice(0, 500) });
+        const batch = F.writeBatch(db);
+        batch.update(F.doc(db, "submissions", id), { status: "rejected", reason: reason.slice(0, 500) });
+        ctx.logTale(batch, "reject", id, { title: sub.title, uid: sub.uid, note: reason });
+        await batch.commit();
         rejecting.delete(id);
         delete reasons[id];
       };
