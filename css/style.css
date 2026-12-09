@@ -577,3 +577,9 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .report-reasons { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 10px; }
 .reports-page .report-item { background: var(--surface); }
 .reports-page .report-list { margin-top: 16px; }
+
+/* Moderators' log of story decisions (add.html#log) */
+.log-list { list-style: none; margin: 0; padding: 0; }
+.log-item { padding: 10px 0; border-bottom: 1px solid var(--line); line-height: 1.5; }
+.log-item time { display: block; font-size: .85em; opacity: .75; }
+.log-note { display: block; font-size: .92em; opacity: .85; }

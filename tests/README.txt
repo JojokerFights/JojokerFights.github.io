@@ -74,7 +74,9 @@ npm install.
   npm run check:i18n     переводы
   npm run check:theme    тема и CSP
   npm run check:appcheck App Check
-  npm run checks         все три проверки выше
+  npm run check:fonts    шрифты со своего домена
+  npm run checks         все четыре проверки выше
+  npm run check:headers  заголовки безопасности на jojoing.com (вручную)
 
 В конце каждого набора печатается строка вида «36 passed, 0 failed».
 Если что-то не прошло, перед итогом будет строка FAIL с названием

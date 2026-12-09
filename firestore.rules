@@ -7,10 +7,14 @@ rules_version = '2';
 //   users/{uid}         public profile: name, avatar, photoURL; lastCommentAt for the rate limit
 //   comments/{id}       thread ("story-3" or "project"), parent (null or a top-level comment id),
 //                       author copy (uid, name, avatar, photoURL), text, likedBy[], hidden, deleted
-//   stories/{storyId}   likedBy[] for the story's likes
+//   stories/{storyId}   likes: the story's like count, read by everyone
+//   likes/{uid}         stories[]: the stories this reader liked, only they read it;
+//                       "last" names the story liked or unliked by the latest write
 //   admins/{uid}        moderators; created by hand in the console, never from the site
 //   bans/{uid}          blocked readers; written by moderators
 //   modlog/{commentId}  the original text of a hidden comment, moderators only
+//   taleLog/{id}        moderators' decisions on stories: who published, sent back or took
+//                       down a story, or dismissed reports on it; moderators only, append-only
 //   reports/{commentId_uid}  a reader's report on a comment: reason and an optional note
 //   taleReports/{storyId_uid}  a reader's report on a published story
 //   submissions/{id}    a reader's story waiting for a moderator (or sent back with a reason)
@@ -147,13 +151,48 @@ service cloud.firestore {
     }
 
     // ---------- Story likes ----------
+    // A like changes two documents in one write: the story joins (or leaves) the reader's
+    // own list likes/{uid}, and the story's count goes up (or down) by exactly one.
+    // Each side checks the other, so the count always equals the number of lists naming it.
+    // Who liked what is not public: everyone reads the counts, a reader only their own list.
+    function likesPath(uid) { return /databases/$(database)/documents/likes/$(uid); }
+    function storyPath(k) { return /databases/$(database)/documents/stories/$(k); }
+    function likedBefore() { return exists(likesPath(me())) ? get(likesPath(me())).data.stories : []; }
+    function likedAfter() { return existsAfter(likesPath(me())) ? getAfter(likesPath(me())).data.stories : []; }
+    // stories/ documents from before the count (with likedBy[]) count as 0 and are replaced
+    function countBefore(k) { return exists(storyPath(k)) ? get(storyPath(k)).data.get('likes', 0) : 0; }
+    function countAfter(k) { return existsAfter(storyPath(k)) ? getAfter(storyPath(k)).data.get('likes', -1) : -1; }
+    // blocked readers may take their likes back but not add new ones
+    function storyLikeAdded(k) {
+      return !banned() && !(k in likedBefore()) && k in likedAfter() && countAfter(k) == countBefore(k) + 1;
+    }
+    function storyLikeRemoved(k) {
+      return k in likedBefore() && !(k in likedAfter()) && countAfter(k) == countBefore(k) - 1;
+    }
+    function storyLikeToggled(k) { return verified() && storyKey(k) && (storyLikeAdded(k) || storyLikeRemoved(k)); }
+
     match /stories/{storyId} {
       allow read: if true;
-      allow create: if verified() && !banned() && storyKey(storyId)
-        && request.resource.data.keys().hasOnly(['likedBy'])
-        && request.resource.data.likedBy == [me()];
-      allow update: if verified() && changed().hasOnly(['likedBy'])
-        && likeToggled(resource.data.likedBy, request.resource.data.likedBy);
+      allow create, update: if request.resource.data.keys().hasOnly(['likes'])
+        && request.resource.data.likes is int && request.resource.data.likes >= 0
+        && storyLikeToggled(storyId);
+    }
+
+    match /likes/{uid} {
+      allow get: if signedIn() && uid == me();
+      // the list changes by one story, named in "last", together with that story's count
+      allow create, update: if signedIn() && uid == me()
+        && request.resource.data.keys().hasOnly(['stories', 'last'])
+        && request.resource.data.stories is list && request.resource.data.stories.size() <= 5000
+        && oneStoryChanged(resource == null ? [] : resource.data.stories,
+                           request.resource.data.stories, request.resource.data.last)
+        && storyLikeToggled(request.resource.data.last);
+      // an empty list may go (when the account is deleted)
+      allow delete: if signedIn() && uid == me() && resource.data.stories.size() == 0;
+    }
+    function oneStoryChanged(before, after, k) {
+      return (after.size() == before.size() + 1 && after.hasAll(before) && k in after && !(k in before))
+        || (before.size() == after.size() + 1 && before.hasAll(after) && k in before && !(k in after));
     }
 
     // ---------- Moderation ----------
@@ -286,6 +325,31 @@ service cloud.firestore {
     }
     function catalogDropped(id) {
       return !existsAfter(catalogPath()) || !(id in getAfter(catalogPath()).data.items);
+    }
+
+    // ---------- Moderators' log of story decisions ----------
+    // Written in the same batch as the decision itself; the rules check that the
+    // decision really happens in that batch. Nobody edits or deletes an entry.
+    match /taleLog/{entryId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['action', 'story', 'title', 'author', 'note', 'by', 'byName', 'at'])
+        && request.resource.data.keys().hasAll(['action', 'story', 'title', 'author', 'note', 'by', 'byName', 'at'])
+        && request.resource.data.story is string && request.resource.data.story.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.title is string && request.resource.data.title.size() <= 120
+        && request.resource.data.author is string && request.resource.data.author.size() <= 128
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && request.resource.data.by == me()
+        && request.resource.data.byName == get(userPath(me())).data.name
+        && request.resource.data.at == request.time
+        && logged(request.resource.data.action, request.resource.data.story);
+    }
+    function subPath(id) { return /databases/$(database)/documents/submissions/$(id); }
+    function logged(action, id) {
+      return (action == 'publish' && existsAfter(talePath(id)))
+        || (action == 'reject' && existsAfter(subPath(id)) && getAfter(subPath(id)).data.status == 'rejected')
+        || (action == 'takedown' && exists(talePath(id)) && !existsAfter(talePath(id)))
+        || (action == 'dismiss');
     }
 
     // ---------- Catalog of published stories ----------
