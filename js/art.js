@@ -44,80 +44,127 @@
     return d + "L" + n(last[0]) + " " + n(last[1]) + "L" + n(last[0]) + " " + bottom + "Z";
   }
 
-  /* ---------- Home hero: castle on a hill, forest, moon and fireflies ---------- */
+  /* ---------- Home hero: a castle in mist, reflected in still water ----------
+     Colours are classes (s-…): css/style.css gives each a light and a dark value, so the
+     theme button repaints the scene at once: misty morning in the light theme, dusk in the dark. */
 
-  function castle() {
-    var body = "#0f2321", lit = "#1d3c38", win = "#f6c266";
+  var sid = 0;
+  function cls(c, extra) { return ' class="' + c + '"' + (extra || ""); }
+
+  /* The castle, standing on y=600; mono = one class for its reflection. */
+  function castle(mono) {
+    function k(c) { return mono || c; }
     var s = "";
-    s += '<g fill="' + body + '">';
-    s += '<rect x="965" y="540" width="150" height="66"/>';
-    for (var x = 965; x < 1112; x += 14) s += '<rect x="' + x + '" y="531" width="8" height="10"/>';
-    s += '<rect x="1012" y="448" width="52" height="100"/><polygon points="1004,450 1038,372 1072,450"/>';
-    s += '<rect x="962" y="492" width="30" height="50"/><polygon points="956,494 977,446 998,494"/>';
-    s += '<rect x="1088" y="478" width="32" height="66"/><polygon points="1082,480 1104,422 1126,480"/>';
-    s += "</g>";
-    s += '<g fill="' + lit + '"><rect x="1046" y="448" width="18" height="100"/><polygon points="1038,372 1072,450 1038,450"/>' +
-      '<rect x="1108" y="478" width="12" height="66"/><polygon points="1104,422 1126,480 1104,480"/><polygon points="977,446 998,494 977,494"/></g>';
-    s += '<path d="M1038 372V348" stroke="' + body + '" stroke-width="2"/><path d="M1038 349l17 5-17 5z" fill="#c9862a"/>';
-    s += '<path d="M1028 606v-24q12-16 24 0v24z" fill="#06120e"/>';
-    var w = [[1031, 466, 7, 12], [1031, 500, 7, 12], [1050, 500, 6, 11], [974, 508, 6, 10], [1100, 496, 6, 11], [985, 562, 6, 10], [1082, 566, 6, 10]];
-    w.forEach(function (o) {
-      s += '<circle cx="' + (o[0] + o[2] / 2) + '" cy="' + (o[1] + o[3] / 2) + '" r="15" fill="' + win + '" opacity=".13"/>';
-      s += '<rect x="' + o[0] + '" y="' + o[1] + '" width="' + o[2] + '" height="' + o[3] + '" rx="3" fill="' + win + '"/>';
+    function roof(cx, y, w, h) {
+      var d = '<path' + cls(k("s-roof")) + ' d="M' + n(cx - w / 2 - 6) + " " + y + "Q" + n(cx - w * 0.28) + " " + n(y - h * 0.45) + " " + cx + " " + (y - h) +
+        "Q" + n(cx + w * 0.28) + " " + n(y - h * 0.45) + " " + n(cx + w / 2 + 6) + " " + y + 'Z"/>';
+      if (!mono) d += '<path class="s-roof-lit" d="M' + cx + " " + (y - h) + "Q" + n(cx + w * 0.28) + " " + n(y - h * 0.45) + " " + n(cx + w / 2 + 6) + " " + y +
+        "H" + n(cx + w * 0.12) + "Q" + n(cx + w * 0.1) + " " + n(y - h * 0.45) + " " + cx + " " + (y - h) + 'Z"/>';
+      return d;
+    }
+    function merlons(x0, x1, y) {
+      var d = "";
+      for (var x = x0; x < x1 - 4; x += 14) d += "M" + x + " " + y + "h8v-10h-8Z";
+      return '<path' + cls(k("s-body")) + ' d="' + d + '"/>';
+    }
+    function tower(cx, top, w, roofH, flag) {
+      var x = cx - w / 2, t = '<rect' + cls(k("s-body")) + ' x="' + x + '" y="' + top + '" width="' + w + '" height="' + (600 - top) + '"/>';
+      if (!mono) t += '<rect class="s-lit" x="' + cx + '" y="' + top + '" width="' + w / 2 + '" height="' + (600 - top) + '"/>' +
+        '<rect class="s-dim" x="' + x + '" y="' + top + '" width="' + n(w * 0.18) + '" height="' + (600 - top) + '"/>';
+      t += '<rect' + cls(k("s-body")) + ' x="' + (x - 5) + '" y="' + (top - 6) + '" width="' + (w + 10) + '" height="10"/>';
+      t += roof(cx, top - 4, w, roofH);
+      if (flag) {
+        var fy = top - 4 - roofH + 2;
+        t += '<path' + cls(k("s-trim-line")) + ' d="M' + cx + " " + fy + 'v-46"/>' +
+          '<path' + cls(k("s-flag")) + ' d="M' + cx + " " + (fy - 46) + "q" + 14 * flag + " -6 " + 28 * flag + " 2q" + (-12 * flag) + " 6 " + (-28 * flag) + ' 12Z"/>';
+      }
+      return t;
+    }
+    function turret(cx, top, w, h) {
+      return '<path' + cls(k("s-body")) + ' d="M' + (cx - w / 2) + " " + (top + h) + "h" + w + "l-" + w / 2 + ' 22Z"/>' +
+        '<rect' + cls(k("s-body")) + ' x="' + (cx - w / 2) + '" y="' + top + '" width="' + w + '" height="' + h + '"/>' + roof(cx, top, w, n(w * 1.7));
+    }
+    function win(x, y, w, h, lit) {
+      var c = mono || (lit ? "s-win" : "s-dark-win");
+      var halo = lit && !mono ? '<circle class="s-win-halo" cx="' + n(x + w / 2) + '" cy="' + n(y + h / 2) + '" r="16"/>' : "";
+      return halo + '<rect' + cls(c) + ' x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + w / 2 + '"/>';
+    }
+    // the rock it stands on, low walls with battlements
+    s += '<path' + cls(k("s-rock")) + ' d="M880 640Q900 600 950 598L1380 596Q1420 610 1440 640Z"/>';
+    s += '<rect' + cls(k("s-body")) + ' x="900" y="520" width="90" height="80"/>' + merlons(900, 990, 520);
+    s += '<rect' + cls(k("s-body")) + ' x="1290" y="490" width="80" height="110"/>' + merlons(1290, 1370, 490);
+    // towers and the keep
+    s += tower(1005, 410, 62, 120, -1) + tower(1272, 392, 70, 130) + tower(1340, 470, 36, 60) + tower(1140, 300, 124, 160, 1);
+    // the keep's half-timbered top storey
+    s += '<rect' + cls(k("s-timber")) + ' x="1078" y="300" width="124" height="58"/>';
+    if (!mono) s += '<path class="s-beams" d="M1078 300h124M1078 358h124M1100 300v58M1140 300v58M1180 300v58M1100 300l40 58M1140 300l40 58M1180 300l22 30"/>';
+    // hanging turrets
+    s += turret(1074, 380, 26, 46) + turret(1210, 430, 24, 40) + turret(1238, 300, 22, 34);
+    // the gatehouse
+    s += '<rect' + cls(k("s-body")) + ' x="1092" y="528" width="98" height="72"/>' + merlons(1092, 1190, 528);
+    s += '<path' + cls(k("s-gate")) + ' d="M1118 600v-34q0-22 23-34q23 12 23 34v34Z"/>';
+    if (!mono) s += '<path class="s-grille" d="M1124 600v-30M1131 600v-34M1141 600v-38M1151 600v-34M1158 600v-30"/>';
+    // windows and arrow slits
+    [[1104, 380, 1], [1128, 380, 0], [1152, 380, 1], [1176, 380, 0], [1110, 430, 0], [1150, 440, 1], [1124, 480, 1], [1170, 480, 0]]
+      .forEach(function (o) { s += win(o[0], o[1], 10, 20, o[2]); });
+    [[994, 450, 1], [1012, 450, 0], [1000, 500, 0], [1262, 430, 1], [1280, 430, 1], [1268, 490, 0], [1306, 520, 1], [1334, 500, 0], [918, 550, 0], [950, 550, 1]]
+      .forEach(function (o) { s += win(o[0], o[1], 9, 17, o[2]); });
+    [[1003, 545], [1270, 545], [1338, 520], [1205, 455], [1072, 400]].forEach(function (o) {
+      s += '<rect' + cls(k("s-dark-win")) + ' x="' + o[0] + '" y="' + o[1] + '" width="3" height="14"/>';
     });
     return s;
   }
 
   function hero() {
-    var r = rng(11), i, s = "";
-    s += '<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">';
-    // stars, kept to the right half so the title has clear sky
-    s += '<g fill="#f4ecd0">';
-    for (i = 0; i < 80; i++) {
-      s += '<circle cx="' + Math.round(760 + r() * 840) + '" cy="' + Math.round(30 + r() * 420) + '" r="' + n(0.6 + r() * 1.5) + '" opacity="' + n(0.35 + r() * 0.6) + '"/>';
+    var r = rng(7), i, id = "sc" + (++sid), s = "";
+    s += '<svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false"><defs>' +
+      '<linearGradient id="' + id + 'sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="s-sky0"/><stop offset=".6" class="s-sky1"/><stop offset="1" class="s-sky2"/></linearGradient>' +
+      '<linearGradient id="' + id + 'wt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="s-water0"/><stop offset=".4" class="s-water1"/><stop offset="1" class="s-water2"/></linearGradient>' +
+      '<radialGradient id="' + id + 'gl"><stop offset="0" class="s-glow"/><stop offset="1" class="s-glow-out"/></radialGradient>' +
+      '<linearGradient id="' + id + 'fd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>' +
+      '<mask id="' + id + 'rf" maskUnits="userSpaceOnUse" x="0" y="0" width="1600" height="900"><rect y="640" width="1600" height="260" fill="url(#' + id + 'fd)"/></mask>' +
+      '<linearGradient id="' + id + 'sh" x1="0" x2="1"><stop offset="0" class="s-shade" stop-opacity=".9"/><stop offset=".55" class="s-shade" stop-opacity=".4"/><stop offset="1" class="s-shade" stop-opacity="0"/></linearGradient></defs>';
+    s += '<rect width="1600" height="900" fill="url(#' + id + 'sky)"/>';
+    // the moon at dusk, a pale sun in the morning
+    s += '<circle cx="1180" cy="250" r="330" fill="url(#' + id + 'gl)"/><circle class="s-disc" cx="1180" cy="250" r="104"/>';
+    s += '<path class="s-hill-far" d="M600 640Q760 510 900 560T1250 510T1600 560V640Z"/>';
+    s += '<path class="s-hill-near" d="M0 640Q200 560 420 600T820 580V640Z"/>';
+    s += castle();
+    s += '<rect y="638" width="1600" height="262" fill="url(#' + id + 'wt)"/>';
+    s += '<g mask="url(#' + id + 'rf)"><g class="s-refl-g" transform="translate(0 1278) scale(1 -1)">' + castle("s-refl") + "</g></g>";
+    // the stone causeway to the gate
+    s += '<path class="s-bridge" d="M380 900Q820 700 1080 640L1200 640Q1000 730 820 900Z"/>';
+    s += '<path class="s-edge" d="M380 900Q820 700 1080 640M0 680H1600"/>';
+    // drifting mist
+    s += '<g class="s-mist">';
+    for (i = 0; i < 7; i++) {
+      s += '<ellipse class="s-fog" cx="' + Math.round(600 + r() * 1000) + '" cy="' + (400 + i * 55) + '" rx="' + Math.round(420 + r() * 300) +
+        '" ry="' + Math.round(22 + r() * 20) + '" opacity="' + n(0.75 + r() * 0.5) + '" style="animation-delay:-' + n(r() * 30) + 's"/>';
     }
     s += "</g>";
-    // moon
-    s += '<circle cx="1300" cy="270" r="170" fill="#f4ecd0" opacity=".02"/><circle cx="1300" cy="270" r="96" fill="#f4ecd0" opacity=".045"/>';
-    s += '<circle cx="1300" cy="270" r="54" fill="#f2e9c9"/><circle cx="1284" cy="258" r="11" fill="#e3d8b2"/><circle cx="1316" cy="286" r="7" fill="#e3d8b2"/>';
-    // far mountains, low on the left
-    s += '<path d="M0 900V652L120 632 260 656 420 614 560 642 700 596 820 522 900 470 980 520 1060 452 1150 502 1240 432 1340 492 1450 440 1600 500V900z" fill="#1b3540"/>';
-    s += '<path d="M900 470l-34 32 20-4zM1060 452l-28 30 18-3zM1240 432l-36 38 22-6zM1450 440l-30 28 20-4z" fill="#2b4b54"/>';
-    s += '<ellipse cx="900" cy="640" rx="900" ry="34" fill="#cfe0d6" opacity=".07"/>';
-    // the castle hill, the castle and the road up to it
-    s += '<path d="M640 900V722C760 680 880 612 980 600C1060 590 1140 600 1220 630C1330 670 1460 700 1600 700V900z" fill="#13292a"/>';
-    s += castle();
-    s += '<path d="M1040 608C1000 650 1120 700 1010 760S820 840 760 905" fill="none" stroke="#e3c48a" stroke-width="7" stroke-linecap="round" opacity=".2"/>';
-    s += '<ellipse cx="1150" cy="768" rx="640" ry="24" fill="#cfe0d6" opacity=".06"/>';
-    // three rows of forest, kept low on the left under the title
-    s += '<path fill="#10251f" d="' + pines(r, -20, 1620, 790, [18, 34], function (x) { return x < 720 ? 70 : 112; }) + '"/>';
-    s += '<path fill="#0b1c17" d="' + pines(r, -20, 1620, 846, [26, 48], function (x) { return x < 720 ? 92 : x > 1350 ? 200 : 140; }) + '"/>';
-    s += '<path fill="#06110d" d="' + pines(r, -30, 1640, 912, [40, 70], function (x) { return x < 720 ? 108 : x > 1390 ? 370 : 168; }) + '"/>';
-    // fireflies
-    s += '<g fill="#f7c86a">';
-    for (i = 0; i < 30; i++) {
-      var fx = Math.round(60 + r() * 1500), fy = Math.round(660 + r() * 220);
-      s += '<g class="ff" style="animation-delay:-' + n(r() * 6) + "s;animation-duration:" + n(2.6 + r() * 3.4) + 's">' +
-        '<circle cx="' + fx + '" cy="' + fy + '" r="9" opacity=".18"/><circle cx="' + fx + '" cy="' + fy + '" r="' + n(1.8 + r() * 1.4) + '"/></g>';
-    }
-    s += "</g></svg>";
-    return s;
+    // a soft wash behind the title
+    s += '<rect class="s-wash" width="840" height="900" fill="url(#' + id + 'sh)"/>';
+    return s + "</svg>";
   }
 
-  /* ---------- Bands of forest ---------- */
+  /* ---------- Bands under page headers and above the footer ---------- */
 
   function strip(kind) {
     var r = rng(kind === "footer" ? 5 : 23), s;
     if (kind === "footer") {
-      s = '<svg viewBox="0 0 1600 90" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">';
-      s += '<path fill="#1c3b2e" d="' + pines(r, -20, 1620, 92, [16, 30], function () { return 58; }) + '"/>';
-      s += '<path fill="#08130e" d="' + pines(r, -20, 1620, 94, [22, 40], function () { return 44; }) + '"/>';
+      s = '<svg class="scene" viewBox="0 0 1600 90" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">';
+      s += '<path class="s-foot-far" d="M0 90V52Q200 30 420 46T860 40T1300 34T1600 44V90Z"/>';
+      s += '<path class="s-foot-near" d="' + pines(r, -20, 1620, 94, [22, 40], function () { return 40; }) + 'M0 90V70Q400 60 800 72T1600 66V90Z"/>';
       return s + "</svg>";
     }
-    s = '<svg viewBox="0 0 1600 200" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">';
-    s += '<path d="M0 200V140L150 118 300 136 460 96 600 124 760 84 900 118 1050 70 1200 112 1360 80 1600 118V200z" fill="#1b3540"/>';
-    s += '<path fill="#10251f" d="' + pines(r, -20, 1620, 172, [16, 30], function () { return 60; }) + '"/>';
-    s += '<path fill="#06110d" d="' + pines(r, -20, 1620, 204, [24, 46], function (x) { return x > 1300 ? 120 : 76; }) + '"/>';
+    // inner pages: misty hills, a far castle, the mist settling onto the page
+    s = '<svg class="scene" viewBox="0 0 1600 200" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false">';
+    s += '<path class="s-hill-far" d="M0 200V128Q220 96 460 116T920 98T1380 104T1600 92V200Z"/>';
+    s += '<g class="s-body"><path d="M1290 110V64h12v-14l10-28 10 28v14h12v46Z"/><path d="M1270 110V80l8-20 8 20v30Z"/><path d="M1340 110V74l7-18 7 18v36Z"/></g>';
+    s += '<rect class="s-win" x="1310" y="72" width="4" height="8" rx="2"/>';
+    s += '<path class="s-hill-near" d="M0 200V150Q300 126 620 144T1240 132T1600 142V200Z"/>';
+    s += '<ellipse class="s-fog" cx="900" cy="150" rx="900" ry="26"/>';
+    s += '<path class="s-page" d="M0 200V176Q400 160 800 172T1600 168V200Z"/>';
     return s + "</svg>";
   }
 
@@ -163,6 +210,9 @@
     if (genre === "dark") {
       s += '<mask id="' + id + 'm"><rect width="' + W + '" height="' + H + '" fill="#fff"/><circle cx="' + n(W * 0.78 + 9 * u) + '" cy="' + n(H * 0.22 - 5 * u) + '" r="' + n(18 * u) + '" fill="#000"/></mask>';
     }
+    // haze over the horizon: the same mist as the castle scene
+    s += '<linearGradient id="' + id + 'h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3e9f0" stop-opacity="0"/>' +
+      '<stop offset=".55" stop-color="#f3e9f0" stop-opacity=".22"/><stop offset="1" stop-color="#f3e9f0" stop-opacity="0"/></linearGradient>';
     s += "</defs>";
     s += '<rect width="' + W + '" height="' + H + '" fill="url(#' + id + ')"/>';
 
@@ -202,6 +252,13 @@
       }
       s += '<path d="' + ridge(pts, H + 2) + '" fill="' + fill + '"/>';
       if (k === 1) s += landmark(genre, mark[0], mark[1], u, fill);
+      // a band of mist in front of the far and the middle layer
+      if (k < 2) {
+        s += '<ellipse cx="' + n(W * (0.3 + r() * 0.4)) + '" cy="' + n(base + amp * 0.4) + '" rx="' + n(W * 0.62) + '" ry="' + n((9 - k * 2) * u) +
+          '" fill="#f3e9f0" opacity="' + (k ? 0.13 : 0.18) + '"/>';
+        s += '<ellipse cx="' + n(W * (0.1 + r() * 0.3)) + '" cy="' + n(base + amp * 0.9) + '" rx="' + n(W * 0.4) + '" ry="' + n(5 * u) + '" fill="#f3e9f0" opacity=".1"/>';
+      }
+      if (k === 0) s += '<rect y="' + n(H * 0.36) + '" width="' + W + '" height="' + n(H * 0.42) + '" fill="url(#' + id + 'h)"/>';
     });
 
     // trees on the nearest layer
