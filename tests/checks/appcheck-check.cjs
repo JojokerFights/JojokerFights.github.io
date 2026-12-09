@@ -75,7 +75,7 @@ async function visit(browser, { host = "jojoing.test", page = "index.html", conf
     check("home: no CSP errors", !s.csp.length, s.csp.join(" | "));
     check("home: no page errors", !s.errors.length, s.errors.join(" | "));
 
-    s = await visit(browser, { page: "story.html#story-1", wait: 4000 });
+    s = await visit(browser, { page: "story.html#story-101", wait: 4000 });
     check("story (full Firestore): channel carries the token", s.tokens.length > 0 && s.tokens.every((t) => t === "stub-appcheck-token"), JSON.stringify(s.tokens));
     check("story: no CSP or page errors", !s.csp.length && !s.errors.length, s.csp.concat(s.errors).join(" | "));
 

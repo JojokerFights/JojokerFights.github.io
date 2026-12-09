@@ -126,12 +126,12 @@ async function put(p, id, fields) {
 try {
   // What a reader could write before the rules checked ids: a comment whose id breaks out of the attribute.
   await put("comments", EVIL, {
-    thread: { stringValue: "story-1" }, parent: { nullValue: null }, uid: { stringValue: "u1" }, name: { stringValue: "Злодей" },
+    thread: { stringValue: "story-101" }, parent: { nullValue: null }, uid: { stringValue: "u1" }, name: { stringValue: "Злодей" },
     avatar: { stringValue: "sigil-1" }, photoURL: { nullValue: null }, text: { stringValue: "наведи на меня" }, createdAt: ts,
     likedBy: { arrayValue: {} }, hidden: { booleanValue: false }, deleted: { booleanValue: false }
   });
   const page = await newPage();
-  await page.goto(BASE + "story.html#story-1");
+  await page.goto(BASE + "story.html#story-101");
   await page.waitForSelector("#thread .c-list, #thread .c-empty", { timeout: 15000 });
   await page.waitForTimeout(1500);
   const injected = await page.evaluate(() => document.querySelectorAll("#thread [onmouseover]").length);

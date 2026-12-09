@@ -361,7 +361,6 @@ input:focus, select:focus { outline: none; border-color: var(--forest); box-shad
 .story-text p { margin: 0 0 1.1em; }
 .story-text p:first-child::first-letter { float: inline-start; font: 700 3.6em/.8 var(--display); color: var(--glow-ink); margin-block-start: .08em; margin-inline-end: .1em; }
 .ornament { display: block; width: 140px; margin: 36px auto 24px; color: var(--glow); }
-.sample-note { color: var(--muted); font-size: .95rem; text-align: center; max-width: 560px; margin: 0 auto; }
 .pager { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-top: 40px; }
 .pager a { display: grid; gap: 4px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r); text-decoration: none; color: var(--ink); background: var(--surface); }
 .pager a:hover { border-color: var(--forest); color: var(--ink); }

@@ -127,7 +127,7 @@ try {
   /* ---------- A visitor ---------- */
   const alice = await newPage();
   globalThis.dumpPage = alice;
-  await alice.goto(BASE + "story.html#story-1");
+  await alice.goto(BASE + "story.html#story-101");
   await check("visitor sees a sign-in button", async () => {
     await alice.waitForSelector("[data-account] [data-act=signin]", { timeout: 15000 });
   });
@@ -136,11 +136,11 @@ try {
     await alice.waitForSelector("#thread .c-empty:text('Пока никто не написал')");
   });
   await check("story like is a live button with 0", async () => {
-    const txt = await alice.textContent("[data-like-story=story-1]");
+    const txt = await alice.textContent("[data-like-story=story-101]");
     assert(txt.trim() === "0", "got " + txt);
   });
   await check("visitor liking opens sign-in", async () => {
-    await alice.click("[data-like-story=story-1]");
+    await alice.click("[data-like-story=story-101]");
     await alice.waitForSelector(".modal[open] h2:text('Вход')");
     await shot(alice, "01-signin");
     await alice.keyboard.press("Escape");
@@ -207,18 +207,18 @@ try {
     // The button is disabled while the like is saved; click waits until it is enabled again.
     await alice.click("#thread .c-like");
     await alice.waitForSelector("#thread .c-like[aria-pressed=false]:not([disabled])");
-    await alice.click("[data-like-story=story-1]");
-    await alice.waitForSelector("[data-like-story=story-1][aria-pressed=true]");
-    await alice.click("[data-like-story=story-1]");
-    await alice.waitForSelector("[data-like-story=story-1][aria-pressed=false]:not([disabled])");
+    await alice.click("[data-like-story=story-101]");
+    await alice.waitForSelector("[data-like-story=story-101][aria-pressed=true]");
+    await alice.click("[data-like-story=story-101]");
+    await alice.waitForSelector("[data-like-story=story-101][aria-pressed=false]:not([disabled])");
   });
   await check("like the story", async () => {
-    await alice.click("[data-like-story=story-1]");
-    await alice.waitForSelector("[data-like-story=story-1][aria-pressed=true]:text('1')");
-    const doc = await getDoc("stories/story-1");
+    await alice.click("[data-like-story=story-101]");
+    await alice.waitForSelector("[data-like-story=story-101][aria-pressed=true]:text('1')");
+    const doc = await getDoc("stories/story-101");
     assert(doc && doc.likes.integerValue === "1" && !doc.likedBy, "count stored: " + JSON.stringify(doc));
     const lists = await listDocs("likes");
-    assert(lists.length === 1 && JSON.stringify(lists[0].stories) === '["story-1"]', "reader's list: " + JSON.stringify(lists));
+    assert(lists.length === 1 && JSON.stringify(lists[0].stories) === '["story-101"]', "reader's list: " + JSON.stringify(lists));
     // who liked is private: a visitor's page reads the count, never the list
     const peek = (await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/likes/${lists[0].id}`)).status;
     assert(peek === 403, "likes list hidden from others: " + peek);
@@ -237,7 +237,7 @@ try {
 
   /* ---------- A second reader replies ---------- */
   const bob = await newPage();
-  await bob.goto(BASE + "story.html#story-1");
+  await bob.goto(BASE + "story.html#story-101");
   await bob.waitForSelector("[data-account] [data-act=signin]", { timeout: 15000 });
   await check("second reader signs up and replies", async () => {
     await signUp(bob, "Боб", "bob@example.com", "secret456");
@@ -260,7 +260,7 @@ try {
     const acts = await bob.$$eval("#thread .c-list > .c-item > .c-body .c-act", (b) => b.map((x) => x.textContent));
     assert(!acts.includes("Изменить") && !acts.includes("Удалить"), acts.join(","));
   });
-  await check("story-2 has its own thread", async () => {
+  await check("story-102 has its own thread", async () => {
     await bob.click(".pager .next");
     await bob.waitForSelector("#thread .c-empty:text('Пока никто не написал')");
     await bob.goBack();
@@ -330,7 +330,7 @@ try {
     await bob.waitForSelector("[data-account] .account-badge:text('1')");
     await bob.click("[data-account] .account-btn");
     await bob.click(".modal .report-item a[data-focus]");
-    await bob.waitForURL(/story\.html#story-1$/);
+    await bob.waitForURL(/story\.html#story-101$/);
     await bob.waitForSelector("#thread .c-item.c-flash");
     await bob.click("#thread .c-list > .c-item > .c-body [data-c=hide]");
     await alice.waitForSelector("#thread .c-gone:text('Комментарий скрыт модератором.')");
@@ -431,7 +431,7 @@ try {
     assert(!(await bob.$("#thread .c-text:text('Последнее слово')")), "comment gone for others");
     const left = (await listComments()).filter((c) => c.uid && c.text && c.name === "Алиса Лесная");
     assert(left.length === 0, "no text left: " + JSON.stringify(left));
-    const like = await getDoc("stories/story-1");
+    const like = await getDoc("stories/story-101");
     assert(like.likes.integerValue === "0", "story like removed: " + JSON.stringify(like));
     assert((await listDocs("likes")).length === 0, "like list deleted");
   });
@@ -454,7 +454,7 @@ try {
     bob.on("request", log);
     await bob.goto(BASE + "index.html");
     await bob.waitForSelector("[data-account] .account-btn");
-    await bob.goto(BASE + "story.html#story-1");
+    await bob.goto(BASE + "story.html#story-101");
     await bob.waitForSelector("#thread .c-composer");
     bob.off("request", log);
     assert(files.join(",") === "firebase-firestore-lite,firebase-firestore", files.join(","));
@@ -475,7 +475,7 @@ try {
 
   /* ---------- Phone and dark theme ---------- */
   const phone = await newPage({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
-  await phone.goto(BASE + "story.html#story-1");
+  await phone.goto(BASE + "story.html#story-101");
   await check("phone header and thread", async () => {
     await phone.waitForSelector("[data-account] [data-act=signin]", { timeout: 15000 });
     await phone.waitForSelector("#thread .c-replies");
