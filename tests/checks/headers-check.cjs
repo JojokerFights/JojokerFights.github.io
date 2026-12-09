@@ -26,6 +26,18 @@ const WANT = {
     }
     console.log(String(res.status).padEnd(4), page.padEnd(16), row.join(" | "));
   }
+  // long browser cache for fonts and versioned css/js (cloudflare/cache.md)
+  const html = await (await fetch(BASE + "/")).text();
+  const css = (html.match(/css\/style\.css\?v=[\w]+/) || [])[0];
+  const maxAge = (h) => Number(((h || "").match(/max-age=(\d+)/) || [])[1] || 0);
+  for (const file of ["/fonts/alegreya-cyrillic.woff2", css ? "/" + css : null]) {
+    if (!file) { problems.push("no versioned css/style.css?v=… link on the home page"); continue; }
+    const res = await fetch(BASE + file);
+    const age = maxAge(res.headers.get("cache-control"));
+    const good = res.status === 200 && age >= 30 * 86400;
+    console.log(String(res.status).padEnd(4), file.padEnd(32), (good ? "ok " : "NO ") + "cache-control: " + (res.headers.get("cache-control") || "(missing)"));
+    if (!good) problems.push(`${file}: browser cache ${age}s, expected 30 days or more`);
+  }
   const http = BASE.replace(/^https:/, "http:");
   if (http !== BASE) {
     const r = await fetch(http + "/", { redirect: "manual" }).catch((e) => ({ status: 0, headers: new Headers(), e }));
