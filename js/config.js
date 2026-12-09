@@ -33,7 +33,7 @@ window.JOJO_CONFIG = {
     appId: "1:475184734405:web:bd0af0cb86dea76d2dd0ac",
     appCheck: {
       provider: "enterprise",
-      siteKey: ""
+      siteKey: "6Ld7BUMuAAAAAKnVPHK0DrS2IDsUGGKOQbymes5p"
     }
   }
 };

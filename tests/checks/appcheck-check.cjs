@@ -11,9 +11,11 @@ const SITE = path.resolve(process.env.SITE || path.join(__dirname, "..", ".."));
 const SDK_DIR = path.join(__dirname, "..", "node_modules", "firebase");
 const PORT = 8773;
 
-const baseConfig = fs.readFileSync(path.join(SITE, "js/config.js"), "utf8").replace(/projectId: "[^"]*"/, 'projectId: "demo-check"');
-const withKey = baseConfig.replace(/siteKey: "[^"]*"/, 'siteKey: "test-site-key"');
-if (withKey === baseConfig) { console.log("FAIL js/config.js has no firebase.appCheck.siteKey"); process.exit(1); }
+const siteConfig = fs.readFileSync(path.join(SITE, "js/config.js"), "utf8").replace(/projectId: "[^"]*"/, 'projectId: "demo-check"');
+if (!/siteKey: "[^"]*"/.test(siteConfig)) { console.log("FAIL js/config.js has no firebase.appCheck.siteKey"); process.exit(1); }
+// The same config with a stub key, and with none (App Check off), whatever the real key is.
+const withKey = siteConfig.replace(/siteKey: "[^"]*"/, 'siteKey: "test-site-key"');
+const baseConfig = siteConfig.replace(/siteKey: "[^"]*"/, 'siteKey: ""');
 
 // Enough of grecaptcha.enterprise for the SDK: ready, an invisible widget, execute.
 const RECAPTCHA = 'var cbs=[];window.grecaptcha={enterprise:{ready:function(cb){setTimeout(cb,50)},render:function(el,o){cbs.push(o.callback);return 0},execute:function(){cbs.forEach(function(c){c()});return Promise.resolve("rc-token")}}};';
