@@ -117,6 +117,16 @@
               </div>
             </fieldset>
 
+            <fieldset class="tf-source tf-ai">
+              <legend data-i18n="add.ai">Участие ИИ</legend>
+              <p class="field-hint" data-i18n="add.aiHint">Истории, написанные с помощью нейросетей, публикуются с меткой «ИИ» и попадают в раздел «ИИ-истории». Скрывать участие ИИ нельзя.</p>
+              <div class="tf-types">
+                <label class="tf-type"><input type="radio" name="ai" value="no"><span><b data-i18n="add.aiNo">Без ИИ</b><small data-i18n="add.aiNoHint">Текст написан человеком, ИИ разве что проверял опечатки</small></span></label>
+                <label class="tf-type"><input type="radio" name="ai" value="yes"><span><b data-i18n="add.aiYes">С помощью ИИ</b><small data-i18n="add.aiYesHint">Нейросеть писала текст целиком или частями</small></span></label>
+              </div>
+              <p class="field-hint" data-ai-locked hidden data-i18n="add.aiLocked">У опубликованной истории стоит метка «ИИ», правка её не снимает. Если метка ошибочна, напишите модератору.</p>
+            </fieldset>
+
             <label class="check"><input type="checkbox" name="rights"> <span data-i18n-html="add.rights">Я могу публиковать этот текст: он мой, народный или я указал(а) источник, и я согласен(на) с <a href="rules.html" target="_blank">правилами</a>.</span></label>
 
             <p class="form-error" role="alert" data-error></p>
@@ -146,6 +156,7 @@
           <ol>
             <li data-i18n="add.how1">Войдите на сайт и подтвердите email.</li>
             <li data-i18n="add.how2">Заполните форму и обязательно укажите источник.</li>
+            <li data-i18n="add.howAi">Отметьте, писали ли вы историю с помощью ИИ. Такие истории выходят с меткой «ИИ», скрывать участие нейросети нельзя.</li>
             <li data-i18n="add.how3">Модератор прочитает историю и опубликует её или объяснит, что поправить.</li>
             <li data-i18n="add.how4">Опубликованную историю можно изменить, правка тоже пройдёт проверку. Пока её проверяют, читатели видят прежний текст.</li>
           </ol>

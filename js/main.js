@@ -333,7 +333,7 @@
     return {
       key: "tale-" + d.id, id: d.id, tale: true, full: full, seed: taleSeed(d.id), lang: d.lang, genre: d.genre,
       date: isoDay(published), time: published, minutes: Math.max(1, Math.round(words / 180)), likes: 0,
-      uid: d.uid, sourceType: d.sourceType || "own", sourceNote: d.sourceNote || "",
+      uid: d.uid, sourceType: d.sourceType || "own", sourceNote: d.sourceNote || "", ai: d.ai === true,
       ru: { title: d.title, author: d.authorName, text: d.summary, body: paragraphs }
     };
   }
@@ -353,10 +353,14 @@
     return story.tale ? '<span class="lang-badge" lang="' + story.lang + '" title="' + esc(t("lang." + story.lang)) + '">' + LANG_LABEL[story.lang] + "</span>"
       : '<span class="lang-badge">' + esc(t("badge.classic")) + "</span>";
   }
+  // Stories written with the help of AI carry a mark wherever they are listed.
+  function aiBadge(story) {
+    return story.ai ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "";
+  }
   function cardHTML(story) {
     return '<a class="card" href="story.html#' + story.key + '">' +
       '<div class="card-art">' + (ART ? ART.cover(story.genre, story.seed, 400, 220) : "") + "</div>" +
-      '<div class="card-body"><span class="card-tags"><span class="genre g-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</span>" + langBadge(story) + "</span>" +
+      '<div class="card-body"><span class="card-tags"><span class="genre g-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</span>" + langBadge(story) + aiBadge(story) + "</span>" +
       "<h3" + langAttrs(story) + ">" + esc(field(story, "title")) + "</h3><p" + langAttrs(story) + ">" + esc(field(story, "text")) + "</p>" + metaHTML(story) + "</div></a>";
   }
   function newestFirst(a, b) { return localDate(b.date) - localDate(a.date) || (b.time || 0) - (a.time || 0); }
@@ -380,6 +384,16 @@
     "long": function (a, b) { return b.minutes - a.minutes; }
   };
   var GENRES = ["epic", "fairy", "dark", "myth"];
+  // Catalog sections: every story, only those written with AI, only those without.
+  var SECTIONS = ["all", "ai", "human"];
+  // The address keeps the section and the genre: #genre-epic, #ai, #ai-genre-epic, #human…
+  function parseHash(hash) {
+    var m = String(hash).match(/^#(?:(ai|human)(?:-|$))?(?:genre-(\w+))?$/) || [];
+    return { section: m[1] || "all", genre: GENRES.indexOf(m[2]) >= 0 ? m[2] : "all" };
+  }
+  function inSection(story, section) {
+    return section === "all" || (section === "ai") === !!story.ai;
+  }
 
   function normalize(s) { return String(s).toLowerCase().replace(/ё/g, "е").trim(); }
 
@@ -390,6 +404,8 @@
     var clear = document.querySelector(".search .clear");
     var sortSel = document.querySelector("#story-sort");
     var chipsBox = document.querySelector("[data-chips]");
+    var sectionsBox = document.querySelector("[data-sections]");
+    var aiNote = document.querySelector("[data-ai-note]");
     var line = document.querySelector("[data-results]");
     var empty = document.querySelector("[data-empty]");
     var langSel = document.querySelector("#story-lang");
@@ -397,7 +413,8 @@
     // The genre lives in the address (#genre-epic); a search typed on the home
     // page arrives through sessionStorage, the chosen sort is kept there too.
     var params = new URLSearchParams(location.search);
-    var hashGenre = (location.hash.match(/^#genre-(\w+)$/) || [])[1];
+    var fromHash = parseHash(location.hash);
+    var hashGenre = fromHash.genre !== "all" ? fromHash.genre : null;
     var handoff = "", savedSort = null, savedLang = null;
     try {
       handoff = sessionStorage.getItem("jojo-q") || "";
@@ -411,6 +428,7 @@
       q: params.get("q") || handoff,
       genre: GENRES.indexOf(genre0) >= 0 ? genre0 : "all",
       sort: SORTS[sort0] ? sort0 : "new",
+      section: fromHash.section,
       lang: LANGS.indexOf(savedLang) >= 0 ? savedLang : "all"
     };
     input.value = state.q;
@@ -428,14 +446,26 @@
         sessionStorage.setItem("jojo-sort", state.sort);
         sessionStorage.setItem("jojo-text-lang", state.lang);
       } catch (e) { /* storage unavailable */ }
-      var target = location.pathname + langQuery() + (state.genre !== "all" ? "#genre-" + state.genre : "");
+      var parts = (state.section !== "all" ? [state.section] : []).concat(state.genre !== "all" ? ["genre-" + state.genre] : []);
+      var target = location.pathname + langQuery() + (parts.length ? "#" + parts.join("-") : "");
       try { history.replaceState(null, "", target); } catch (e) { /* sandboxed frame */ }
     }
 
     function draw() {
       var q = normalize(state.q);
       // Classics are written in every language, so they pass any language filter.
-      var found = STORIES.filter(function (s) { return matches(s, q) && (state.lang === "all" || !s.tale || s.lang === state.lang); });
+      var searched = STORIES.filter(function (s) { return matches(s, q) && (state.lang === "all" || !s.tale || s.lang === state.lang); });
+      var found = searched.filter(function (s) { return inSection(s, state.section); });
+
+      if (sectionsBox) {
+        sectionsBox.innerHTML = SECTIONS.map(function (k) {
+          var num = searched.filter(function (s) { return inSection(s, k); }).length;
+          var mark = k === "ai" ? '<span class="ai-badge" aria-hidden="true">' + esc(t("ai.badge")) + "</span>" : "";
+          return '<button class="section-tab" type="button" data-section="' + k + '" aria-pressed="' + (state.section === k) + '">' + mark +
+            esc(t("ai.section." + k)) + '<span class="count">' + num + "</span></button>";
+        }).join("");
+      }
+      if (aiNote) aiNote.hidden = state.section !== "ai";
       var shown = found.filter(function (s) { return state.genre === "all" || s.genre === state.genre; }).sort(SORTS[state.sort]);
 
       chipsBox.innerHTML = ["all"].concat(GENRES).map(function (g) {
@@ -459,6 +489,12 @@
     clear.addEventListener("click", function () { input.value = ""; state.q = ""; draw(); input.focus(); });
     sortSel.addEventListener("change", function () { state.sort = sortSel.value; draw(); });
     if (langSel) langSel.addEventListener("change", function () { state.lang = langSel.value; draw(); });
+    if (sectionsBox) sectionsBox.addEventListener("click", function (e) {
+      var tab = e.target.closest(".section-tab");
+      if (!tab) return;
+      state.section = tab.getAttribute("data-section");
+      draw();
+    });
     chipsBox.addEventListener("click", function (e) {
       var chip = e.target.closest(".chip");
       if (!chip) return;
@@ -467,15 +503,16 @@
     });
     document.querySelectorAll("[data-reset]").forEach(function (b) {
       b.addEventListener("click", function () {
-        state = { q: "", genre: "all", sort: state.sort, lang: "all" };
+        state = { q: "", genre: "all", sort: state.sort, lang: "all", section: "all" };
         input.value = "";
         if (langSel) langSel.value = "all";
         draw();
       });
     });
     window.addEventListener("hashchange", function () {
-      var g = (location.hash.match(/^#genre-(\w+)$/) || [])[1];
-      state.genre = GENRES.indexOf(g) >= 0 ? g : "all";
+      var h = parseHash(location.hash);
+      state.genre = h.genre;
+      state.section = h.section;
       draw();
     });
     document.addEventListener("jojo:lang", draw);
@@ -536,6 +573,11 @@
       if (viewer.uid && (viewer.uid === story.uid || viewer.admin)) {
         tools += '<button class="btn btn-quiet btn-sm" type="button" data-tale-remove="' + story.id + '">' + esc(t("tale.remove")) + "</button>";
       }
+      // a moderator marks a story written with AI that its author did not mark (or takes a wrong mark off)
+      if (viewer.admin) {
+        tools += '<button class="btn btn-quiet btn-sm" type="button" data-tale-ai="' + story.id + '" data-ai-to="' + !story.ai + '">' +
+          esc(t(story.ai ? "tale.aiUnmark" : "tale.aiMark")) + "</button>";
+      }
       if (viewer.uid !== story.uid) {
         tools += viewer.reported[story.id]
           ? '<span class="tale-reported">' + esc(t("c.reported")) + "</span>"
@@ -550,7 +592,8 @@
       if (!story) return;
       document.title = field(story, "title") + " — JoJo ING";
       box.querySelector("[data-genre-link]").innerHTML = '<span class="card-tags">' +
-        '<a class="genre g-' + story.genre + '" href="stories.html#genre-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</a>" + langBadge(story) + "</span>";
+        '<a class="genre g-' + story.genre + '" href="stories.html#genre-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</a>" + langBadge(story) +
+        (story.ai ? '<a class="ai-badge" href="stories.html#ai" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</a>" : "") + "</span>";
       var h1 = box.querySelector("h1"), text = box.querySelector("[data-text]");
       h1.textContent = field(story, "title");
       [h1, text].forEach(function (el) {
@@ -707,19 +750,22 @@
   /* ---------- Interest clubs ---------- */
   // Each club has its own comment thread "club-<id>" (the list is repeated in firestore.rules).
   // Names, descriptions and topics are in translations.js: club.<id>.name, .text, .t1–.t3.
-  // genre: the cover and the stories shown on the club page (null: no stories block).
+  // genre: the cover and the stories shown on the club page (null: no stories block);
+  // ai: the club page shows stories written with AI instead.
   var CLUBS = [
     { id: "epic", genre: "epic", art: "epic", seed: 11 },
     { id: "fairy", genre: "fairy", art: "fairy", seed: 12 },
     { id: "dark", genre: "dark", art: "dark", seed: 13 },
     { id: "myth", genre: "myth", art: "myth", seed: 14 },
-    { id: "writers", genre: null, art: "fairy", seed: 15 }
+    { id: "writers", genre: null, art: "fairy", seed: 15 },
+    { id: "ai", genre: null, ai: true, art: "dark", seed: 16 }
   ];
 
   function clubCardHTML(club) {
     return '<a class="card club-card" href="club.html#club-' + club.id + '">' +
       '<div class="card-art">' + (ART ? ART.cover(club.art, club.seed, 400, 220) : "") + "</div>" +
       '<div class="card-body">' + (club.genre ? '<span class="card-tags"><span class="genre g-' + club.genre + '">' + esc(t("genre." + club.genre)) + "</span></span>" : "") +
+      (club.ai ? '<span class="card-tags">' + aiBadge(club) + "</span>" : "") +
       "<h3>" + esc(t("club." + club.id + ".name")) + "</h3><p>" + esc(t("club." + club.id + ".text")) + "</p>" +
       '<div class="meta"><span class="club-go">' + esc(t("club.open")) + "</span></div></div></a>";
   }
@@ -761,10 +807,15 @@
         return "<li>" + esc(t("club." + club.id + "." + k)) + "</li>";
       }).join("");
       var storiesBox = box.querySelector("[data-club-stories-box]");
-      var picked = club.genre ? STORIES.filter(function (s) { return s.genre === club.genre; }).sort(function (a, b) { return b.likes - a.likes; }).slice(0, 3) : [];
+      var fits = club.genre ? function (s) { return s.genre === club.genre; } : club.ai ? function (s) { return s.ai; } : null;
+      var picked = fits ? STORIES.filter(fits).sort(function (a, b) { return b.likes - a.likes; }).slice(0, 3) : [];
       storiesBox.hidden = picked.length === 0;
       box.querySelector("[data-club-stories]").innerHTML = picked.map(cardHTML).join("");
-      if (club.genre) box.querySelector("[data-club-more]").setAttribute("href", "stories.html#genre-" + club.genre);
+      var more = box.querySelector("[data-club-more]");
+      if (fits) {
+        more.setAttribute("href", club.ai ? "stories.html#ai" : "stories.html#genre-" + club.genre);
+        more.textContent = t(club.ai ? "ai.allStories" : "club.moreStories");
+      }
       // community.js shows the comments of the thread named here
       var thread = document.querySelector("#thread");
       if (thread && thread.getAttribute("data-thread") !== "club-" + club.id) {
