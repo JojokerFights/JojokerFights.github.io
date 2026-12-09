@@ -650,3 +650,12 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .team-list { list-style: none; margin: 0 0 20px; padding: 0; }
 .team-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .team-add input { flex: 1; min-width: 0; }
+
+/* ---------- Interest clubs ---------- */
+.club-card .club-go { color: var(--forest); font-weight: 600; }
+.club-lead { color: var(--muted); font-size: 1.15rem; margin: 0; }
+.club-sub { margin: 36px 0 14px; }
+.club-topics { margin: 0; padding-inline-start: 1.2em; }
+.club-topics li { margin-bottom: 6px; }
+.club .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+.club-more { margin: 14px 0 0; }

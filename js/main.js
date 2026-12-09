@@ -48,6 +48,7 @@
   var NAV = [
     { href: "index.html", key: "nav.home", text: "Главная", page: "home" },
     { href: "stories.html", key: "nav.stories", text: "Истории", page: "stories" },
+    { href: "clubs.html", key: "nav.clubs", text: "Клубы", page: "clubs" },
     { href: "about.html", key: "nav.about", text: "О проекте", page: "about" },
     { href: "about.html#discussion", key: "nav.discussion", text: "Обсуждение", page: "" }
   ];
@@ -64,7 +65,7 @@
     if (!slot) return;
     var page = document.body.getAttribute("data-page");
     var links = NAV.map(function (item) {
-      var current = item.page && item.page === page ? ' aria-current="page"' : "";
+      var current = item.page && (item.page === page || (item.page === "clubs" && page === "club")) ? ' aria-current="page"' : "";
       return '<li><a href="' + item.href + '"' + current + ' data-i18n="' + item.key + '">' + item.text + "</a></li>";
     }).join("");
 
@@ -93,6 +94,7 @@
       "<ul>" +
       '<li><a href="stories.html" data-i18n="nav.stories">Истории</a></li>' +
       '<li><a href="add.html" data-i18n="footer.add">Добавить историю</a></li>' +
+      '<li><a href="clubs.html" data-i18n="nav.clubs">Клубы</a></li>' +
       '<li><a href="about.html" data-i18n="nav.about">О проекте</a></li>' +
       '<li><a href="rules.html" data-i18n="footer.rules">Правила сообщества</a></li>' +
       '<li><a href="privacy.html" data-i18n="footer.privacy">Конфиденциальность</a></li>' +
@@ -698,6 +700,80 @@
 
   /* ---------- Shared with community.js ---------- */
 
+  /* ---------- Interest clubs ---------- */
+  // Each club has its own comment thread "club-<id>" (the list is repeated in firestore.rules).
+  // Names, descriptions and topics are in translations.js: club.<id>.name, .text, .t1–.t3.
+  // genre: the cover and the stories shown on the club page (null: no stories block).
+  var CLUBS = [
+    { id: "epic", genre: "epic", art: "epic", seed: 11 },
+    { id: "fairy", genre: "fairy", art: "fairy", seed: 12 },
+    { id: "dark", genre: "dark", art: "dark", seed: 13 },
+    { id: "myth", genre: "myth", art: "myth", seed: 14 },
+    { id: "writers", genre: null, art: "fairy", seed: 15 }
+  ];
+
+  function clubCardHTML(club) {
+    return '<a class="card club-card" href="club.html#club-' + club.id + '">' +
+      '<div class="card-art">' + (ART ? ART.cover(club.art, club.seed, 400, 220) : "") + "</div>" +
+      '<div class="card-body">' + (club.genre ? '<span class="card-tags"><span class="genre g-' + club.genre + '">' + esc(t("genre." + club.genre)) + "</span></span>" : "") +
+      "<h3>" + esc(t("club." + club.id + ".name")) + "</h3><p>" + esc(t("club." + club.id + ".text")) + "</p>" +
+      '<div class="meta"><span class="club-go">' + esc(t("club.open")) + "</span></div></div></a>";
+  }
+
+  function initClubs() {
+    var box = document.querySelector("[data-clubs]");
+    if (!box) return;
+    function draw() { box.innerHTML = CLUBS.map(clubCardHTML).join(""); }
+    document.addEventListener("jojo:lang", draw);
+    draw();
+  }
+
+  function initClub() {
+    var box = document.querySelector("[data-club]");
+    if (!box) return;
+    var notFound = document.querySelector("[data-not-found]");
+    var cover = document.querySelector("[data-cover]");
+    var coverKey = "";
+
+    function current() {
+      var m = location.hash.match(/^#club-([a-z]+)$/);
+      return m ? CLUBS.filter(function (c) { return c.id === m[1]; })[0] || null : null;
+    }
+    function draw() {
+      var club = current();
+      box.hidden = !club;
+      notFound.hidden = !!club;
+      if (cover) cover.hidden = !club;
+      if (!club) { document.title = t("club.notFoundTitle") + " — JoJo ING"; return; }
+      var name = t("club." + club.id + ".name");
+      document.title = name + " — JoJo ING";
+      if (cover && ART && coverKey !== club.id) {
+        coverKey = club.id;
+        cover.innerHTML = ART.cover(club.art, club.seed, 1200, 360);
+      }
+      box.querySelector("[data-club-name]").textContent = name;
+      box.querySelector("[data-club-text]").textContent = t("club." + club.id + ".text");
+      box.querySelector("[data-club-topics]").innerHTML = ["t1", "t2", "t3"].map(function (k) {
+        return "<li>" + esc(t("club." + club.id + "." + k)) + "</li>";
+      }).join("");
+      var storiesBox = box.querySelector("[data-club-stories-box]");
+      var picked = club.genre ? STORIES.filter(function (s) { return s.genre === club.genre; }).sort(function (a, b) { return b.likes - a.likes; }).slice(0, 3) : [];
+      storiesBox.hidden = picked.length === 0;
+      box.querySelector("[data-club-stories]").innerHTML = picked.map(cardHTML).join("");
+      if (club.genre) box.querySelector("[data-club-more]").setAttribute("href", "stories.html#genre-" + club.genre);
+      // community.js shows the comments of the thread named here
+      var thread = document.querySelector("#thread");
+      if (thread && thread.getAttribute("data-thread") !== "club-" + club.id) {
+        thread.setAttribute("data-thread", "club-" + club.id);
+        document.dispatchEvent(new CustomEvent("jojo:thread"));
+      }
+    }
+    window.addEventListener("hashchange", draw);
+    document.addEventListener("jojo:lang", draw);
+    document.addEventListener("jojo:data", draw);
+    draw();
+  }
+
   window.JOJO_SITE = {
     t: t,
     esc: esc,
@@ -740,7 +816,8 @@
     findStory: function (key) {
       return STORIES.filter(function (st) { return st.key === key; })[0] || null;
     },
-    storyTitle: function (story) { return field(story, "title"); }
+    storyTitle: function (story) { return field(story, "title"); },
+    clubName: function (id) { return t("club." + id + ".name"); }
   };
 
   /* The skip link moves focus itself: with <base href="/"> (404 page) "#main" would point at the home page. */
@@ -775,12 +852,14 @@
   initHeroSearch();
   initCatalog();
   initReader();
+  initClubs();
+  initClub();
   initSubscribe();
 
   // The header is injected and images load after the browser's own jump to
   // #anchor, which leaves it short of the target; jump again once loaded.
   window.addEventListener("load", function () {
-    if (!location.hash || /^#(story|tale|genre)-/.test(location.hash)) return;
+    if (!location.hash || /^#(story|tale|genre|club)-/.test(location.hash)) return;
     var target = document.getElementById(location.hash.slice(1));
     if (target) target.scrollIntoView({ behavior: "instant" });
   });

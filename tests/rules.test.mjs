@@ -75,6 +75,9 @@ await t("reply ok", () => assertSucceeds(post(db("bob"), "bob", comment("bob", "
 await t("banned cannot comment", () => assertFails(post(db("evil"), "evil", comment("evil", "Злодей"))));
 await t("project thread ok", () => assertSucceeds(post(db("fresh"), "fresh", comment("fresh", "Новичок", { thread: "project" }))));
 await seed();
+await t("club thread ok", () => assertSucceeds(post(db("fresh"), "fresh", comment("fresh", "Новичок", { thread: "club-dark" }))));
+await t("unknown club denied", () => assertFails(post(db("alice"), "alice", comment("alice", "Алиса", { thread: "club-cooking" }))));
+await seed();
 // editing, deleting
 await t("author edits", () => assertSucceeds(updateDoc(doc(db("alice"), "comments", "CommentOneAaaaaaaaaa"), { text: "Исправлено", editedAt: serverTimestamp() })));
 await t("other edits denied", () => assertFails(updateDoc(doc(db("bob"), "comments", "CommentOneAaaaaaaaaa"), { text: "Взлом", editedAt: serverTimestamp() })));

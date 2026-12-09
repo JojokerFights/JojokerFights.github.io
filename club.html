@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ru" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/ https://assets.mailerlite.com; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <title data-i18n="club.pageTitle">Клуб — JoJo ING</title>
+  <meta name="claude:search" content="Страница клуба по интересам на фэнтези-форуме JoJo ING: широкая нарисованная обложка, название и описание клуба, темы для разговора, подходящие истории из каталога и обсуждение клуба: комментарии с ответами и лайками, писать можно после входа на сайт.">
+  <meta name="description" data-i18n-attr="content:club.metaDesc" content="Клуб по интересам на JoJo ING: обсуждение, темы и истории.">
+  <link rel="canonical" href="https://jojoing.com/club.html">
+  <link rel="alternate" hreflang="ru" href="https://jojoing.com/club.html?lang=ru">
+  <link rel="alternate" hreflang="en" href="https://jojoing.com/club.html?lang=en">
+  <link rel="alternate" hreflang="he" href="https://jojoing.com/club.html?lang=he">
+  <link rel="alternate" hreflang="x-default" href="https://jojoing.com/club.html">
+  <!-- Link previews (Telegram, WhatsApp, Facebook, X…): crawlers read this HTML as is, without scripts. -->
+  <meta property="og:site_name" content="JoJo ING">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Клуб — JoJo ING">
+  <meta property="og:description" content="Клуб по интересам на JoJo ING: обсуждение, темы и истории.">
+  <meta property="og:url" content="https://jojoing.com/club.html">
+  <meta property="og:image" content="https://jojoing.com/images/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="JoJo ING — Мир историй и легенд">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="he_IL">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.ico">
+  <!-- The Content-Security-Policy above allows this script by its sha256 hash: if it changes, update the hash. -->
+  <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <link rel="stylesheet" href="css/fonts.css?v=dev">
+  <!-- The first screen's fonts (Russian is the default language): fetched at once instead of after the CSS -->
+  <link rel="preload" href="fonts/alegreya-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/alegreya-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css?v=dev">
+  <script src="js/config.js?v=dev" defer></script>
+  <script src="js/translations.js?v=dev" defer></script>
+  <script src="js/stories.js?v=dev" defer></script>
+  <script src="js/art.js?v=dev" defer></script>
+  <script src="js/main.js?v=dev" defer></script>
+  <script src="js/community.js?v=dev" type="module"></script>
+</head>
+<body data-page="club">
+  <div data-site-header></div>
+
+  <main id="main">
+    <div class="reader-cover" data-cover aria-hidden="true"></div>
+    <article class="wrap" data-club>
+      <div class="reader club">
+        <header class="reader-head">
+          <a class="back" href="clubs.html" data-i18n="club.back">Все клубы</a>
+          <h1 data-club-name></h1>
+          <p class="club-lead" data-club-text></p>
+        </header>
+        <h2 class="club-sub" data-i18n="club.topicsTitle">О чём здесь говорят</h2>
+        <ul class="club-topics" data-club-topics></ul>
+        <div data-club-stories-box>
+          <h2 class="club-sub" data-i18n="club.storiesTitle">Истории для клуба</h2>
+          <div class="cards" data-club-stories></div>
+          <p class="club-more"><a data-club-more href="stories.html" data-i18n="club.moreStories">Все истории этого жанра</a></p>
+        </div>
+        <section class="comments" id="comments" aria-labelledby="comments-title">
+          <h2 id="comments-title" data-i18n="club.commentsTitle">Обсуждение клуба</h2>
+          <p class="lede" data-i18n="club.commentsText">Делитесь находками, спорьте и задавайте вопросы. Обсуждение общее для всех языков. Чтобы написать, войдите на сайт.</p>
+          <div class="thread" id="thread">
+            <p class="discussion-placeholder" data-i18n="discussion.notReady">Комментарии скоро появятся здесь.</p>
+          </div>
+        </section>
+      </div>
+    </article>
+    <section class="band" data-not-found hidden>
+      <div class="wrap narrow empty">
+        <h2 data-i18n="club.notFoundTitle">Клуб не найден</h2>
+        <p data-i18n="club.notFoundText">Возможно, ссылка устарела. Загляните в список клубов.</p>
+        <a class="btn btn-primary" href="clubs.html" data-i18n="club.toList">Все клубы</a>
+      </div>
+    </section>
+  </main>
+
+  <div data-site-footer></div>
+</body>
+</html>

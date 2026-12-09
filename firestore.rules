@@ -6,7 +6,7 @@ rules_version = '2';
 // Collections
 //   users/{uid}         public profile: name, avatar, photoURL; lastCommentAt and lastSubmitAt for
 //                       the rate limits; sends + sendsFrom count story sends in 24 hours
-//   comments/{id}       thread ("story-3" or "project"), parent (null or a top-level comment id),
+//   comments/{id}       thread ("story-3", "project" or a club, "club-epic"), parent (null or a top-level comment id),
 //                       author copy (uid, name, avatar, photoURL), text, likedBy[], hidden, deleted
 //   stories/{storyId}   likes: the story's like count, read by everyone
 //   likes/{uid}         stories[]: the stories this reader liked, only they read it;
@@ -49,7 +49,8 @@ service cloud.firestore {
     function validText(t) { return t is string && t.trim().size() >= 1 && t.size() <= 2000; }
     // Sample stories are story-1, story-2…; readers' published stories are tale-<20-character id>.
     function storyKey(k) { return k is string && k.matches('^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$'); }
-    function validThread(t) { return storyKey(t) || t == 'project'; }
+    // Interest clubs (clubs.html) each have a thread "club-<id>"; the list matches CLUBS in js/main.js.
+    function validThread(t) { return storyKey(t) || t == 'project' || t in ['club-epic', 'club-fairy', 'club-dark', 'club-myth', 'club-writers']; }
 
     // A story's content, the same for a submission and a published tale.
     function validContent(d) {
