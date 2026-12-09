@@ -473,6 +473,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .c-count:empty { display: none; }
 .c-gate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 18px 20px; border: 1px dashed var(--line); border-radius: var(--r); background: var(--mist); }
 .c-gate p { flex: 1 1 260px; margin: 0; color: var(--muted); }
+.c-gate-col { flex-direction: column; align-items: stretch; gap: 6px; }
+.c-gate-col p { flex: none; }
 .c-composer { display: flex; gap: 14px; align-items: flex-start; }
 .c-composer .c-form { flex: 1; }
 .c-form { display: grid; gap: 10px; }
@@ -654,6 +656,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 
 /* Moderators' log of story decisions (add.html#log) */
 .log-list { list-style: none; margin: 0; padding: 0; }
+[data-sanction-log] { margin-top: 24px; }
+.c-report select { margin-inline-start: 6px; font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg, transparent); color: inherit; }
 .log-item { padding: 10px 0; border-bottom: 1px solid var(--line); line-height: 1.5; }
 .log-item time { display: block; font-size: .85em; opacity: .75; }
 .log-note { display: block; font-size: .92em; opacity: .85; }

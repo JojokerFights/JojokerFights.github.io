@@ -15,7 +15,11 @@ rules_version = '2';
 //                       (news marked as read); only they read and write it
 //   admins/{uid}        the team: role 'owner' (set by hand in the console) or 'moderator'
 //                       (added and removed by an owner on the site); no role = moderator
-//   bans/{uid}          blocked readers; written by moderators
+//   bans/{uid}          blocked readers: no comments, likes, reports or stories; set by an owner
+//                       with a reason, until a date or for good (until null)
+//   mutes/{uid}         readers who may not comment until a date (at most 30 days); set by any
+//                       moderator with a reason. They still read, like and send stories
+//   sanctionLog/{id}    who blocked or silenced whom and who lifted it; moderators only, append-only
 //   modlog/{commentId}  the original text of a hidden comment, moderators only;
 //                       written with the hiding, removed with the restoring
 //   taleLog/{id}        moderators' decisions on stories: who published, sent back or took
@@ -40,7 +44,14 @@ service cloud.firestore {
     function adminPath(uid) { return /databases/$(database)/documents/admins/$(uid); }
     function isAdmin() { return signedIn() && exists(adminPath(me())); }
     function isOwner() { return isAdmin() && get(adminPath(me())).data.get('role', '') == 'owner'; }
-    function banned() { return exists(/databases/$(database)/documents/bans/$(me())); }
+    function banPath(uid) { return /databases/$(database)/documents/bans/$(uid); }
+    function mutePath(uid) { return /databases/$(database)/documents/mutes/$(uid); }
+    // A block lasts until its date, or for good when it has none (blocks from before the dates).
+    function banned() {
+      return exists(banPath(me())) && (get(banPath(me())).data.get('until', null) == null
+        || get(banPath(me())).data.until > request.time);
+    }
+    function muted() { return exists(mutePath(me())) && get(mutePath(me())).data.until > request.time; }
     function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function modlogPath(id) { return /databases/$(database)/documents/modlog/$(id); }
@@ -132,7 +143,7 @@ service cloud.firestore {
       // New comment: verified, not blocked, author fields copied from the profile,
       // at most one comment every 15 seconds (the same batch stamps users/{uid}.lastCommentAt).
       // The id must look like an automatic one: ids end up in the page's HTML.
-      allow create: if verified() && !banned() && id.matches('^[A-Za-z0-9]{20}$')
+      allow create: if verified() && !banned() && !muted() && id.matches('^[A-Za-z0-9]{20}$')
         && request.resource.data.keys().hasOnly(['thread', 'parent', 'uid', 'name', 'avatar', 'photoURL', 'text', 'createdAt', 'likedBy', 'hidden', 'deleted'])
         && request.resource.data.keys().hasAll(['thread', 'parent', 'uid', 'name', 'avatar', 'photoURL', 'text', 'createdAt', 'likedBy', 'hidden', 'deleted'])
         && request.resource.data.uid == me()
@@ -155,7 +166,7 @@ service cloud.firestore {
 
       allow update: if
         // the author edits the text
-        (verified() && !banned() && resource.data.uid == me()
+        (verified() && !banned() && !muted() && resource.data.uid == me()
           && resource.data.deleted == false && resource.data.hidden == false
           && changed().hasOnly(['text', 'editedAt'])
           && validText(request.resource.data.text)
@@ -255,13 +266,53 @@ service cloud.firestore {
         && exists(userPath(uid)) && !exists(/databases/$(database)/documents/bans/$(uid));
       allow delete: if isOwner() && uid != me() && resource.data.get('role', '') != 'owner';
     }
+    // A block or a silence: who set it and when, the reader's name for the list, a reason
+    // the reader sees, and the end. The team cannot be blocked or silenced.
+    function sanction(uid, longest) {
+      let d = request.resource.data;
+      return uid != me() && !exists(adminPath(uid)) && exists(userPath(uid))
+        && d.keys().hasOnly(['by', 'at', 'name', 'reason', 'until'])
+        && d.keys().hasAll(['by', 'at', 'name', 'reason', 'until'])
+        && d.by == me() && d.at == request.time
+        && d.name is string && d.name.size() <= 40
+        && d.reason is string && d.reason.trim().size() >= 3 && d.reason.size() <= 300
+        && ((d.until == null && longest == null)
+          || (d.until is timestamp && d.until > request.time
+            && (longest == null || d.until <= request.time + longest)));
+    }
+    // blocking is the owner's: for some days or for good, and only the owner lifts it
     match /bans/{uid} {
       allow read: if isAdmin() || (signedIn() && me() == uid);
-      // moderators cannot block each other
-      allow create: if isAdmin() && uid != me() && !exists(adminPath(uid))
-        && request.resource.data.keys().hasOnly(['by', 'at'])
-        && request.resource.data.by == me() && request.resource.data.at == request.time;
+      allow create, update: if isOwner() && sanction(uid, null);
+      allow delete: if isOwner();
+    }
+    // any moderator silences a reader in the comments, for at most 30 days
+    match /mutes/{uid} {
+      allow read: if isAdmin() || (signedIn() && me() == uid);
+      allow create, update: if isAdmin() && sanction(uid, duration.value(721, 'h'));
       allow delete: if isAdmin();
+    }
+    // Written in the same batch as the block or silence (or its lifting); the rules check
+    // that it really happens in that batch. Nobody edits or deletes an entry.
+    match /sanctionLog/{entryId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['action', 'target', 'name', 'reason', 'until', 'by', 'byName', 'at'])
+        && request.resource.data.keys().hasAll(['action', 'target', 'name', 'reason', 'until', 'by', 'byName', 'at'])
+        && request.resource.data.target is string && request.resource.data.target.size() <= 128
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 300
+        && (request.resource.data.until == null || request.resource.data.until is timestamp)
+        && request.resource.data.by == me()
+        && request.resource.data.byName == get(userPath(me())).data.name
+        && request.resource.data.at == request.time
+        && sanctioned(request.resource.data.action, request.resource.data.target);
+    }
+    function sanctioned(action, uid) {
+      return (action == 'ban' && existsAfter(banPath(uid)) && getAfter(banPath(uid)).data.at == request.time)
+        || (action == 'unban' && exists(banPath(uid)) && !existsAfter(banPath(uid)))
+        || (action == 'mute' && existsAfter(mutePath(uid)) && getAfter(mutePath(uid)).data.at == request.time)
+        || (action == 'unmute' && exists(mutePath(uid)) && !existsAfter(mutePath(uid)));
     }
     // Written only together with hiding the comment, holding its real text;
     // goes when the comment is restored (or is gone). Nobody edits an entry.
