@@ -139,9 +139,20 @@ function fullTime(ms) {
   try { return new Date(ms).toLocaleString(site.lang(), { dateStyle: "long", timeStyle: "short" }); } catch (e) { return new Date(ms).toISOString(); }
 }
 
+/* Names a reader picks: no invisible or direction-changing characters, nothing that
+   passes for the site or its team (the team may use it). The same check is in firestore.rules. */
+const NAME_BAD = /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
+const NAME_RESERVED = /jojo|admin|moderator|модератор|администр|support|поддержк/;
+function nameProblem(name, admin) {
+  if (name.length < 2 || name.length > 40) return "err.name";
+  if (NAME_BAD.test(name)) return "err.nameChars";
+  if (!admin && NAME_RESERVED.test(name.toLowerCase())) return "err.nameReserved";
+  return "";
+}
+
 function cleanName(s) {
-  const name = String(s || "").replace(/\s+/g, " ").trim().slice(0, 40).trim();
-  return name.length >= 2 ? name : t("auth.defaultName");
+  const name = String(s || "").replace(NAME_BAD, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim();
+  return nameProblem(name, false) ? t("auth.defaultName") : name;
 }
 
 function googlePhoto(user) {
@@ -179,7 +190,8 @@ const ERRORS = {
   "unavailable": "err.network",
   "jojo/wait": "c.wait",
   "jojo/empty": "c.emptyText",
-  "jojo/long": "c.tooLong"
+  "jojo/long": "c.tooLong",
+  "jojo/deleteLater": "err.deleteLater"
 };
 const SILENT = ["auth/popup-closed-by-user", "auth/cancelled-popup-request"];
 
@@ -985,7 +997,7 @@ const dialog = {
     if (kind === "signup") return this.run(btn, async () => {
       const name = v("name").replace(/\s+/g, " ").trim();
       const email = v("email").trim();
-      if (name.length < 2 || name.length > 40) fail("err.name");
+      if (nameProblem(name, false)) fail(nameProblem(name, false));
       if (!emailOk(email)) fail("err.email");
       if (v("password").length < 8) fail("err.weakPassword");
       if (!v("agree")) fail("err.agree");
@@ -1013,7 +1025,9 @@ const dialog = {
 
     if (kind === "profile") return this.run(btn, async () => {
       const name = v("name").replace(/\s+/g, " ").trim();
-      if (name.length < 2 || name.length > 40) fail("err.name");
+      // a name kept as it is passes, even one picked before these checks
+      const problem = name === ((me.profile && me.profile.name) || "") ? "" : nameProblem(name, me.admin);
+      if (problem) fail(problem);
       const checked = form.querySelector('input[name="avatar"]:checked');
       await saveProfile(name, checked ? checked.value : "sigil-0");
       refresh();
@@ -1110,8 +1124,22 @@ async function saveProfile(name, avatar) {
   } catch (e) { console.warn("[community] story author names", e); }
 }
 
+/* The pace limits live in the profile, and the rules let it go only once they are over
+   (otherwise deleting it would reset them). Checked first, before anything is deleted. */
+function deleteWaitMs(p) {
+  const now = Date.now();
+  return Math.max(0,
+    millis(p && p.lastCommentAt) + 16e3 - now,
+    millis(p && p.lastSubmitAt) + 61e3 - now,
+    millis(p && p.sendsFrom) ? millis(p.sendsFrom) + 24 * 3600e3 + 60e3 - now : 0);
+}
+
 async function deleteAccount(password) {
   const user = auth.currentUser;
+  const profile = await F.getDoc(F.doc(db, "users", user.uid));
+  const wait = profile.exists() ? deleteWaitMs(profile.data()) : 0;
+  if (wait > 0 && wait < 120e3) throw { code: "jojo/wait", n: Math.ceil(wait / 1000) };
+  if (wait > 0) throw { code: "jojo/deleteLater", n: Math.ceil(wait / 3600e3) };
   // Deleting needs a fresh sign-in; doing it first also confirms it is really them.
   if (hasPassword(user)) await A.reauthenticateWithCredential(user, A.EmailAuthProvider.credential(user.email, password));
   else await A.reauthenticateWithPopup(user, new A.GoogleAuthProvider());

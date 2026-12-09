@@ -183,8 +183,32 @@ await t("mod dismisses", () => assertSucceeds(deleteDoc(doc(db("mod"), "reports"
 await t("reporter withdraws", async () => { await setDoc(doc(db("fresh"), "reports", "CommentOneAaaaaaaaaa_fresh"), report("fresh")); await assertSucceeds(deleteDoc(doc(db("fresh"), "reports", "CommentOneAaaaaaaaaa_fresh"))); });
 await t("story bad id denied", () => assertFails(likeBatch(db("fresh"), "fresh", "hack", 1, ["hack"])));
 // moderation
-await t("mod hides", () => assertSucceeds(updateDoc(doc(db("mod"), "comments", "CommentOneAaaaaaaaaa"), { hidden: true, text: "" })));
-await t("mod writes modlog", () => assertSucceeds(setDoc(doc(db("mod"), "modlog", "CommentOneAaaaaaaaaa"), { text: "x" })));
+const hide = (d, id, text, log = {}) => {
+  const b = writeBatch(d);
+  b.set(doc(d, "modlog", id), { text, uid: "alice", name: "Алиса", thread: "story-1", by: "mod", at: serverTimestamp(), ...log });
+  b.update(doc(d, "comments", id), { hidden: true, text: "" });
+  return b.commit();
+};
+await t("mod hides without modlog denied", () => assertFails(updateDoc(doc(db("mod"), "comments", "CommentOneAaaaaaaaaa"), { hidden: true, text: "" })));
+await t("mod cannot rewrite a comment", () => assertFails(updateDoc(doc(db("mod"), "comments", "CommentOneAaaaaaaaaa"), { text: "Другие слова" })));
+await t("mod cannot write modlog alone", () => assertFails(setDoc(doc(db("mod"), "modlog", "CommentOneAaaaaaaaaa"), { text: "x", uid: "alice", name: "Алиса", thread: "story-1", by: "mod", at: serverTimestamp() })));
+await t("mod hides with a forged modlog text denied", () => assertFails(hide(db("mod"), "CommentOneAaaaaaaaaa", "Другие слова")));
+await t("mod hides", () => assertSucceeds(hide(db("mod"), "CommentOneAaaaaaaaaa", "Исправлено")));
+await t("mod cannot edit modlog", () => assertFails(updateDoc(doc(db("mod"), "modlog", "CommentOneAaaaaaaaaa"), { text: "Другие слова" })));
+await t("mod restores with other text denied", async () => {
+  const d = db("mod"), b = writeBatch(d);
+  b.update(doc(d, "comments", "CommentOneAaaaaaaaaa"), { hidden: false, text: "Другие слова" });
+  b.delete(doc(d, "modlog", "CommentOneAaaaaaaaaa"));
+  await assertFails(b.commit());
+});
+await t("mod cannot drop modlog of a hidden comment", () => assertFails(deleteDoc(doc(db("mod"), "modlog", "CommentOneAaaaaaaaaa"))));
+await t("mod restores", async () => {
+  const d = db("mod"), b = writeBatch(d);
+  b.update(doc(d, "comments", "CommentOneAaaaaaaaaa"), { hidden: false, text: "Исправлено" });
+  b.delete(doc(d, "modlog", "CommentOneAaaaaaaaaa"));
+  await assertSucceeds(b.commit());
+});
+await t("mod hides again", () => assertSucceeds(hide(db("mod"), "CommentOneAaaaaaaaaa", "Исправлено")));
 await t("reader hides denied", () => assertFails(updateDoc(doc(db("bob"), "comments", "ReplyOneBbbbbbbbbbbb"), { hidden: true, text: "" })));
 await t("author cannot edit hidden", () => assertFails(updateDoc(doc(db("alice"), "comments", "CommentOneAaaaaaaaaa"), { text: "снова", editedAt: serverTimestamp() })));
 await t("mod bans", () => assertSucceeds(setDoc(doc(db("mod"), "bans", "bob"), { by: "mod", at: serverTimestamp() })));
@@ -267,9 +291,23 @@ const tale = (uid, name, extra = {}) => ({ ...content(), uid, authorName: name, 
 await t("reader cannot publish", () => assertFails(setDoc(doc(db("alice"), "tales", ID), tale("alice", "Алиса"))));
 // moderators' log of story decisions
 const logEntry = (action, story, extra = {}) => ({ action, story, title: "Легенда о реке", author: "alice", note: "", by: "mod", byName: "Модератор", at: serverTimestamp(), ...extra });
+await t("mod cannot publish without a submission", () => assertFails(setDoc(doc(db("mod"), "tales", ID2), tale("alice", "Алиса", { from: ID2 }))));
+await t("mod cannot publish under another author", async () => {
+  const d = db("mod"), b = writeBatch(d);
+  b.set(doc(d, "tales", ID), tale("bob", "Боб", { title: "Легенда о реке (2)", from: ID }));
+  b.delete(doc(d, "submissions", ID));
+  await assertFails(b.commit());
+});
+await t("mod cannot change the text when publishing", async () => {
+  const d = db("mod"), b = writeBatch(d);
+  b.set(doc(d, "tales", ID), tale("alice", "Алиса", { title: "Другое название", from: ID }));
+  b.delete(doc(d, "submissions", ID));
+  await assertFails(b.commit());
+});
+await t("mod cannot publish and keep the submission", () => assertFails(setDoc(doc(db("mod"), "tales", ID), tale("alice", "Алиса", { title: "Легенда о реке (2)", from: ID }))));
 await t("mod publishes", async () => {
   const d = db("mod"), b = writeBatch(d);
-  b.set(doc(d, "tales", ID), tale("alice", "Алиса"));
+  b.set(doc(d, "tales", ID), tale("alice", "Алиса", { title: "Легенда о реке (2)", from: ID }));
   b.delete(doc(d, "submissions", ID));
   b.set(doc(collection(d, "taleLog")), logEntry("publish", ID));
   await assertSucceeds(b.commit());
@@ -335,9 +373,11 @@ await seed();
 {
   const cat = (d) => doc(d, "catalog", "tales");
   const entry = (uid, name, extra = {}) => ({ lang: "ru", genre: content().genre, title: content().title, summary: content().summary, uid, authorName: name, words: 300, publishedAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra });
-  const publishWith = (d, id, uid, name, catExtra = {}, withCatalog = true) => {
+  const publishWith = async (d, id, uid, name, catExtra = {}, withCatalog = true) => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "submissions", id), { ...sub(uid, name), createdAt: longAgo, updatedAt: longAgo }));
     const b = writeBatch(d);
-    b.set(doc(d, "tales", id), tale(uid, name));
+    b.set(doc(d, "tales", id), tale(uid, name, { from: id }));
+    b.delete(doc(d, "submissions", id));
     if (withCatalog) b.update(cat(d), new FieldPath("items", id), entry(uid, name, catExtra), "last", id);
     return b.commit();
   };
@@ -448,6 +488,49 @@ await seed();
   await t("an entry cannot be changed", () => assertFails(updateDoc(doc(db("mod"), "admins", "alice"), { role: "owner" })));
   await t("owner removes a moderator", () => assertSucceeds(deleteDoc(doc(db("mod"), "admins", "alice"))));
   await t("a removed moderator loses the rights", () => assertFails(getDocs(collection(db("alice"), "admins"))));
+}
+
+// security review, Dec 2026: pace limits, the list of readers, names, the catalog
+await seed();
+{
+  await t("anyone reads one profile", () => assertSucceeds(getDoc(doc(anon, "users", "alice"))));
+  await t("nobody lists all profiles", async () => {
+    await assertFails(getDocs(collection(anon, "users")));
+    await assertFails(getDocs(collection(db("alice"), "users")));
+  });
+  await t("profile cannot go right after a comment (would reset the pause)", async () => {
+    await assertSucceeds(post(db("bob"), "bob", comment("bob", "Боб")));
+    await assertFails(deleteDoc(doc(db("bob"), "users", "bob")));
+  });
+  await t("profile cannot go within 24 h of a story send", async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "fresh"), { lastSubmitAt: longAgo, sends: 2, sendsFrom: longAgo }));
+    await assertFails(deleteDoc(doc(db("fresh"), "users", "fresh")));
+  });
+  await t("profile goes once the limits are over", async () => {
+    const dayAgo = Timestamp.fromMillis(Date.now() - 25 * 3600e3);
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "fresh"), { lastSubmitAt: dayAgo, sendsFrom: dayAgo }));
+    await assertSucceeds(deleteDoc(doc(db("fresh"), "users", "fresh")));
+  });
+  const named = (uid, name) => setDoc(doc(db(uid), "users", uid), { name, avatar: "sigil-1", photoURL: null, createdAt: serverTimestamp() });
+  await t("name with a direction override denied", () => assertFails(named("n1", "Вася\u202Eадмин")));
+  await t("name with a zero-width space denied", () => assertFails(named("n2", "Ва\u200Bся")));
+  await t("name like the site denied", () => assertFails(named("n3", "JoJo ING")));
+  await t("name like the team denied", () => assertFails(named("n4", "Модератор Вася")));
+  await t("ordinary names still ok", async () => {
+    await assertSucceeds(named("n5", "Вася Пупкин"));
+    await assertSucceeds(named("n6", "שרה כהן"));
+    await assertSucceeds(named("n7", "Mary-Jane O'Neil"));
+  });
+  await t("rename to a reserved name denied", () => assertFails(updateDoc(doc(db("alice"), "users", "alice"), { name: "Admin" })));
+  await t("the team may use a reserved name", () => assertSucceeds(updateDoc(doc(db("mod"), "users", "mod"), { name: "JoJo ING" })));
+  await t("an old reserved name does not block the pace stamp", async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "bob"), { name: "Bob the admin", lastCommentAt: longAgo }));
+    await assertSucceeds(post(db("bob"), "bob", comment("bob", "Bob the admin")));
+  });
+  await setDoc(doc(db("mod"), "catalog", "tales"), { items: {}, last: "" });
+  await setDoc(doc(db("mod"), "admins", "alice"), { role: "moderator", by: "mod", at: serverTimestamp() });
+  await t("a moderator cannot delete the catalog", () => assertFails(deleteDoc(doc(db("alice"), "catalog", "tales"))));
+  await t("the owner can", () => assertSucceeds(deleteDoc(doc(db("mod"), "catalog", "tales"))));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -389,7 +389,7 @@ export function start(ctx) {
       const u = await F.getDoc(F.doc(db, "users", s.uid));
       if (u.exists() && u.data().name) authorName = u.data().name;
     } catch (e) { /* keep the name from the submission */ }
-    const tale = { uid: s.uid, authorName, publishedAt, updatedAt: F.serverTimestamp() };
+    const tale = { uid: s.uid, authorName, publishedAt, updatedAt: F.serverTimestamp(), from: s.id };
     FIELDS.forEach((f) => { tale[f] = s[f]; });
     const listed = await ctx.catalogState(); // the story's catalog entry goes in the same batch
     const batch = F.writeBatch(db);
