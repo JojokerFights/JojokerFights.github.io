@@ -181,6 +181,8 @@ async function fillTale(page, d) {
   await page.fill("#tf-body", d.body || "");
   if (d.type) await page.check(`input[name=sourceType][value=${d.type}]`);
   await page.fill("#tf-note", d.note || "");
+  // whether AI helped: "no" unless the test says "yes", or null to leave it unanswered
+  if (d.ai !== null) await page.check(`input[name=ai][value=${d.ai || "no"}]`);
   if (d.rights !== false) await page.check("#tale-form input[name=rights]");
 }
 async function signUpVerified(page, name, email) {
@@ -223,6 +225,10 @@ try {
     await fillTale(author, { title: "Перевозчик", summary: "Короткое описание истории для карточки.", body: BODY, type: "folk", note: "" });
     await author.click("[data-send]");
     await author.waitForSelector("#tale-form [data-error]:has-text('Поясните источник')");
+    await author.evaluate(() => document.querySelectorAll("input[name=ai]").forEach((r) => { r.checked = false; }));
+    await fillTale(author, { title: "Перевозчик", summary: "Короткое описание истории для карточки.", body: BODY, type: "folk", note: "Полесье", ai: null });
+    await author.click("[data-send]");
+    await author.waitForSelector("#tale-form [data-error]:has-text('с помощью ИИ')");
     assert((await author.textContent("[data-tf-note-label]")) === "Откуда история", "note label for folk");
     await author.check("input[name=sourceType][value=own]");
     assert((await author.textContent("[data-tf-note-label]")) === "Пояснение (по желанию)", "note label for own");
@@ -556,24 +562,64 @@ try {
     await unpace(await uidOf("Сказитель Тарас"));
     await author.reload();
     await author.waitForSelector("#tale-form:not([hidden])");
-    await fillTale(author, { lang: "he", genre: "fairy", title: "המעבורתן", summary: "אגדה על נהר שיודע את שמות הטובעים.", body: HE_BODY, type: "translation", note: "תרגום מרוסית של אגדה עממית" });
+    await fillTale(author, { lang: "he", genre: "fairy", title: "המעבורתן", summary: "אגדה על נהר שיודע את שמות הטובעים.", body: HE_BODY, type: "translation", note: "תרגום מרוסית של אגדה עממית", ai: "yes" });
+    await author.click("[data-preview-open]");
+    await author.waitForSelector("[data-preview-body] .ai-badge");
     assert((await author.getAttribute("#tf-body", "dir")) === "rtl", "textarea rtl");
     await author.click("[data-send]");
     await author.waitForSelector("#tale-form [data-note]:has-text('История отправлена')");
     await mod.goto(BASE + "add.html");
+    await mod.waitForSelector(".q-item:has-text('המעבורתן') .ai-badge"); // the moderator sees the AI mark
     await mod.click(".q-item:has-text('המעבורתן') [data-tale-act=publish]");
     await mod.waitForSelector("[data-queue]:has-text('Новых историй на проверку нет')");
     const he = (await list("tales")).find((x) => x.lang === "he");
+    assert(he.ai === true, "published with the AI mark");
+    assert((await catalogItems())[he.id].ai === true, "catalog entry has the AI mark");
     const v = await newPage({ locale: "en-US" });
     await v.goto(BASE + "story.html#tale-" + he.id);
     await v.waitForSelector("[data-reader] h1:text('המעבורתן')");
     assert((await v.getAttribute("[data-reader] h1", "dir")) === "rtl", "h1 rtl");
     assert((await v.textContent("[data-source]")).includes("Source: Translation"), await v.textContent("[data-source]"));
+    await v.waitForSelector("[data-genre-link] a.ai-badge[href='stories.html#ai']");
     await shot(v, "t06-hebrew-in-english");
     await v.goto(BASE + "stories.html");
     await v.selectOption("#story-lang", "he");
     await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 9);
+    // AI stories: in the whole catalog with a mark, and in a section of their own
+    assert((await v.$$("[data-catalog] .card .ai-badge")).length === 1, "one AI card");
+    await v.click("[data-sections] [data-section=ai]");
+    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 1);
+    assert(new URL(v.url()).hash === "#ai", "section in the address: " + v.url());
+    assert(!(await v.isHidden("[data-ai-note]")), "the section explains itself");
+    await shot(v, "t06b-ai-section");
+    await v.click("[data-sections] [data-section=human]");
+    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 8);
+    assert((await v.$$("[data-catalog] .card .ai-badge")).length === 0, "no AI cards without AI");
+    await v.goto(BASE + "stories.html#ai-genre-fairy");
+    await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 1);
+    await v.goto(BASE + "club.html#club-ai");
+    await v.waitForSelector("[data-club-stories] .card .ai-badge");
+    assert((await v.getAttribute("[data-club-more]", "href")) === "stories.html#ai", "club links to the AI section");
     await v.context().close();
+  });
+  await check("a moderator takes the AI mark off and puts it back", async () => {
+    const he = (await list("tales")).find((x) => x.lang === "he");
+    await mod.goto(BASE + "story.html#tale-" + he.id);
+    await mod.click("[data-tale-ai][data-ai-to=false]");
+    await mod.waitForSelector("[data-tale-ai][data-ai-to=true]");
+    await waitForCatalog((items) => items && items[he.id] && items[he.id].ai === false, "catalog entry unmarked");
+    assert(!(await mod.$("[data-genre-link] .ai-badge")), "no badge");
+    await mod.click("[data-tale-ai][data-ai-to=true]");
+    await mod.waitForSelector("[data-genre-link] .ai-badge");
+    await waitForCatalog((items) => items && items[he.id] && items[he.id].ai === true, "catalog entry marked again");
+    const log = await list("taleLog");
+    assert(log.some((x) => x.action === "aimark") && log.some((x) => x.action === "aiunmark"), "both logged");
+    await author.goto(BASE + "add.html");
+    await author.click(`[data-tale="${he.id}"] a[href="#tale-${he.id}"]`);
+    await author.waitForSelector("[data-editing]:has-text('опубликованную историю')");
+    await author.waitForSelector("[data-ai-locked]:not([hidden])");
+    assert(await author.isDisabled("input[name=ai][value=no]") && await author.isChecked("input[name=ai][value=yes]"), "an edit keeps the mark");
+    await author.goto(BASE + "add.html");
   });
   await check("a moderator can take a story down from the reading page", async () => {
     const he = (await list("tales")).find((x) => x.lang === "he");

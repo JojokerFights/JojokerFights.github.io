@@ -272,6 +272,18 @@ await t("submit bad genre denied", () => assertFails(send(db("bob"), "bob", ID2,
 await t("submit folk without source denied", () => assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { sourceNote: " " }))));
 await t("submit bad id denied", () => assertFails(send(db("bob"), "bob", "short", sub("bob", "Боб"))));
 await t("submit own without note ok", () => assertSucceeds(send(db("bob"), "bob", ID2, sub("bob", "Боб", { sourceType: "own", sourceNote: "" }))));
+await t("submit with the AI mark ok; a non-boolean mark denied", async () => {
+  let before;
+  await env.withSecurityRulesDisabled(async (c) => { before = (await getDoc(doc(c.firestore(), "users", "bob"))).data(); });
+  await unpace("bob");
+  await assertFails(send(db("bob"), "bob", "AiMarkAiMarkAiMark02", sub("bob", "Боб", { ai: "yes" })));
+  await assertSucceeds(send(db("bob"), "bob", "AiMarkAiMarkAiMark01", sub("bob", "Боб", { ai: true })));
+  // put back: the submission and bob's send count, for the tests below
+  await env.withSecurityRulesDisabled(async (c) => {
+    await deleteDoc(doc(c.firestore(), "submissions", "AiMarkAiMarkAiMark01"));
+    await setDoc(doc(c.firestore(), "users", "bob"), before);
+  });
+});
 await t("author reads own", () => assertSucceeds(getDocs(query(collection(db("alice"), "submissions"), where("uid", "==", "alice")))));
 await t("other cannot read", () => assertFails(getDoc(doc(db("bob"), "submissions", ID))));
 await t("visitor cannot read", () => assertFails(getDoc(doc(anon, "submissions", ID))));
@@ -301,6 +313,12 @@ await t("mod cannot publish under another author", async () => {
 await t("mod cannot change the text when publishing", async () => {
   const d = db("mod"), b = writeBatch(d);
   b.set(doc(d, "tales", ID), tale("alice", "Алиса", { title: "Другое название", from: ID }));
+  b.delete(doc(d, "submissions", ID));
+  await assertFails(b.commit());
+});
+await t("mod cannot add the AI mark when publishing", async () => {
+  const d = db("mod"), b = writeBatch(d);
+  b.set(doc(d, "tales", ID), tale("alice", "Алиса", { title: "Легенда о реке (2)", from: ID, ai: true }));
   b.delete(doc(d, "submissions", ID));
   await assertFails(b.commit());
 });
@@ -418,6 +436,37 @@ await seed();
   await t("catalog: taking down without the entry denied", () => assertFails(takeDown(db("alice"), C1, { catalog: false })));
   await t("catalog: dropping the entry of a story still up denied", () => assertFails(takeDown(db("alice"), C1, { tale: false })));
   await t("catalog: other reader cannot drop the entry", () => assertFails(takeDown(db("bob"), C1)));
+  // the AI mark: a moderator puts it on (or takes it off) with the catalog entry; an edit keeps it
+  const aiMark = (d, id, ai, { catalog = true, log = true } = {}) => {
+    const b = writeBatch(d);
+    b.update(doc(d, "tales", id), { ai });
+    if (catalog) b.update(cat(d), new FieldPath("items", id, "ai"), ai, "last", id);
+    if (log) b.set(doc(collection(d, "taleLog")), logEntry(ai ? "aimark" : "aiunmark", id));
+    return b.commit();
+  };
+  await t("ai mark: without the catalog entry denied", () => assertFails(aiMark(db("mod"), C2, true, { catalog: false })));
+  await t("ai mark: the author cannot put it on", () => assertFails(aiMark(db("bob"), C2, true, { log: false })));
+  await t("ai mark: a log entry that does not match denied", async () => {
+    const d = db("mod"), b = writeBatch(d);
+    b.update(doc(d, "tales", C2), { ai: false });
+    b.update(cat(d), new FieldPath("items", C2, "ai"), false, "last", C2);
+    b.set(doc(collection(d, "taleLog")), logEntry("aimark", C2));
+    await assertFails(b.commit());
+  });
+  await t("ai mark: a moderator puts it on", () => assertSucceeds(aiMark(db("mod"), C2, true)));
+  await t("ai mark: the author cannot take it off", () => assertFails(aiMark(db("bob"), C2, false, { log: false })));
+  await t("ai mark: an edit without the mark denied, with it ok", async () => {
+    let before;
+    await env.withSecurityRulesDisabled(async (c) => { before = (await getDoc(doc(c.firestore(), "users", "bob"))).data(); });
+    await unpace("bob");
+    await assertFails(send(db("bob"), "bob", "AiEditAiEditAiEdit01", sub("bob", "Боб", { storyId: C2, ai: false })));
+    await assertSucceeds(send(db("bob"), "bob", "AiEditAiEditAiEdit01", sub("bob", "Боб", { storyId: C2, ai: true })));
+    await env.withSecurityRulesDisabled(async (c) => {
+      await deleteDoc(doc(c.firestore(), "submissions", "AiEditAiEditAiEdit01"));
+      await setDoc(doc(c.firestore(), "users", "bob"), before);
+    });
+  });
+  await t("ai mark: a moderator takes it off", () => assertSucceeds(aiMark(db("mod"), C2, false)));
   await t("catalog: author takes the story down with its entry", () => assertSucceeds(takeDown(db("alice"), C1)));
   await t("catalog: moderator takes a story down with its entry", () => assertSucceeds(takeDown(db("mod"), C2)));
   await t("catalog: reader cannot delete it", () => assertFails(deleteDoc(cat(db("alice")))));

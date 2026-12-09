@@ -592,9 +592,9 @@ async function loadReportedTales() {
 }
 
 /* ---------- Moderators' log of story decisions ----------
-   taleLog/{auto id}: who published, sent back or took down a story, or dismissed the
-   reports on it. Added to the decision's own batch; moderators only, never edited. */
-const LOG_ACTIONS = ["publish", "reject", "takedown", "dismiss"];
+   taleLog/{auto id}: who published, sent back or took down a story, dismissed the
+   reports on it, or put on / took off its AI mark. Added to the decision's own batch; moderators only, never edited. */
+const LOG_ACTIONS = ["publish", "reject", "takedown", "dismiss", "aimark", "aiunmark"];
 function logTale(batch, action, story, info) {
   info = info || {};
   batch.set(F.doc(F.collection(db, "taleLog")), {
@@ -1321,7 +1321,8 @@ const taleWords = (body) => String(body || "").split(/\s+/).filter(Boolean).leng
 function catalogEntry(tale) {
   return {
     lang: tale.lang, genre: tale.genre, title: tale.title, summary: tale.summary, uid: tale.uid,
-    authorName: tale.authorName, words: taleWords(tale.body), publishedAt: tale.publishedAt, updatedAt: tale.updatedAt
+    authorName: tale.authorName, words: taleWords(tale.body), publishedAt: tale.publishedAt, updatedAt: tale.updatedAt,
+    ai: tale.ai === true
   };
 }
 // Steps for a write batch; "last" names the story whose entry changes (the rules read it).
@@ -1357,9 +1358,9 @@ function taleRow(id, x) {
   return Object.assign({}, x, { id, published: millis(x.publishedAt) });
 }
 
-/* Published stories for the home page, the catalog and the reading page. */
+/* Published stories for the home page, the catalog, the reading page and the club pages. */
 function watchTales() {
-  if (!document.querySelector("[data-latest], [data-catalog], [data-reader]")) return;
+  if (!document.querySelector("[data-latest], [data-catalog], [data-reader], [data-club]")) return;
   watch(catalogRef(), (snap) => {
     catalog.exists = snap.exists();
     if (catalog.exists) {
@@ -1439,6 +1440,26 @@ async function removeTale(button) {
   } catch (e) {
     button.disabled = false;
     toast(errorText(e));
+  }
+}
+
+/* A moderator puts the AI mark on a story or takes it off (reading page), with its catalog entry. */
+async function setTaleAi(button) {
+  const id = button.getAttribute("data-tale-ai"), ai = button.getAttribute("data-ai-to") === "true";
+  if (!confirm(t(ai ? "tale.aiMarkAsk" : "tale.aiUnmarkAsk"))) return;
+  button.disabled = true;
+  try {
+    const listed = await catalogState();
+    const batch = F.writeBatch(db);
+    batch.update(F.doc(db, "tales", id), { ai });
+    if (listed && listed.has(id)) batch.update(catalogRef(), new F.FieldPath("items", id, "ai"), ai, "last", id);
+    logTale(batch, ai ? "aimark" : "aiunmark", id, reading.data || {});
+    await batch.commit();
+    toast(t(ai ? "tale.aiMarked" : "tale.aiUnmarked"));
+  } catch (e) {
+    toast(errorText(e));
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -1926,6 +1947,8 @@ document.addEventListener("click", (e) => {
   }
   const takeDown = e.target.closest("[data-tale-remove]");
   if (takeDown) { removeTale(takeDown); return; }
+  const aiMark = e.target.closest("[data-tale-ai]");
+  if (aiMark) { setTaleAi(aiMark); return; }
   const flagStory = e.target.closest("[data-tale-report]");
   if (flagStory) {
     if (!canWrite()) return;

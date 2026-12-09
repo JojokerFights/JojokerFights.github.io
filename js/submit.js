@@ -2,7 +2,9 @@
  * The "Add a story" page (add.html), loaded by community.js once Firebase is up.
  *
  * - The form sends a submission (collection "submissions", status "pending")
- *   with a required source: own / folk / retelling / translation and a note.
+ *   with a required source: own / folk / retelling / translation and a note,
+ *   and a required answer whether AI helped write it ("ai": such stories go
+ *   to their own section of the catalog, stories.html#ai).
  *   A new story's draft is kept in localStorage until it is sent.
  * - #edit-<submission id> edits a submission that is waiting or was rejected;
  *   #tale-<story id> proposes an edit of a published story (it goes through
@@ -44,6 +46,8 @@ export function start(ctx) {
   const fail = (key, vars) => { const e = new Error(t(key, vars)); e.local = true; throw e; };
   const trimmed = (name) => String(el(name).value || "").replace(/\r\n?/g, "\n").trim();
   const sourceType = () => { const c = form.querySelector('input[name="sourceType"]:checked'); return c ? c.value : ""; };
+  // "yes" / "no", or "" while the author has not answered
+  const aiAnswer = () => { const c = form.querySelector('input[name="ai"]:checked'); return c ? c.value : ""; };
   const paragraphs = (text) => String(text).split(/\n+/).map((p) => p.trim()).filter(Boolean);
   const dirOf = (lang) => (lang === "he" ? "rtl" : "ltr");
 
@@ -53,7 +57,7 @@ export function start(ctx) {
     return {
       lang: el("lang").value, genre: el("genre").value, title: trimmed("title").replace(/\s+/g, " "),
       summary: trimmed("summary").replace(/\s+/g, " "), body: trimmed("body"),
-      sourceType: sourceType(), sourceNote: trimmed("sourceNote").replace(/\s+/g, " ")
+      sourceType: sourceType(), sourceNote: trimmed("sourceNote").replace(/\s+/g, " "), ai: aiAnswer() === "yes"
     };
   }
 
@@ -62,13 +66,16 @@ export function start(ctx) {
     el("genre").value = d.genre || "myth";
     ["title", "summary", "body", "sourceNote"].forEach((n) => { el(n).value = d[n] || ""; });
     form.querySelectorAll('input[name="sourceType"]').forEach((r) => { r.checked = r.value === d.sourceType; });
+    // drafts keep the answer as "yes"/"no"; stories as true/false (older ones have none: ask again)
+    const ai = "aiAnswer" in d ? d.aiAnswer : typeof d.ai === "boolean" ? (d.ai ? "yes" : "no") : "";
+    form.querySelectorAll('input[name="ai"]').forEach((r) => { r.checked = r.value === ai; });
     el("rights").checked = !!d.rights;
     syncForm();
   }
 
   function saveDraft() {
     if (mode.kind !== "new") return;
-    const d = Object.assign(values(), { body: el("body").value, rights: el("rights").checked });
+    const d = Object.assign(values(), { body: el("body").value, rights: el("rights").checked, aiAnswer: aiAnswer() });
     try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch (e) { /* storage off */ }
   }
   function readDraft() {
@@ -76,8 +83,19 @@ export function start(ctx) {
   }
   function dropDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* storage off */ } }
 
+  /* An edit of a story with the AI mark keeps the mark (firestore.rules checks it too). */
+  function aiLocked() {
+    const storyId = mode.kind === "tale" ? mode.id : mode.kind === "sub" ? mode.data.storyId : null;
+    const tale = storyId && (myTales || []).find((x) => x.id === storyId);
+    return !!(tale && tale.ai === true);
+  }
+
   /* Labels that depend on the chosen source and on the edit mode. */
   function syncForm() {
+    const locked = aiLocked();
+    form.querySelector('input[name="ai"][value="no"]').disabled = locked;
+    form.querySelector("[data-ai-locked]").hidden = !locked;
+    if (locked && aiAnswer() !== "yes") form.querySelector('input[name="ai"][value="yes"]').checked = true;
     const type = sourceType() || "none";
     form.querySelector("[data-tf-note-label]").textContent = t(type === "own" ? "add.noteOptional" : "add.note");
     form.querySelector("[data-tf-note-hint]").textContent = t("add.noteHint." + type);
@@ -122,7 +140,8 @@ export function start(ctx) {
       : "";
     preview.querySelector("[data-preview-body]").innerHTML =
       '<div class="reader-head"><span class="card-tags"><span class="genre g-' + esc(v.genre) + '">' + esc(t("genre." + v.genre)) + "</span>" +
-      '<span class="lang-badge"' + attrs + ">" + esc(LANG_LABEL[lang] || lang) + "</span></span>" +
+      '<span class="lang-badge"' + attrs + ">" + esc(LANG_LABEL[lang] || lang) + "</span>" +
+      (v.ai ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "") + "</span>" +
       '<h3 class="tale-preview-title' + (v.title ? "" : " is-empty") + '"' + attrs + ">" + esc(v.title || t("add.previewNoTitle")) + "</h3>" +
       '<div class="meta"><span class="author">' + esc(author) + "</span><span>" + esc(t("meta.min", { n: Math.max(1, Math.round(words / 180)) })) + "</span></div></div>" +
       (v.summary ? '<p class="tale-preview-summary"><b>' + esc(t("add.previewSummary")) + ":</b> <span" + attrs + ">" + esc(v.summary) + "</span></p>" : "") +
@@ -211,6 +230,8 @@ export function start(ctx) {
       if (!v.sourceType) fail("add.errSourceType");
       if (v.sourceType !== "own" && len(v.sourceNote) < LIMITS.note[0]) fail("add.errSourceNote");
       if (len(v.sourceNote) > LIMITS.note[1]) fail("add.errSourceNoteLong");
+      if (!aiAnswer()) fail("add.errAi");
+      if (aiLocked() && aiAnswer() !== "yes") fail("add.aiLocked");
       if (!el("rights").checked) fail("add.errRights");
       const last = ctx.millis(me.profile && me.profile.lastSubmitAt);
       if (last && Date.now() - last < PACE_MS) fail("add.errPace");
@@ -294,6 +315,7 @@ export function start(ctx) {
       myTales = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
       if (ctx.setMine) ctx.setMine(mySubs, myTales);
       render();
+      syncForm(); // an edit of a story with the AI mark keeps it
     }, (e) => console.warn("[submit] my stories", e)));
   }
 
@@ -302,6 +324,7 @@ export function start(ctx) {
     return '<h3 lang="' + esc(d.lang) + '" dir="' + dirOf(d.lang) + '">' + title + "</h3>" +
       '<p class="tale-meta"><span class="genre g-' + esc(d.genre) + '">' + esc(t("genre." + d.genre)) + "</span>" +
       '<span class="lang-badge">' + esc(t("lang." + d.lang)) + "</span>" +
+      (d.ai === true ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "") +
       "<span>" + esc(t("src." + d.sourceType)) + (d.sourceNote ? ": " + esc(d.sourceNote) : "") + "</span></p>";
   }
 
@@ -391,6 +414,7 @@ export function start(ctx) {
     } catch (e) { /* keep the name from the submission */ }
     const tale = { uid: s.uid, authorName, publishedAt, updatedAt: F.serverTimestamp(), from: s.id };
     FIELDS.forEach((f) => { tale[f] = s[f]; });
+    tale.ai = s.ai === true; // submissions sent before the AI mark have none
     const listed = await ctx.catalogState(); // the story's catalog entry goes in the same batch
     const batch = F.writeBatch(db);
     batch.set(ref, tale);

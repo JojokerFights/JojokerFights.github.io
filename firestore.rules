@@ -19,7 +19,8 @@ rules_version = '2';
 //   modlog/{commentId}  the original text of a hidden comment, moderators only;
 //                       written with the hiding, removed with the restoring
 //   taleLog/{id}        moderators' decisions on stories: who published, sent back or took
-//                       down a story, or dismissed reports on it; moderators only, append-only
+//                       down a story, dismissed reports on it, or put on / took off the AI
+//                       mark; moderators only, append-only
 //   reports/{commentId_uid}  a reader's report on a comment: reason and an optional note
 //   taleReports/{storyId_uid}  a reader's report on a published story
 //   submissions/{id}    a reader's story waiting for a moderator (or sent back with a reason)
@@ -61,7 +62,7 @@ service cloud.firestore {
     // Sample stories are story-1, story-2…; readers' published stories are tale-<20-character id>.
     function storyKey(k) { return k is string && k.matches('^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$'); }
     // Interest clubs (clubs.html) each have a thread "club-<id>"; the list matches CLUBS in js/main.js.
-    function validThread(t) { return storyKey(t) || t == 'project' || t in ['club-epic', 'club-fairy', 'club-dark', 'club-myth', 'club-writers']; }
+    function validThread(t) { return storyKey(t) || t == 'project' || t in ['club-epic', 'club-fairy', 'club-dark', 'club-myth', 'club-writers', 'club-ai']; }
 
     // A story's content, the same for a submission and a published tale.
     function validContent(d) {
@@ -71,7 +72,10 @@ service cloud.firestore {
         && d.body is string && d.body.trim().size() >= 300 && d.body.size() <= 100000
         && d.sourceType in ['own', 'folk', 'retelling', 'translation']
         && d.sourceNote is string && d.sourceNote.size() <= 300
-        && (d.sourceType == 'own' || d.sourceNote.trim().size() >= 3);
+        && (d.sourceType == 'own' || d.sourceNote.trim().size() >= 3)
+        // written with the help of AI: such stories live in their own section (stories.html#ai);
+        // stories from before the mark existed count as written without AI
+        && d.get('ai', false) is bool;
     }
 
     // A like list may change only by the signed-in reader adding or removing themselves.
@@ -340,13 +344,15 @@ service cloud.firestore {
           : (after.sendsFrom == before.sendsFrom && after.sends == before.sends + 1 && after.sends <= 5));
     }
     function validSubmission(d) {
-      return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'ai', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
         && d.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
         && validContent(d)
         && d.uid == me() && d.authorName == get(userPath(me())).data.name
         && d.status == 'pending' && d.reason == '' && d.updatedAt == request.time
         && (d.storyId == null
-            || (d.storyId is string && get(/databases/$(database)/documents/tales/$(d.storyId)).data.uid == me()));
+            || (d.storyId is string && get(/databases/$(database)/documents/tales/$(d.storyId)).data.uid == me()
+              // an edit cannot take off the AI mark (the author's or a moderator's)
+              && (!get(/databases/$(database)/documents/tales/$(d.storyId)).data.get('ai', false) || d.get('ai', false) == true)));
     }
     match /submissions/{id} {
       allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
@@ -373,12 +379,15 @@ service cloud.firestore {
       // only moderators publish, and only a reader's waiting submission (named in "from"),
       // exactly as sent, under its author; the submission goes in the same batch
       allow create, update: if isAdmin() && id.matches('^[A-Za-z0-9]{20}$')
-        && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
+        && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'ai', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
         && request.resource.data.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
         && validContent(request.resource.data)
         && request.resource.data.updatedAt == request.time
         && fromSubmission(id, request.resource.data)
         && catalogListed(id);
+      // a moderator puts the AI mark on a story (or takes it off), with its catalog entry
+      allow update: if isAdmin() && changed().hasOnly(['ai']) && request.resource.data.ai is bool
+        && aiMarkListed(id);
       // the author's new name is copied onto their tales
       allow update: if signedIn() && resource.data.uid == me()
         && changed().hasOnly(['authorName'])
@@ -397,6 +406,7 @@ service cloud.firestore {
         && d.uid == s.uid
         && d.lang == s.lang && d.genre == s.genre && d.title == s.title && d.summary == s.summary
         && d.body == s.body && d.sourceType == s.sourceType && d.sourceNote == s.sourceNote
+        && d.get('ai', false) == s.get('ai', false)
         && (d.authorName == s.authorName || d.authorName == get(userPath(s.uid)).data.get('name', ''));
     }
 
@@ -405,7 +415,12 @@ service cloud.firestore {
     function catalogListed(id) {
       return !existsAfter(catalogPath()) || (id in getAfter(catalogPath()).data.items
         && getAfter(catalogPath()).data.items[id].title == request.resource.data.title
+        && getAfter(catalogPath()).data.items[id].get('ai', false) == request.resource.data.get('ai', false)
         && getAfter(catalogPath()).data.items[id].updatedAt == request.time);
+    }
+    function aiMarkListed(id) {
+      return !existsAfter(catalogPath()) || !(id in getAfter(catalogPath()).data.items)
+        || getAfter(catalogPath()).data.items[id].get('ai', false) == request.resource.data.ai;
     }
     function catalogRenamed(id) {
       return !existsAfter(catalogPath()) || !(id in getAfter(catalogPath()).data.items)
@@ -437,7 +452,9 @@ service cloud.firestore {
       return (action == 'publish' && existsAfter(talePath(id)))
         || (action == 'reject' && existsAfter(subPath(id)) && getAfter(subPath(id)).data.status == 'rejected')
         || (action == 'takedown' && exists(talePath(id)) && !existsAfter(talePath(id)))
-        || (action == 'dismiss');
+        || (action == 'dismiss')
+        || (action == 'aimark' && existsAfter(talePath(id)) && getAfter(talePath(id)).data.get('ai', false) == true)
+        || (action == 'aiunmark' && existsAfter(talePath(id)) && getAfter(talePath(id)).data.get('ai', false) == false);
     }
 
     // ---------- Catalog of published stories ----------
