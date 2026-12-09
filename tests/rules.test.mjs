@@ -28,6 +28,9 @@ async function seed() {
     await setDoc(doc(s, "likes", "bob"), { stories: ["story-1"], last: "story-1" });
   });
 }
+// a block or a silence as the site writes it: reason and end date
+const later = (h) => Timestamp.fromMillis(Date.now() + h * 3600e3);
+const sanction = (by, extra = {}) => ({ by, at: serverTimestamp(), name: "Кто-то", reason: "Оскорбления", until: later(24), ...extra });
 function comment(uid, name, extra = {}) {
   return { thread: "story-1", parent: null, uid, name, avatar: "sigil-1", photoURL: null, text: "Привет!", createdAt: serverTimestamp(), likedBy: [], hidden: false, deleted: false, ...extra };
 }
@@ -211,9 +214,9 @@ await t("mod restores", async () => {
 await t("mod hides again", () => assertSucceeds(hide(db("mod"), "CommentOneAaaaaaaaaa", "Исправлено")));
 await t("reader hides denied", () => assertFails(updateDoc(doc(db("bob"), "comments", "ReplyOneBbbbbbbbbbbb"), { hidden: true, text: "" })));
 await t("author cannot edit hidden", () => assertFails(updateDoc(doc(db("alice"), "comments", "CommentOneAaaaaaaaaa"), { text: "снова", editedAt: serverTimestamp() })));
-await t("mod bans", () => assertSucceeds(setDoc(doc(db("mod"), "bans", "bob"), { by: "mod", at: serverTimestamp() })));
-await t("mod cannot ban self", () => assertFails(setDoc(doc(db("mod"), "bans", "mod"), { by: "mod", at: serverTimestamp() })));
-await t("reader bans denied", () => assertFails(setDoc(doc(db("alice"), "bans", "bob"), { by: "alice", at: serverTimestamp() })));
+await t("mod bans", () => assertSucceeds(setDoc(doc(db("mod"), "bans", "bob"), sanction("mod"))));
+await t("mod cannot ban self", () => assertFails(setDoc(doc(db("mod"), "bans", "mod"), sanction("mod"))));
+await t("reader bans denied", () => assertFails(setDoc(doc(db("alice"), "bans", "bob"), sanction("alice"))));
 await t("banned sees own ban", () => assertSucceeds(getDoc(doc(db("bob"), "bans", "bob"))));
 await t("mod unbans", () => assertSucceeds(deleteDoc(doc(db("mod"), "bans", "bob"))));
 await t("mod hard-deletes", () => assertSucceeds(deleteDoc(doc(db("mod"), "comments", "ReplyOneBbbbbbbbbbbb"))));
@@ -529,9 +532,11 @@ await seed();
     await assertFails(getDocs(collection(db("bob"), "admins")));
     await assertSucceeds(getDoc(doc(db("bob"), "admins", "bob")));
   });
-  await t("a moderator cannot block the owner", () => assertFails(setDoc(doc(db("alice"), "bans", "mod"), { by: "alice", at: serverTimestamp() })));
-  await t("the owner cannot block a moderator", () => assertFails(setDoc(doc(db("mod"), "bans", "alice"), { by: "mod", at: serverTimestamp() })));
-  await t("a moderator still blocks a reader", () => assertSucceeds(setDoc(doc(db("alice"), "bans", "bob"), { by: "alice", at: serverTimestamp() })));
+  await t("a moderator cannot block the owner", () => assertFails(setDoc(doc(db("alice"), "bans", "mod"), sanction("alice"))));
+  await t("the owner cannot block a moderator", () => assertFails(setDoc(doc(db("mod"), "bans", "alice"), sanction("mod"))));
+  await t("a moderator no longer blocks a reader", () => assertFails(setDoc(doc(db("alice"), "bans", "bob"), sanction("alice"))));
+  await t("a moderator silences a reader", () => assertSucceeds(setDoc(doc(db("alice"), "mutes", "bob"), sanction("alice"))));
+  await t("a moderator cannot silence the owner", () => assertFails(setDoc(doc(db("alice"), "mutes", "mod"), sanction("alice"))));
   await t("a moderator cannot remove another", () => assertFails(deleteDoc(doc(db("alice"), "admins", "mod"))));
   await t("the owner cannot remove themselves", () => assertFails(deleteDoc(doc(db("mod"), "admins", "mod"))));
   await t("an entry cannot be changed", () => assertFails(updateDoc(doc(db("mod"), "admins", "alice"), { role: "owner" })));
@@ -580,6 +585,82 @@ await seed();
   await setDoc(doc(db("mod"), "admins", "alice"), { role: "moderator", by: "mod", at: serverTimestamp() });
   await t("a moderator cannot delete the catalog", () => assertFails(deleteDoc(doc(db("alice"), "catalog", "tales"))));
   await t("the owner can", () => assertSucceeds(deleteDoc(doc(db("mod"), "catalog", "tales"))));
+}
+
+// blocks by the owner, silences by moderators, Dec 2026
+await seed();
+{
+  await setDoc(doc(db("mod"), "admins", "alice"), { role: "moderator", by: "mod", at: serverTimestamp() });
+  const log = (d, action, target, extra = {}) => ({ action, target, name: "Боб", reason: "Оскорбления", until: null, by: d, byName: d === "mod" ? "Модератор" : "Алиса", at: serverTimestamp(), ...extra });
+  const act = (who, coll, target, data, entry) => {
+    const d = db(who), b = writeBatch(d);
+    if (data) b.set(doc(d, coll, target), data); else b.delete(doc(d, coll, target));
+    if (entry) b.set(doc(collection(d, "sanctionLog")), entry);
+    return b.commit();
+  };
+  // the owner blocks, with a reason, for some days or for good
+  await t("owner blocks for good", () => assertSucceeds(act("mod", "bans", "bob", sanction("mod", { until: null }), log("mod", "ban", "bob"))));
+  await t("blocked for good cannot comment", () => assertFails(post(db("bob"), "bob", comment("bob", "Боб"))));
+  await t("blocked cannot send a story report", () => assertFails(setDoc(doc(db("bob"), "reports", "CommentOneAaaaaaaaaa_bob"), { comment: "CommentOneAaaaaaaaaa", thread: "story-1", uid: "bob", reason: "spam", note: "", at: serverTimestamp() })));
+  await t("blocked reads their own block", () => assertSucceeds(getDoc(doc(db("bob"), "bans", "bob"))));
+  await t("a moderator reads blocks, a reader does not", async () => {
+    await assertSucceeds(getDocs(collection(db("alice"), "bans")));
+    await assertFails(getDoc(doc(db("fresh"), "bans", "bob")));
+  });
+  await t("a moderator cannot lift a block", () => assertFails(deleteDoc(doc(db("alice"), "bans", "bob"))));
+  await t("owner lifts the block, logged", () => assertSucceeds(act("mod", "bans", "bob", null, log("mod", "unban", "bob"))));
+  await t("lifted: comments again", () => assertSucceeds(post(db("bob"), "bob", comment("bob", "Боб"))));
+  await t("block without a reason denied", () => assertFails(setDoc(doc(db("mod"), "bans", "fresh"), sanction("mod", { reason: " " }))));
+  await t("block already over denied", () => assertFails(setDoc(doc(db("mod"), "bans", "fresh"), sanction("mod", { until: Timestamp.fromMillis(Date.now() - 1000) }))));
+  await t("block with extra fields denied", () => assertFails(setDoc(doc(db("mod"), "bans", "fresh"), sanction("mod", { ip: "1.2.3.4" }))));
+  await t("block of an account without a profile denied", () => assertFails(setDoc(doc(db("mod"), "bans", "ghost"), sanction("mod"))));
+  await t("an expired block lets the reader comment", async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "bans", "fresh"), { by: "mod", at: longAgo, name: "Новичок", reason: "Спам", until: Timestamp.fromMillis(Date.now() - 1000) }));
+    await assertSucceeds(post(db("fresh"), "fresh", comment("fresh", "Новичок")));
+  });
+  await t("an old block without a date still holds", () => assertFails(post(db("evil"), "evil", comment("evil", "Злодей"))));
+  // moderators silence in the comments for at most 30 days
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "bob"), { lastCommentAt: longAgo }));
+  await t("moderator silences for a day, logged", () => assertSucceeds(act("alice", "mutes", "bob", sanction("alice"), log("alice", "mute", "bob", { until: later(24) }))));
+  await t("silenced cannot comment", () => assertFails(post(db("bob"), "bob", comment("bob", "Боб"))));
+  await t("silenced cannot edit a comment", async () => {
+    const mine = (await getDocs(query(collection(db("bob"), "comments"), where("uid", "==", "bob")))).docs[0];
+    await assertFails(updateDoc(mine.ref, { text: "правка", editedAt: serverTimestamp() }));
+  });
+  await t("silenced still likes a story", async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "likes", "bob"), { stories: [], last: "story-1" }));
+    const d = db("bob"), b = writeBatch(d);
+    b.set(doc(d, "likes", "bob"), { stories: ["story-1"], last: "story-1" });
+    b.set(doc(d, "stories", "story-1"), { likes: 2 });
+    await assertSucceeds(b.commit());
+  });
+  await t("silenced still reports", () => assertSucceeds(setDoc(doc(db("bob"), "reports", "CommentOneAaaaaaaaaa_bob"), { comment: "CommentOneAaaaaaaaaa", thread: "story-1", uid: "bob", reason: "spam", note: "", at: serverTimestamp() })));
+  await t("silence over 30 days denied", () => assertFails(setDoc(doc(db("alice"), "mutes", "fresh"), sanction("alice", { until: later(24 * 40) }))));
+  await t("silence for good denied", () => assertFails(setDoc(doc(db("alice"), "mutes", "fresh"), sanction("alice", { until: null }))));
+  await t("a reader cannot silence", () => assertFails(setDoc(doc(db("fresh"), "mutes", "bob"), sanction("fresh"))));
+  await t("a reader cannot lift their silence", () => assertFails(deleteDoc(doc(db("bob"), "mutes", "bob"))));
+  await t("silence signed by someone else denied", () => assertFails(setDoc(doc(db("alice"), "mutes", "fresh"), sanction("mod"))));
+  await t("an expired silence lets the reader comment", async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "mutes", "bob"), { by: "alice", at: longAgo, name: "Боб", reason: "Спам", until: Timestamp.fromMillis(Date.now() - 1000) }));
+    await assertSucceeds(post(db("bob"), "bob", comment("bob", "Боб")));
+  });
+  await t("moderator lifts a silence, logged", async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "mutes", "fresh"), { by: "alice", at: longAgo, name: "Новичок", reason: "Спам", until: later(5) }));
+    await assertSucceeds(act("alice", "mutes", "fresh", null, log("alice", "unmute", "fresh")));
+  });
+  // the log
+  await t("a log entry without the action denied", () => assertFails(setDoc(doc(collection(db("alice"), "sanctionLog")), log("alice", "mute", "evil"))));
+  await t("a log entry signed by someone else denied", () => assertFails(act("alice", "mutes", "evil", sanction("alice", { name: "Злодей" }), log("mod", "mute", "evil"))));
+  await t("a reader cannot write the log", () => assertFails(setDoc(doc(collection(db("fresh"), "sanctionLog")), log("fresh", "unban", "evil"))));
+  await t("the team reads the log, readers do not", async () => {
+    await assertSucceeds(getDocs(collection(db("alice"), "sanctionLog")));
+    await assertFails(getDocs(collection(db("bob"), "sanctionLog")));
+  });
+  await t("log entries cannot be changed or deleted", async () => {
+    const e = (await getDocs(collection(db("mod"), "sanctionLog"))).docs[0];
+    await assertFails(updateDoc(e.ref, { reason: "другое" }));
+    await assertFails(deleteDoc(e.ref));
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

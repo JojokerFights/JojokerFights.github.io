@@ -282,16 +282,59 @@ try {
     await bob.click("#thread .c-gone .link-btn");
     await alice.waitForSelector("#thread .c-text:text('Первый комментарий (исправлен)')");
   });
-  await check("moderator blocks and unblocks", async () => {
+  await check("moderator silences in the comments, with a term and a reason", async () => {
+    assert(!(await bob.$("#thread .c-mod:text('Заблокировать')")), "only the owner blocks");
+    await bob.click("#thread .c-mod:text('Заглушить')");
+    await bob.waitForSelector("#thread form[data-sanction] select[name=term]");
+    await bob.click("#thread form[data-sanction] .btn-danger");
+    await bob.waitForSelector("#thread form[data-sanction] .c-error:text('причину')");
+    await bob.fill("#thread form[data-sanction] textarea", "Флуд в обсуждении");
+    await bob.selectOption("#thread form[data-sanction] select[name=term]", "168");
+    await bob.locator("#thread .c-list > .c-item > .c-body").first().screenshot({ path: `${SHOTS}/05c-silence-form.png` });
+    await bob.click("#thread form[data-sanction] .btn-danger");
+    await alice.waitForSelector("#thread .c-gate:has-text('Модератор закрыл вам комментарии до')");
+    await alice.waitForSelector("#thread .c-gate:has-text('Причина: Флуд в обсуждении')");
+    assert(!(await alice.$("#thread [data-c=reply]")), "no reply button while silenced");
+    const mute = (await listDocs("mutes"))[0];
+    assert(mute && mute.reason === "Флуд в обсуждении", "mutes/{uid} written");
+    const days = (Date.parse(mute.until) - Date.now()) / 86400e3;
+    assert(days > 6.9 && days < 7.1, "silenced for 7 days, got " + days);
+    await alice.locator("#thread .c-new").screenshot({ path: `${SHOTS}/05b-silenced.png` });
+  });
+  await check("the panel lists the silence and lifts it, with the log", async () => {
+    const panel = await bob.context().newPage();
+    await panel.goto(BASE + "add.html");
+    await panel.waitForSelector("#sanctions:not([hidden]) [data-sanctions] .team-item:has-text('Флуд в обсуждении')");
+    await panel.waitForSelector("[data-sanction-log] .log-item:has-text('заглушил(а)')");
+    await panel.locator("#sanctions").screenshot({ path: `${SHOTS}/05d-sanctions-panel.png` });
+    panel.once("dialog", (d) => d.accept());
+    await panel.click("[data-sanctions] [data-act=lift]");
+    await panel.waitForSelector("[data-sanctions] .lede:text('никто не заблокирован')");
+    await panel.waitForSelector("[data-sanction-log] .log-item:has-text('снял(а) заглушку')");
+    await alice.reload();
+    await alice.waitForSelector("#thread .c-composer textarea");
+    await panel.close();
+  });
+  await check("the owner blocks and unblocks", async () => {
+    await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/admins/${await uidOf("Боб")}`, {
+      method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" }, body: JSON.stringify({ fields: { role: { stringValue: "owner" } } })
+    });
+    await bob.reload();
     await bob.click("#thread .c-mod:text('Заблокировать')");
-    await bob.click("#thread .c-confirm .btn-danger");
-    await alice.waitForSelector("#thread .c-gate:has-text('Модератор закрыл')").catch(async (e) => { console.log("alice new:", await alice.innerHTML("#thread .c-new")); throw e; });
+    await bob.selectOption("#thread form[data-sanction] select[name=term]", "0");
+    await bob.fill("#thread form[data-sanction] textarea", "Оскорбления");
+    await bob.click("#thread form[data-sanction] .btn-danger");
+    await alice.waitForSelector("#thread .c-gate:has-text('Администратор заблокировал ваш аккаунт')").catch(async (e) => { console.log("alice new:", await alice.innerHTML("#thread .c-new")); throw e; });
+    await alice.waitForSelector("#thread .c-gate:has-text('Причина: Оскорбления')");
     await alice.click("#thread .c-replies .c-like");
     await alice.waitForSelector(".toast.show:text('ставить лайки')");
     assert(await alice.$("#thread .c-replies .c-like[aria-pressed=false]"), "like not added");
+    const ban = (await listDocs("bans"))[0];
+    assert(ban && ban.until === null && ban.reason === "Оскорбления", "blocked for good");
     await bob.waitForSelector("#thread .c-mod:text('Разблокировать')");
     await bob.click("#thread .c-mod:text('Разблокировать')");
     await alice.waitForSelector("#thread .c-composer textarea");
+    assert((await listDocs("sanctionLog")).length === 4, "four log entries");
   });
 
   /* ---------- Reports ---------- */

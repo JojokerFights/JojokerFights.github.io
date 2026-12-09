@@ -218,11 +218,18 @@ function toast(message) {
 
 /* ---------- The signed-in reader ---------- */
 
-const me = { user: null, profile: null, verified: false, admin: false, owner: false, banned: false, known: false };
+const me = { user: null, profile: null, verified: false, admin: false, owner: false, ban: null, mute: null, known: false };
+// bans/{uid} and mutes/{uid} hold the reason and the end ("until", null = for good);
+// one past its end no longer counts (the rules check the same)
+function inForce(d) { return !!d && (d.until == null || millis(d.until) > Date.now()); }
+Object.defineProperty(me, "banned", { get() { return inForce(this.ban); } });
+Object.defineProperty(me, "muted", { get() { return !!this.mute && this.mute.until != null && inForce(this.mute); } });
 let watches = [];
 let generation = 0;
 let pendingName = ""; // the name typed on the sign-up form, used when the profile is created
-let bannedUids = new Set(); // for moderators
+let bans = {};              // for moderators: uid -> the block (bans/{uid})
+let mutes = {};             // for moderators: uid -> the silence in the comments (mutes/{uid})
+let sanctionLog = null;     // for moderators: the latest blocks and silences, null while loading
 let team = null;            // for moderators: { uid: { role, name } }, the owner and the moderators
 let reports = [];           // for moderators: every open report
 let reportedComments = {};  // for moderators: the reported comments, by id (null once gone)
@@ -244,9 +251,11 @@ function stopWatches() {
 async function onUser(user) {
   const gen = ++generation;
   stopWatches();
-  Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, owner: false, banned: false, known: true });
+  Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, owner: false, ban: null, mute: null, known: true });
   team = null;
-  bannedUids = new Set();
+  bans = {};
+  mutes = {};
+  sanctionLog = null;
   reports = [];
   myReports = new Set();
   taleReports = [];
@@ -280,7 +289,8 @@ async function onUser(user) {
     me.profile = snap.exists() ? snap.data({ serverTimestamps: "estimate" }) : null;
     changed();
   }, () => {}));
-  watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.banned = snap.exists(); changed(); }, () => {}));
+  watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.ban = snap.exists() ? snap.data() : null; changed(); }, () => {}));
+  watches.push(watch(F.doc(db, "mutes", user.uid), (snap) => { me.mute = snap.exists() ? snap.data() : null; changed(); }, () => {}));
   loadSeen(user.uid, gen);
   // the like button is on the reading page only; elsewhere counts are enough
   if (document.querySelector("[data-reader]")) watches.push(watchMyLikes(user.uid));
@@ -315,10 +325,10 @@ async function onUser(user) {
   if (me.admin && document.querySelector("[data-tale-log]")) watches.push(watchTaleLog());
   if (me.admin && (LIVE || document.querySelector("[data-team]"))) watches.push(watchTeam());
   if (me.admin) {
-    watches.push(watch(F.collection(db, "bans"), (snap) => {
-      bannedUids = new Set(snap.docs.map((d) => d.id));
-      changed();
-    }, () => {}));
+    const byUid = (snap) => { const all = {}; snap.docs.forEach((d) => { all[d.id] = d.data({ serverTimestamps: "estimate" }); }); return all; };
+    watches.push(watch(F.collection(db, "bans"), (snap) => { bans = byUid(snap); changed(); }, () => {}));
+    watches.push(watch(F.collection(db, "mutes"), (snap) => { mutes = byUid(snap); changed(); }, () => {}));
+    if (document.querySelector("[data-sanction-log]")) watches.push(watchSanctionLog());
     watches.push(watch(F.collection(db, "reports"), (snap) => {
       reports = snap.docs.map((d) => Object.assign({ id: d.id }, d.data())).filter((r) => ID_RE.test(r.comment || ""));
       loadReportedComments();
@@ -413,6 +423,7 @@ function changed() {
     renderReportsPage();
     renderTaleLog();
     renderTeam();
+    renderSanctions();
     dialog.refresh();
   });
 }
@@ -683,6 +694,93 @@ function renderTeam() {
       '<p class="form-note">' + esc(t("team.addHint")) + "</p></form>"
     : '<p class="form-note">' + esc(t("team.ownerOnly")) + "</p>";
   box.innerHTML = '<ul class="team-list">' + rows + "</ul>" + add;
+}
+
+/* ---------- Blocks and silences ----------
+   The owner blocks a reader (bans/{uid}): no comments, likes, reports or stories, for some
+   days or for good. Any moderator silences a reader in the comments (mutes/{uid}) for up to
+   30 days. Both carry a reason the reader sees; sanctionLog keeps who did what. */
+const TERMS = { mute: [1, 24, 24 * 7, 24 * 30], ban: [24, 24 * 7, 24 * 30, 24 * 365, 0] }; // hours, 0 = for good
+
+function termText(h) {
+  if (!h) return t("ban.forever");
+  return h < 24 ? plural("ban.hours", h) : plural("ban.days", h / 24);
+}
+function untilText(d) {
+  return d.until == null ? t("ban.forever") : t("ban.until", { date: fullTime(millis(d.until)) });
+}
+
+function sanctionEntry(action, uid, name, reason, until) {
+  return {
+    action, target: uid, name: String(name || "").slice(0, 40), reason: String(reason || "").slice(0, 300), until: until || null,
+    by: me.user.uid, byName: (me.profile && me.profile.name) || "", at: F.serverTimestamp()
+  };
+}
+function applySanction(kind, uid, name, reason, hours) {
+  const until = hours ? F.Timestamp.fromMillis(Date.now() + hours * 3600e3) : null;
+  const batch = F.writeBatch(db);
+  batch.set(F.doc(db, kind === "ban" ? "bans" : "mutes", uid), { by: me.user.uid, at: F.serverTimestamp(), name: String(name || "").slice(0, 40), reason, until });
+  batch.set(F.doc(F.collection(db, "sanctionLog")), sanctionEntry(kind, uid, name, reason, until));
+  return batch.commit().then(() => refresh());
+}
+function liftSanction(kind, uid) {
+  const d = (kind === "ban" ? bans : mutes)[uid] || {};
+  const batch = F.writeBatch(db);
+  batch.delete(F.doc(db, kind === "ban" ? "bans" : "mutes", uid));
+  batch.set(F.doc(F.collection(db, "sanctionLog")), sanctionEntry("un" + kind, uid, d.name, "", null));
+  return batch.commit().then(() => refresh());
+}
+function isBanned(uid) { return inForce(bans[uid]); }
+function isMuted(uid) { return !!mutes[uid] && mutes[uid].until != null && inForce(mutes[uid]); }
+
+/* What a blocked or silenced reader reads instead of the comment form. */
+function sanctionNote() {
+  const d = me.banned ? me.ban : me.mute;
+  const key = me.banned ? (d.until == null ? "c.bannedForever" : "c.bannedUntil") : "c.mutedUntil";
+  const until = d.until == null ? "" : fullTime(millis(d.until));
+  return "<p>" + esc(t(key, { date: until })) + "</p>" + (d.reason ? '<p class="c-hint">' + esc(t("ban.reason", { reason: d.reason })) + "</p>" : "");
+}
+
+const SANCTION_LOG_SIZE = 50;
+function watchSanctionLog() {
+  return watch(F.query(F.collection(db, "sanctionLog"), F.orderBy("at", "desc"), F.limit(SANCTION_LOG_SIZE)), (snap) => {
+    sanctionLog = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })))
+      .filter((x) => ["ban", "unban", "mute", "unmute"].indexOf(x.action) >= 0);
+    renderSanctions();
+  }, (e) => console.warn("[community] sanction log", e));
+}
+
+/* add.html#sanctions: who is blocked or silenced now, and the log. */
+function renderSanctions() {
+  const box = document.querySelector("[data-sanctions]");
+  if (!box) return;
+  box.closest("section").hidden = !me.admin;
+  if (!me.admin) { box.innerHTML = ""; return; }
+  const who = (uid) => (team && team[uid] && team[uid].name) || "—";
+  const rows = [];
+  Object.keys(bans).filter(isBanned).forEach((uid) => rows.push({ kind: "ban", uid, d: bans[uid] }));
+  Object.keys(mutes).filter(isMuted).forEach((uid) => rows.push({ kind: "mute", uid, d: mutes[uid] }));
+  rows.sort((a, b) => millis(b.d.at) - millis(a.d.at));
+  const list = rows.length ? '<ul class="team-list sanction-list">' + rows.map((r) => {
+    const lift = r.kind === "mute" || me.owner
+      ? ' <button class="btn btn-quiet btn-sm" type="button" data-act="lift" data-kind="' + r.kind + '" data-id="' + esc(r.uid) + '">' + esc(t("ban.lift")) + "</button>" : "";
+    return '<li class="team-item"><b>' + esc(r.d.name || r.uid) + "</b> " +
+      '<span class="st st-' + (r.kind === "ban" ? "rejected" : "pending") + '">' + esc(t("ban.kind." + r.kind)) + "</span> " +
+      esc(untilText(r.d)) + lift +
+      '<span class="log-note">' + esc(t("ban.reason", { reason: r.d.reason || "—" })) + " · " + esc(t("ban.by", { name: who(r.d.by) })) + "</span></li>";
+  }).join("") + "</ul>" : '<p class="lede">' + esc(t("ban.none")) + "</p>";
+  const log = box.parentNode.querySelector("[data-sanction-log]");
+  if (log) {
+    log.innerHTML = !sanctionLog ? '<p class="lede">…</p>' : !sanctionLog.length ? '<p class="lede">' + esc(t("log.empty")) + "</p>" :
+      '<ol class="log-list">' + sanctionLog.map((x) => {
+        const when = millis(x.at);
+        const term = (x.action === "ban" || x.action === "mute") ? " (" + untilText(x) + ")" : "";
+        return '<li class="log-item"><time datetime="' + esc(new Date(when).toISOString()) + '">' + esc(fullTime(when)) + "</time> " +
+          "<b>" + esc(x.byName || "—") + "</b> " + esc(t("ban.log." + x.action)) + " " + esc(x.name || x.target) + esc(term) +
+          (x.reason ? '<span class="log-note">' + esc(t("ban.reason", { reason: x.reason })) + "</span>" : "") + "</li>";
+      }).join("") + "</ol>";
+  }
+  box.innerHTML = list + (me.owner ? '<p class="form-note">' + esc(t("ban.ipHint")) + "</p>" : "");
 }
 
 /* Removes every report on a story: when they are dismissed or the story is taken down. */
@@ -1082,6 +1180,14 @@ const dialog = {
       return task().catch((e) => { button.disabled = false; toast(errorText(e)); });
     }
     if (name === "newsSeen") { markNewsSeen(); return; }
+    if (name === "lift") { // the list of blocks and silences on add.html
+      const kind = button.getAttribute("data-kind") === "ban" ? "ban" : "mute";
+      const uid = button.getAttribute("data-id");
+      const d = (kind === "ban" ? bans : mutes)[uid] || {};
+      if (!confirm(t("ban.liftAsk." + kind, { name: d.name || uid }))) return;
+      button.disabled = true;
+      return liftSanction(kind, uid).then(() => toast(t("ban.lifted." + kind)), (e) => { button.disabled = false; toast(errorText(e)); });
+    }
     if (name === "removeMod") { // the team list on add.html
       const uid = button.getAttribute("data-id");
       const who = (team && team[uid] && team[uid].name) || uid;
@@ -1486,11 +1592,17 @@ const thread = {
     this.box.addEventListener("click", (e) => this.click(e));
     this.box.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (e.target.hasAttribute("data-report")) this.sendReport(e.target); else this.submit(e.target);
+      if (e.target.hasAttribute("data-report")) this.sendReport(e.target);
+      else if (e.target.hasAttribute("data-sanction")) this.sendSanction(e.target);
+      else this.submit(e.target);
     });
     this.box.addEventListener("change", (e) => {
       const form = e.target.closest("[data-report]");
       if (form && e.target.name === "reason") this.drafts[this.id + ":report:" + form.getAttribute("data-report") + ":reason"] = e.target.value;
+      const sanction = e.target.closest("[data-sanction]");
+      if (sanction && e.target.name === "term") {
+        this.drafts[this.id + ":" + sanction.getAttribute("data-kind") + ":" + sanction.getAttribute("data-sanction") + ":term"] = e.target.value;
+      }
     });
     this.box.addEventListener("input", (e) => {
       const key = e.target.getAttribute("data-draft");
@@ -1568,8 +1680,8 @@ const thread = {
     } else if (!me.verified) {
       html = '<div class="c-gate"><p>' + esc(t("c.verifyToWrite")) + "</p>" +
         '<button class="btn btn-primary btn-sm" type="button" data-act="verify">' + esc(t("auth.verifyOpen")) + "</button></div>";
-    } else if (me.banned) {
-      html = '<div class="c-gate"><p>' + esc(t("c.banned")) + "</p></div>";
+    } else if (me.banned || me.muted) {
+      html = '<div class="c-gate c-gate-col">' + sanctionNote() + "</div>";
     } else {
       html = '<div class="c-composer">' + avatarHTML(Object.assign({ uid: me.user.uid }, me.profile)) +
         this.form(this.id + ":new", { label: "c.label", placeholder: "c.placeholder", submit: "c.send" }) + "</div>";
@@ -1631,10 +1743,10 @@ const thread = {
     let actions = '<button class="c-like" type="button" data-c="like" aria-pressed="' + !!liked +
       (this.busy[c.id] ? '" disabled aria-busy="true' : "") + '" aria-label="' +
       esc(t("c.likeN", { n: likes })) + '">' + site.icons.heart + (likes || "") + "</button>";
-    if (!me.banned) {
+    if (!me.banned && !me.muted) {
       actions += '<button class="c-act" type="button" data-c="reply"' + (top ? "" : ' data-to="' + esc(c.parent) + '"') + ">" + esc(t("c.reply")) + "</button>";
     }
-    if (mine && !me.banned) actions += '<button class="c-act" type="button" data-c="edit">' + esc(t("c.edit")) + "</button>";
+    if (mine && !me.banned && !me.muted) actions += '<button class="c-act" type="button" data-c="edit">' + esc(t("c.edit")) + "</button>";
     if (mine) actions += '<button class="c-act" type="button" data-c="delete">' + esc(t("c.delete")) + "</button>";
     if (!mine && !me.banned) {
       actions += myReports.has(c.id)
@@ -1646,13 +1758,19 @@ const thread = {
     if (me.admin && !mine) {
       const onTeam = !!(team && team[c.uid]);
       actions += '<button class="c-act c-mod" type="button" data-c="hide">' + esc(t("c.hide")) + "</button>";
-      // the team is not blocked (the rules refuse it); the owner can add a reader to it
-      if (!onTeam) {
-        actions += bannedUids.has(c.uid)
-          ? '<button class="c-act c-mod" type="button" data-c="unban">' + esc(t("c.unban")) + "</button>"
-          : '<button class="c-act c-mod" type="button" data-c="ban">' + esc(t("c.ban")) + "</button>";
+      // the team is not blocked or silenced (the rules refuse it); any moderator silences,
+      // only the owner blocks; the owner can add a reader to the team
+      if (!onTeam && c.uid) {
+        actions += isMuted(c.uid)
+          ? '<button class="c-act c-mod" type="button" data-c="unmute">' + esc(t("c.unmute")) + "</button>"
+          : '<button class="c-act c-mod" type="button" data-c="mute">' + esc(t("c.mute")) + "</button>";
+        if (me.owner) {
+          actions += isBanned(c.uid)
+            ? '<button class="c-act c-mod" type="button" data-c="unban">' + esc(t("c.unban")) + "</button>"
+            : '<button class="c-act c-mod" type="button" data-c="ban">' + esc(t("c.ban")) + "</button>";
+        }
       }
-      if (me.owner && team && !onTeam && !bannedUids.has(c.uid) && c.uid && !c.deleted) {
+      if (me.owner && team && !onTeam && !isBanned(c.uid) && c.uid && !c.deleted) {
         actions += '<button class="c-act c-mod" type="button" data-c="makemod">' + esc(t("team.make")) + "</button>";
       }
     }
@@ -1664,10 +1782,11 @@ const thread = {
     }
     let confirm = "";
     if (this.confirm && this.confirm.id === c.id) {
-      const q = this.confirm.act === "ban" ? t("c.banAsk", { name: c.name }) : t("c.deleteAsk");
-      confirm = '<div class="c-confirm" role="alert"><span>' + esc(q) + "</span>" +
-        '<button class="btn btn-danger btn-sm" type="button" data-c="yes">' + esc(t(this.confirm.act === "ban" ? "c.ban" : "c.delete")) + "</button>" +
-        '<button class="btn btn-quiet btn-sm" type="button" data-c="no">' + esc(t("auth.cancel")) + "</button></div>";
+      confirm = this.confirm.act === "delete"
+        ? '<div class="c-confirm" role="alert"><span>' + esc(t("c.deleteAsk")) + "</span>" +
+          '<button class="btn btn-danger btn-sm" type="button" data-c="yes">' + esc(t("c.delete")) + "</button>" +
+          '<button class="btn btn-quiet btn-sm" type="button" data-c="no">' + esc(t("auth.cancel")) + "</button></div>"
+        : this.sanctionForm(c, this.confirm.act);
     }
     if (this.report === c.id) confirm += this.reportForm(c.id);
     const note = this.notes[c.id] ? '<p class="c-hint c-error" role="alert">' + esc(this.notes[c.id]) + "</p>" : "";
@@ -1679,6 +1798,52 @@ const thread = {
       '<time datetime="' + new Date(ms).toISOString() + '" data-ts="' + ms + '" title="' + esc(fullTime(ms)) + '">' + esc(relTime(ms)) + "</time>" +
       (c.editedAt ? '<span class="c-edited">' + esc(t("c.edited")) + "</span>" : "") + "</header>" +
       body + (this.edit === c.id ? "" : '<div class="c-actions">' + actions + "</div>") + confirm + note + "</div></article>";
+  },
+
+  /* Silence (any moderator) or block (the owner): a term and a reason the reader will see. */
+  sanctionForm(c, kind) {
+    const key = this.id + ":" + kind + ":" + c.id;
+    const term = +(this.drafts[key + ":term"] || TERMS[kind][1]);
+    return '<form class="c-report" data-sanction="' + esc(c.id) + '" data-kind="' + kind + '"><fieldset><legend>' +
+      esc(t(kind === "ban" ? "c.banAsk" : "c.muteAsk", { name: c.name })) + "</legend>" +
+      '<p class="c-hint">' + esc(t(kind === "ban" ? "c.banWhat" : "c.muteWhat")) + "</p>" +
+      '<label class="check">' + esc(t("ban.term")) + ' <select name="term">' + TERMS[kind].map((h) =>
+        '<option value="' + h + '"' + (h === term ? " selected" : "") + ">" + esc(termText(h)) + "</option>").join("") + "</select></label>" +
+      "</fieldset>" +
+      '<textarea data-draft="' + esc(key) + '" rows="2" maxlength="300" aria-label="' + esc(t("ban.reasonLabel")) + '" placeholder="' + esc(t("ban.reasonLabel")) + '"></textarea>' +
+      '<div class="c-form-row"><span class="c-hint" role="status"></span>' +
+      '<button class="btn btn-quiet btn-sm" type="button" data-c="no">' + esc(t("auth.cancel")) + "</button>" +
+      '<button class="btn btn-danger btn-sm" type="submit">' + esc(t(kind === "ban" ? "c.ban" : "c.mute")) + "</button></div></form>";
+  },
+
+  async sendSanction(form) {
+    const id = form.getAttribute("data-sanction");
+    const kind = form.getAttribute("data-kind") === "ban" ? "ban" : "mute";
+    const c = this.find(id);
+    const key = this.id + ":" + kind + ":" + id;
+    const hint = form.querySelector(".c-hint[role=status]");
+    const button = form.querySelector('[type="submit"]');
+    if (!c || !me.admin || this.busy[key]) return;
+    const reason = (this.drafts[key] || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    if (reason.length < 3) { hint.textContent = t("ban.reasonNeeded"); hint.classList.add("c-error"); return; }
+    const hours = +form.elements.term.value;
+    if (TERMS[kind].indexOf(hours) < 0) return;
+    this.busy[key] = true;
+    button.disabled = true;
+    try {
+      await applySanction(kind, c.uid, c.name, reason, hours);
+      delete this.drafts[key];
+      delete this.drafts[key + ":term"];
+      this.confirm = null;
+      this.renderList();
+      toast(t(kind === "ban" ? "c.banDone" : "c.muteDone"));
+    } catch (e) {
+      hint.textContent = errorText(e);
+      hint.classList.add("c-error");
+      button.disabled = false;
+    } finally {
+      delete this.busy[key];
+    }
   },
 
   reportForm(id) {
@@ -1800,7 +1965,14 @@ const thread = {
       this.focus(key);
       return;
     }
-    if (act === "delete" || act === "ban") { this.confirm = { id, act }; this.renderList(); return; }
+    if (act === "delete" || act === "ban" || act === "mute") {
+      this.confirm = { id, act };
+      this.report = null;
+      this.renderList();
+      const ta = act !== "delete" && this.box.querySelector('[data-sanction="' + id + '"] select');
+      if (ta) ta.focus();
+      return;
+    }
     if (act === "report") {
       if (!canWrite()) return;
       this.report = id;
@@ -1815,10 +1987,10 @@ const thread = {
       const what = this.confirm && this.confirm.act;
       this.confirm = null;
       if (what === "delete") return this.write(id, () => F.updateDoc(F.doc(db, "comments", id), { deleted: true, text: "" }));
-      if (what === "ban") return this.write(id, () => F.setDoc(F.doc(db, "bans", c.uid), { by: me.user.uid, at: F.serverTimestamp() }), "c.banDone");
       return this.renderList();
     }
-    if (act === "unban") return this.write(id, () => F.deleteDoc(F.doc(db, "bans", c.uid)), "c.unbanDone");
+    if (act === "unban") return this.write(id, () => liftSanction("ban", c.uid), "c.unbanDone");
+    if (act === "unmute") return this.write(id, () => liftSanction("mute", c.uid), "c.unmuteDone");
     if (act === "makemod") {
       if (!confirm(t("team.makeAsk", { name: c.name }))) return;
       return this.write(id, () => addModerator(c.uid), "team.added");
@@ -1997,6 +2169,7 @@ document.addEventListener("jojo:lang", () => {
   if (auth) auth.languageCode = site.lang();
   renderAccount();
   renderReportsPage();
+  renderSanctions();
   thread.notes = {}; // messages were in the old language
   thread.renderComposer();
   thread.renderList();
