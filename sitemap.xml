@@ -197,4 +197,32 @@
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/privacy.html?lang=he"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/privacy.html"/>
   </url>
+  <url>
+    <loc>https://jojoing.com/clubs.html</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/clubs.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/clubs.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/clubs.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/clubs.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/clubs.html?lang=ru</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/clubs.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/clubs.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/clubs.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/clubs.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/clubs.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/clubs.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/clubs.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/clubs.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/clubs.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/clubs.html?lang=he</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/clubs.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/clubs.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/clubs.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/clubs.html"/>
+  </url>
 </urlset>

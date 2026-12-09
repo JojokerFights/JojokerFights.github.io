@@ -5,7 +5,7 @@
  * - Dialog: sign in, sign up, password reset, email confirmation, profile
  *   (name and avatar), sign out and account deletion. Email + password or Google.
  * - Threads: the element #thread[data-thread] ("project" on About, "story-N" on
- *   the reading page) shows live comments with one level of replies, editing,
+ *   the reading page, "club-<id>" on a club page) shows live comments with one level of replies, editing,
  *   deleting, likes and, for moderators, hiding comments and blocking readers.
  * - Story likes: real counts replace the sample numbers through JOJO_SITE.setLikes.
  * - Readers' stories: published ones ("tales") are handed to main.js through
@@ -558,6 +558,7 @@ function dismissReports(commentId, batch) {
 }
 
 function threadLink(threadId) {
+  if (/^club-[a-z]+$/.test(threadId || "")) return { href: "club.html#" + threadId, title: t("auth.clubThread") + ": " + site.clubName(threadId.slice(5)) };
   if (!/^(story|tale)-/.test(threadId || "")) return { href: "about.html#discussion", title: t("auth.projectThread") };
   const story = site.findStory(threadId);
   return { href: "story.html#" + threadId, title: story ? site.storyTitle(story) : t("auth.readerStory") };
