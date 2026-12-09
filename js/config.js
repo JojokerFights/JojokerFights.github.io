@@ -28,7 +28,10 @@ window.JOJO_CONFIG = {
   },
   firebase: {
     apiKey: "AIzaSyDj3xFpp2GeVDFnJ53i5VW1zzp1EWVVGi4",
-    authDomain: "jojo-ing-45269.firebaseapp.com",
+    // Sign-in pages are served from the site itself through a Cloudflare
+    // Worker (cloudflare/auth-proxy-worker.js); before that it was
+    // "jojo-ing-45269.firebaseapp.com".
+    authDomain: "jojoing.com",
     projectId: "jojo-ing-45269",
     appId: "1:475184734405:web:bd0af0cb86dea76d2dd0ac",
     appCheck: {
