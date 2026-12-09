@@ -16,6 +16,7 @@
 const DRAFT_KEY = "jojo-tale-draft";
 const LIMITS = { title: [3, 120], summary: [20, 400], body: [300, 100000], note: [3, 300] };
 const PACE_MS = 60000; // the rules allow one submission a minute
+const DAY_SENDS = 5, DAY_MS = 864e5; // and at most 5 sends (new or again) in 24 hours
 const ID_RE = /^[A-Za-z0-9]{20}$/; // automatic document ids; anything else is not shown
 const FIELDS = ["lang", "genre", "title", "summary", "body", "sourceType", "sourceNote"];
 
@@ -213,6 +214,11 @@ export function start(ctx) {
       if (!el("rights").checked) fail("add.errRights");
       const last = ctx.millis(me.profile && me.profile.lastSubmitAt);
       if (last && Date.now() - last < PACE_MS) fail("add.errPace");
+      // at most DAY_SENDS sends in 24 hours (the database rules count them too)
+      const from = ctx.millis(me.profile && me.profile.sendsFrom);
+      const freshDay = !from || Date.now() > from + DAY_MS;
+      const sends = freshDay ? 0 : Number(me.profile.sends) || 0;
+      if (sends >= DAY_SENDS) fail("add.errDaily", { n: DAY_SENDS, time: ctx.fullTime(from + DAY_MS) });
 
       const uid = me.user.uid;
       const now = F.serverTimestamp();
@@ -224,7 +230,9 @@ export function start(ctx) {
         const ref = F.doc(F.collection(db, "submissions"));
         batch.set(ref, Object.assign(content, { uid, storyId: mode.kind === "tale" ? mode.id : null, createdAt: now }));
       }
-      batch.update(F.doc(db, "users", uid), { lastSubmitAt: now });
+      batch.update(F.doc(db, "users", uid), freshDay
+        ? { lastSubmitAt: now, sendsFrom: now, sends: 1 }
+        : { lastSubmitAt: now, sends: sends + 1 });
       await batch.commit();
 
       const kind = mode.kind;

@@ -4,13 +4,17 @@ rules_version = '2';
 // Paste into Firebase console → Firestore Database → Rules → Publish.
 //
 // Collections
-//   users/{uid}         public profile: name, avatar, photoURL; lastCommentAt for the rate limit
+//   users/{uid}         public profile: name, avatar, photoURL; lastCommentAt and lastSubmitAt for
+//                       the rate limits; sends + sendsFrom count story sends in 24 hours
 //   comments/{id}       thread ("story-3" or "project"), parent (null or a top-level comment id),
 //                       author copy (uid, name, avatar, photoURL), text, likedBy[], hidden, deleted
 //   stories/{storyId}   likes: the story's like count, read by everyone
 //   likes/{uid}         stories[]: the stories this reader liked, only they read it;
 //                       "last" names the story liked or unliked by the latest write
-//   admins/{uid}        moderators; created by hand in the console, never from the site
+//   seen/{uid}          which decisions on their stories the author has already seen
+//                       (news marked as read); only they read and write it
+//   admins/{uid}        the team: role 'owner' (set by hand in the console) or 'moderator'
+//                       (added and removed by an owner on the site); no role = moderator
 //   bans/{uid}          blocked readers; written by moderators
 //   modlog/{commentId}  the original text of a hidden comment, moderators only
 //   taleLog/{id}        moderators' decisions on stories: who published, sent back or took
@@ -30,7 +34,9 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function me() { return request.auth.uid; }
     function verified() { return signedIn() && request.auth.token.email_verified == true; }
-    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(me())); }
+    function adminPath(uid) { return /databases/$(database)/documents/admins/$(uid); }
+    function isAdmin() { return signedIn() && exists(adminPath(me())); }
+    function isOwner() { return isAdmin() && get(adminPath(me())).data.get('role', '') == 'owner'; }
     function banned() { return exists(/databases/$(database)/documents/bans/$(me())); }
     function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
@@ -82,7 +88,8 @@ service cloud.firestore {
         && (!('lastCommentAt' in request.resource.data) || request.resource.data.lastCommentAt == request.time)
         && (!('lastSubmitAt' in request.resource.data) || request.resource.data.lastSubmitAt == request.time);
       allow update: if signedIn() && me() == uid
-        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt'])
+        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt', 'sends', 'sendsFrom'])
+        && (!changed().hasAny(['sends', 'sendsFrom']) || sendCounted(resource.data, request.resource.data))
         && validName(request.resource.data.name)
         && validAvatar(request.resource.data.avatar)
         && validPhoto(request.resource.data.photoURL)
@@ -195,14 +202,31 @@ service cloud.firestore {
         || (before.size() == after.size() + 1 && before.hasAll(after) && k in before && !(k in after));
     }
 
+    // ---------- Author's news marked as read ----------
+    match /seen/{uid} {
+      allow read, delete: if signedIn() && uid == me();
+      allow create, update: if signedIn() && uid == me()
+        && request.resource.data.keys().hasOnly(['rejected', 'tales'])
+        && request.resource.data.rejected is list && request.resource.data.rejected.size() <= 200
+        && request.resource.data.tales is map && request.resource.data.tales.size() <= 1000;
+    }
+
     // ---------- Moderation ----------
     match /admins/{uid} {
-      allow read: if signedIn() && me() == uid;
-      allow write: if false;
+      // a reader learns whether they are on the team; the team sees the whole list
+      allow read: if (signedIn() && me() == uid) || isAdmin();
+      // an owner makes a reader a moderator, or takes it back; owners only in the console
+      allow create: if isOwner() && uid != me()
+        && request.resource.data.keys().hasOnly(['role', 'by', 'at'])
+        && request.resource.data.role == 'moderator'
+        && request.resource.data.by == me() && request.resource.data.at == request.time
+        && exists(userPath(uid)) && !exists(/databases/$(database)/documents/bans/$(uid));
+      allow delete: if isOwner() && uid != me() && resource.data.get('role', '') != 'owner';
     }
     match /bans/{uid} {
       allow read: if isAdmin() || (signedIn() && me() == uid);
-      allow create: if isAdmin() && uid != me()
+      // moderators cannot block each other
+      allow create: if isAdmin() && uid != me() && !exists(adminPath(uid))
         && request.resource.data.keys().hasOnly(['by', 'at'])
         && request.resource.data.by == me() && request.resource.data.at == request.time;
       allow delete: if isAdmin();
@@ -263,7 +287,17 @@ service cloud.firestore {
     function submitPaced() {
       return getAfter(userPath(me())).data.lastSubmitAt == request.time
         && (!('lastSubmitAt' in get(userPath(me())).data)
-            || request.time > get(userPath(me())).data.lastSubmitAt + duration.value(60, 's'));
+            || request.time > get(userPath(me())).data.lastSubmitAt + duration.value(60, 's'))
+        && sendCounted(get(userPath(me())).data, getAfter(userPath(me())).data);
+    }
+    // At most 5 sends of a story (new or sent again) in 24 hours, counted in the profile:
+    // a send starts a new 24-hour window once the last one is over, or adds one to it.
+    // The count only goes up with a send stamped now, so it cannot be reset early.
+    function sendCounted(before, after) {
+      return after.lastSubmitAt == request.time && after.sends is int
+        && ((!('sendsFrom' in before) || request.time > before.sendsFrom + duration.value(24, 'h'))
+          ? (after.sendsFrom == request.time && after.sends == 1)
+          : (after.sendsFrom == before.sendsFrom && after.sends == before.sends + 1 && after.sends <= 5));
     }
     function validSubmission(d) {
       return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
