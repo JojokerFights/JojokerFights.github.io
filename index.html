@@ -50,7 +50,7 @@
     <section class="hero night">
       <div class="hero-scene" data-art="hero"></div>
       <div class="wrap hero-text">
-        <p class="status"><strong data-i18n="home.badgeTitle">Проект в разработке</strong><span data-i18n="home.badgeText">Форум откроется уже скоро</span></p>
+        <a class="status" href="clubs.html"><strong data-i18n="home.badgeTitle">Новое</strong><span data-i18n="home.badgeText">Открылись клубы по интересам →</span></a>
         <h1 data-i18n="home.title">Мир историй и легенд</h1>
         <p class="hero-lead" data-i18n="home.lead">Место, где читатели и авторы фэнтези со всего мира делятся историями — от старинных сказок до новых эпосов.</p>
         <form class="hero-search" action="stories.html" method="get" role="search">
@@ -58,7 +58,7 @@
           <input id="hero-q" name="q" type="search" autocomplete="off" placeholder="Название, автор или слово" data-i18n-attr="placeholder:home.searchPh">
           <button class="btn btn-primary" type="submit" data-i18n="home.searchBtn">Найти</button>
         </form>
-        <p class="hero-links"><a href="stories.html" data-i18n="home.ctaRead">Читать истории</a><a href="add.html" data-i18n="home.ctaAdd">Добавить историю</a><a href="#subscribe" data-i18n="home.ctaSubscribe">Подписаться на новости</a></p>
+        <p class="hero-links"><a href="stories.html" data-i18n="home.ctaRead">Читать истории</a><a href="add.html" data-i18n="home.ctaAdd">Добавить историю</a><a href="#subscribe" data-subscribe-link data-i18n="home.ctaSubscribe">Подписаться на новости</a></p>
       </div>
     </section>
 
@@ -95,11 +95,11 @@
       </div>
     </section>
 
-    <section class="band band-mist" id="subscribe">
+    <section class="band band-mist" id="subscribe" data-subscribe>
       <div class="wrap subscribe">
         <div>
           <h2 data-i18n="sub.title">Будьте в курсе</h2>
-          <p data-i18n="sub.text">Раз в месяц — письмо с новыми историями, новостями проекта и датой запуска форума. Без спама, отписаться можно в один клик.</p>
+          <p data-i18n="sub.text">Раз в месяц — письмо с новыми историями, обсуждениями в клубах и новостями проекта. Без спама, отписаться можно в один клик.</p>
         </div>
         <form class="subscribe-form" id="subscribe-form" novalidate>
           <div class="field">

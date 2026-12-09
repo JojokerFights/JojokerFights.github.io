@@ -20,6 +20,11 @@
   var LANGS = ["ru", "en", "he"];
   var LANG_KEY = "jojo-lang", THEME_KEY = "jojo-theme", FONT_KEY = "jojo-font";
   var config = window.JOJO_CONFIG || {};
+  /* The newsletter is offered only once its MailerLite form is filled in (js/config.js). */
+  function newsletterReady() {
+    var ml = config.mailerlite || {};
+    return !!(ml.accountId && ml.formId);
+  }
   var appCheckOn = !!(config.firebase && config.firebase.appCheck && config.firebase.appCheck.siteKey);
   var dict = window.JOJO_I18N || {};
   var STORIES = window.JOJO_STORIES || [];
@@ -98,7 +103,7 @@
       '<li><a href="about.html" data-i18n="nav.about">О проекте</a></li>' +
       '<li><a href="rules.html" data-i18n="footer.rules">Правила сообщества</a></li>' +
       '<li><a href="privacy.html" data-i18n="footer.privacy">Конфиденциальность</a></li>' +
-      '<li><a href="index.html#subscribe" data-i18n="footer.subscribe">Подписка</a></li>' +
+      (newsletterReady() ? '<li><a href="index.html#subscribe" data-i18n="footer.subscribe">Подписка</a></li>' : "") +
       "</ul>" +
       // reCAPTCHA (App Check) hides its corner badge; Google then asks for this line instead.
       (appCheckOn ? '<p class="footer-note" data-i18n-html="footer.recaptcha">Сайт защищён reCAPTCHA, действуют <a href="https://policies.google.com/privacy" rel="noopener">Политика конфиденциальности</a> и <a href="https://policies.google.com/terms" rel="noopener">Условия использования</a> Google.</p>' : "") +
@@ -458,6 +463,8 @@
       var found = searched.filter(function (s) { return inSection(s, state.section); });
 
       if (sectionsBox) {
+        // The tabs only mean something once there is at least one AI story (or one is asked for by address).
+        sectionsBox.hidden = state.section === "all" && !STORIES.some(function (s) { return s.ai; });
         sectionsBox.innerHTML = SECTIONS.map(function (k) {
           var num = searched.filter(function (s) { return inSection(s, k); }).length;
           var mark = k === "ai" ? '<span class="ai-badge" aria-hidden="true">' + esc(t("ai.badge")) + "</span>" : "";
@@ -594,6 +601,9 @@
       box.querySelector("[data-genre-link]").innerHTML = '<span class="card-tags">' +
         '<a class="genre g-' + story.genre + '" href="stories.html#genre-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</a>" + langBadge(story) +
         (story.ai ? '<a class="ai-badge" href="stories.html#ai" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</a>" : "") + "</span>";
+      // Classics' authors are long gone: their threads ask the reader; readers' stories invite questions to the author.
+      var lede = document.querySelector("#comments .lede");
+      if (lede) lede.textContent = t(story.tale ? "reader.commentsTale" : "reader.commentsText");
       var h1 = box.querySelector("h1"), text = box.querySelector("[data-text]");
       h1.textContent = field(story, "title");
       [h1, text].forEach(function (el) {
@@ -695,6 +705,11 @@
   /* ---------- Newsletter (MailerLite) ---------- */
 
   function initSubscribe() {
+    // Until the MailerLite form exists, the newsletter is not offered at all rather than refusing after the email is typed.
+    if (!newsletterReady()) {
+      document.querySelectorAll("[data-subscribe], [data-subscribe-link]").forEach(function (el) { el.remove(); });
+      return;
+    }
     var form = document.querySelector("#subscribe-form");
     if (!form) return;
     var status = form.querySelector(".form-status");

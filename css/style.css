@@ -172,6 +172,8 @@ input:focus, select:focus { outline: none; border-color: var(--forest); box-shad
 .hero-lead { font-size: 1.18rem; color: var(--s-soft); }
 .status { display: inline-block; margin-bottom: 22px; padding: 7px 16px 7px 12px; border-radius: 18px; line-height: 1.45; background: color-mix(in srgb, var(--s-field) 70%, transparent); border: 1px solid var(--s-field-line); color: var(--s-soft); font-size: .88rem; }
 .status::before { content: ""; display: inline-block; vertical-align: 1px; margin-inline-end: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--s-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--s-accent) 22%, transparent); flex: none; }
+a.status { text-decoration: none; }
+a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
 .status strong { font-weight: 600; color: var(--s-ink); margin-inline-end: 8px; }
 .hero-search { display: flex; gap: 8px; margin-top: 26px; padding: 6px; border-radius: 999px; background: var(--s-field); border: 1px solid var(--s-field-line); }
 .hero-search input { flex: 1; border: 0; background: transparent; color: var(--s-ink); min-height: 46px; padding-inline: 16px; box-shadow: none; }
@@ -561,7 +563,7 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .card-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .lang-badge { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font: 600 .74rem/1 var(--text); color: var(--muted); letter-spacing: .03em; }
 /* Stories written with the help of AI: a mark on cards, and their own tab in the catalog. */
-.ai-badge { --ai: #8a5fd6; display: inline-flex; align-items: center; gap: 5px; min-height: 22px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--ai) 55%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--ai) 10%, transparent); font: 700 .74rem/1 var(--text); color: var(--ai); letter-spacing: .04em; }
+.ai-badge { --ai: light-dark(#6f44b8, #b294ee); display: inline-flex; align-items: center; gap: 5px; min-height: 22px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--ai) 55%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--ai) 10%, transparent); font: 700 .74rem/1 var(--text); color: var(--ai); letter-spacing: .04em; }
 .sections { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 22px; border-bottom: 1px solid var(--line); }
 .section-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 2px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: 600 .98rem/1 var(--text); cursor: pointer; }
 .section-tab:hover { color: var(--ink); }
