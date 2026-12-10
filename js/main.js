@@ -115,6 +115,7 @@
       '<li><a href="map.html" data-i18n="nav.map">Карта мира</a></li>' +
       '<li><a href="clubs.html" data-i18n="nav.clubs">Клубы</a></li>' +
       '<li><a href="about.html" data-i18n="nav.about">О проекте</a></li>' +
+      '<li><a href="faq.html" data-i18n="footer.faq">Частые вопросы</a></li>' +
       '<li><a href="rules.html" data-i18n="footer.rules">Правила сообщества</a></li>' +
       '<li><a href="privacy.html" data-i18n="footer.privacy">Конфиденциальность</a></li>' +
       (newsletterReady() ? '<li><a href="index.html#subscribe" data-i18n="footer.subscribe">Подписка</a></li>' : "") +
@@ -635,7 +636,12 @@
         source.hidden = false;
         source.innerHTML = story.tale ? sourceHTML() : '<p class="source-line">' + esc(field(story, "source")) + "</p>";
       }
-      box.querySelector("[data-meta]").innerHTML = '<div class="meta"><span class="author">' + esc(field(story, "author")) + "</span>" +
+      // a reader's story: the author's name leads to their profile, with their role beside it
+      var author = story.tale && /^[A-Za-z0-9]{1,128}$/.test(story.uid || "")
+        ? '<span class="author"><a href="profile.html#' + story.uid + '">' + esc(field(story, "author")) + "</a>" +
+          (window.JOJO_SITE.roleMark ? window.JOJO_SITE.roleMark(story.uid) : "") + "</span>"
+        : '<span class="author">' + esc(field(story, "author")) + "</span>";
+      box.querySelector("[data-meta]").innerHTML = '<div class="meta">' + author +
         "<span>" + esc(dateText(story.date)) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story, true) + "</div>";
       box.querySelector("[data-text]").innerHTML = field(story, "body").map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("");
       drawShare();
@@ -1370,7 +1376,21 @@
       var mine = rawStamps(), more = (list || []).filter(function (id) { return PLACE_ID.test(id) && mine.indexOf(id) < 0; });
       if (more.length) saveStamps(mine.concat(more));
     },
-    clubName: function (id) { return t("club." + id + ".name"); }
+    clubName: function (id) { return t("club." + id + ".name"); },
+    /* profile.html: a story's card, and a passport stamp shown on a reader's page */
+    cardHTML: cardHTML,
+    storiesBy: function (uid) {
+      return STORIES.filter(function (st) { return st.tale && st.uid === uid; }).sort(newestFirst);
+    },
+    stampHTML: function (id) {
+      var p = anyPlace(id);
+      if (!WORLD || !p || p.hidden) return "";
+      var genre = placeGenre(p);
+      return '<a class="map-st got" href="map.html#place-' + p.id + '" style="--c:var(--' + (genre ? "g-" + genre : "glow") + ')"><span>' + esc(placeName(p)) + "</span>" +
+        esc(t("map.stGot")) + "</a>";
+    },
+    /* set by community.js: (uid) → the small role mark beside a name */
+    roleMark: null
   };
 
   /* The skip link moves focus itself: with <base href="/"> (404 page) "#main" would point at the home page. */

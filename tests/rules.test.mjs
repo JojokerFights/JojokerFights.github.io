@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RULES = path.resolve(process.env.SITE || path.join(HERE, ".."), "firestore.rules");
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, serverTimestamp, arrayUnion, arrayRemove, collection, query, where, Timestamp, FieldPath, deleteField } from "firebase/firestore";
+import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, serverTimestamp, arrayUnion, arrayRemove, collection, query, where, limit, Timestamp, FieldPath, deleteField } from "firebase/firestore";
 
 const env = await initializeTestEnvironment({ projectId: "demo-jojo", firestore: { rules: readFileSync(RULES, "utf8"), host: "127.0.0.1", port: 8080 } });
 const db = (uid, verified = true) => env.authenticatedContext(uid, { email_verified: verified }).firestore();
@@ -560,9 +560,10 @@ await seed();
 await seed();
 {
   await t("anyone reads one profile", () => assertSucceeds(getDoc(doc(anon, "users", "alice"))));
-  await t("nobody lists all profiles", async () => {
+  await t("readers do not list the profiles (only the team does)", async () => {
     await assertFails(getDocs(collection(anon, "users")));
     await assertFails(getDocs(collection(db("alice"), "users")));
+    await assertSucceeds(getDocs(query(collection(db("mod"), "users"), limit(50))));
   });
   await t("profile cannot go right after a comment (would reset the pause)", async () => {
     await assertSucceeds(post(db("bob"), "bob", comment("bob", "Боб")));
@@ -745,6 +746,65 @@ await seed();
   await t("signed by someone else denied", () => assertFails(setDoc(doc(db("alice"), "world", "places"), { places: { ...builtIn, cove: place() }, last: "cove", by: "mod", at: serverTimestamp() })));
   await t("only world/places", () => assertFails(setDoc(doc(db("mod"), "world", "other"), { places: builtIn, last: "hut", by: "mod", at: serverTimestamp() })));
   await t("nobody deletes the map", () => assertFails(deleteDoc(doc(db("mod"), "world", "places"))));
+}
+
+// profiles and roles, Dec 2026: the role marks (roles/team), a passport shown on the profile,
+// the team's list of readers
+await seed();
+{
+  const mark = (who, uid, role) => setDoc(doc(db(who), "roles", "team"), { members: { [uid]: role || deleteField() }, last: uid }, { merge: true });
+  await t("anyone reads the role marks", () => assertSucceeds(getDoc(doc(anon, "roles", "team"))));
+  await t("a reader cannot mark themselves", () => assertFails(mark("alice", "alice", "moderator")));
+  await t("the owner marks themselves as owner", () => assertSucceeds(mark("mod", "mod", "owner")));
+  await t("a wrong role for the owner denied", () => assertFails(mark("mod", "mod", "moderator")));
+  await t("a mark for someone off the team denied", () => assertFails(mark("mod", "bob", "moderator")));
+  await t("adding a moderator together with the mark", async () => {
+    const d = db("mod"), b = writeBatch(d);
+    b.set(doc(d, "admins", "alice"), { role: "moderator", by: "mod", at: serverTimestamp() });
+    b.set(doc(d, "roles", "team"), { members: { alice: "moderator" }, last: "alice" }, { merge: true });
+    await assertSucceeds(b.commit());
+  });
+  await t("two marks at once denied", async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "admins", "bob"), { role: "moderator" }));
+    await assertFails(setDoc(doc(db("mod"), "roles", "team"), { members: { mod: "owner", bob: "moderator" }, last: "bob" })); // drops alice, adds bob
+    await env.withSecurityRulesDisabled((c) => deleteDoc(doc(c.firestore(), "admins", "bob")));
+  });
+  await t("a moderator cannot become owner by the mark", () => assertFails(mark("alice", "alice", "owner")));
+  await t("an unknown role denied", () => assertFails(mark("mod", "alice", "king")));
+  await t("only roles/team", () => assertFails(setDoc(doc(db("mod"), "roles", "other"), { members: { mod: "owner" }, last: "mod" })));
+  await t("extra fields denied", () => assertFails(setDoc(doc(db("mod"), "roles", "team"), { members: { mod: "owner" }, last: "mod", x: 1 }, { merge: true })));
+  await t("removing a moderator together with the mark", async () => {
+    const d = db("mod"), b = writeBatch(d);
+    b.delete(doc(d, "admins", "alice"));
+    b.set(doc(d, "roles", "team"), { members: { alice: deleteField() }, last: "alice" }, { merge: true });
+    await assertSucceeds(b.commit());
+  });
+  await t("a stale mark is taken off by the team", async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "roles", "team"), { "members.ghost": "moderator" }));
+    await assertFails(mark("mod", "ghost", "moderator"));
+    await assertSucceeds(mark("mod", "ghost", null));
+  });
+  await t("a removed moderator's mark cannot stay", () => assertFails(mark("mod", "alice", "moderator")));
+  await t("nobody deletes the marks", () => assertFails(deleteDoc(doc(db("mod"), "roles", "team"))));
+  await t("the team lists readers", () => assertSucceeds(getDocs(query(collection(db("mod"), "users"), where("name", ">=", "А")))));
+
+  await t("a passport is hidden by default", async () => {
+    await assertSucceeds(setDoc(doc(db("alice"), "passport", "alice"), stampsDoc(["abbey"])));
+    await assertFails(getDoc(doc(anon, "passport", "alice")));
+  });
+  await t("the reader shows the stamps on the profile", () => assertSucceeds(updateDoc(doc(db("alice"), "users", "alice"), { showStamps: true })));
+  await t("anyone reads a shown passport", async () => {
+    await assertSucceeds(getDoc(doc(anon, "passport", "alice")));
+    await assertSucceeds(getDoc(doc(db("bob"), "passport", "alice")));
+  });
+  await t("nobody lists passports", () => assertFails(getDocs(collection(db("bob"), "passport"))));
+  await t("showStamps must be true or false", () => assertFails(updateDoc(doc(db("alice"), "users", "alice"), { showStamps: "yes" })));
+  await t("the passport has no other fields", () => assertFails(setDoc(doc(db("alice"), "passport", "alice"), stampsDoc(["abbey"], { shown: true }))));
+  await t("the reader hides it again", async () => {
+    await assertSucceeds(updateDoc(doc(db("alice"), "users", "alice"), { showStamps: false }));
+    await assertFails(getDoc(doc(anon, "passport", "alice")));
+  });
+  await t("another reader cannot show someone's passport", () => assertFails(updateDoc(doc(db("bob"), "users", "alice"), { showStamps: true })));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -35,8 +35,8 @@ const LIVE = !!document.querySelector("#thread");
 const refreshers = new Set();
 
 /* Live listener on full pages; on lite pages one read now and again after refresh(). */
-function watch(ref, next, error) {
-  if (F.onSnapshot) return F.onSnapshot(ref, next, error);
+function watch(ref, next, error, options) {
+  if (F.onSnapshot) return options ? F.onSnapshot(ref, options, next, error) : F.onSnapshot(ref, next, error);
   let alive = true;
   const load = () => (ref.type === "document" ? F.getDoc(ref) : F.getDocs(ref))
     .then((snap) => { if (alive) next(snap); }, error || (() => {}));
@@ -130,13 +130,102 @@ const recent = {
       const text = c.text.trim().replace(/\s+/g, " ");
       const short = text.length > 160 ? text.slice(0, 157).trimEnd() + "…" : text;
       return '<li class="recent-item"><a href="' + esc(c.place.href) + '">' + avatarHTML(c) +
-        '<span class="recent-main"><span class="recent-top"><strong>' + esc(c.name || "") + "</strong>" +
+        '<span class="recent-main"><span class="recent-top"><strong>' + esc(c.name || "") + "</strong>" + roleMark(c.uid) +
         '<span class="recent-place">' + esc(t("home.recentIn", { place: c.place.title })) + "</span>" +
         '<time datetime="' + esc(new Date(millis(c.createdAt)).toISOString()) + '">' + esc(relTime(millis(c.createdAt))) + "</time></span>" +
         '<span class="recent-text">' + esc(short) + "</span></span></a></li>";
     }).join("");
   }
 };
+
+/* ---------- Role marks beside names ----------
+   roles/team (read by everyone): the owner, shown as the site's administrator, and the
+   moderators. A writer has at least one published story (the catalog); everyone else
+   with a profile is a reader. A mark shows once both lists are in, so nothing flickers. */
+const roles = { team: null, writers: null, stories: null };
+const ROLE_ORDER = ["owner", "moderator", "writer", "reader"];
+const UID_RE = /^[A-Za-z0-9]{1,128}$/;
+const NAME_PAGES = "#thread, [data-recent], [data-reader], [data-profile], [data-users], [data-team]";
+function roleOf(uid) {
+  if (!uid || !roles.team || !roles.writers) return null;
+  return roles.team[uid] || (roles.writers.has(uid) ? "writer" : "reader");
+}
+function roleMark(uid) {
+  const role = roleOf(uid);
+  return role ? '<span class="role-mark role-' + role + '" title="' + esc(t("role." + role + "Hint")) + '">' + esc(t("role." + role)) + "</span>" : "";
+}
+function profileHref(uid) { return "profile.html#" + (UID_RE.test(uid || "") ? uid : ""); }
+let rolesQueued = false;
+function rolesChanged() {
+  if (rolesQueued) return;
+  rolesQueued = true;
+  queueMicrotask(() => {
+    rolesQueued = false;
+    changed();
+    recent.render();
+    document.dispatchEvent(new CustomEvent("jojo:roles"));
+    // the reading page redraws its author line
+    if (document.querySelector("[data-reader]")) document.dispatchEvent(new CustomEvent("jojo:data"));
+  });
+}
+function watchRoles() {
+  watch(F.doc(db, "roles", "team"), (snap) => {
+    const m = (snap.exists() && snap.data().members) || {};
+    const next = {};
+    Object.keys(m).forEach((uid) => { if (m[uid] === "owner" || m[uid] === "moderator") next[uid] = m[uid]; });
+    roles.team = next;
+    roles.fresh = !(snap.metadata && snap.metadata.fromCache);
+    rolesChanged();
+    syncRoles();
+  }, () => { roles.team = roles.team || {}; rolesChanged(); }, SERVER_TOO);
+}
+function setWriters(list) {
+  const count = {};
+  (list || []).forEach((x) => { if (UID_RE.test(x.uid || "")) count[x.uid] = (count[x.uid] || 0) + 1; });
+  const same = roles.stories && JSON.stringify(count) === JSON.stringify(roles.stories);
+  roles.stories = count; // uid → published stories
+  if (same && roles.writers) return;
+  roles.writers = new Set(Object.keys(count));
+  rolesChanged();
+}
+/* Pages that do not list the stories read the catalog once, for the writers. */
+async function loadWriters() {
+  try {
+    const snap = await F.getDoc(catalogRef());
+    const items = snap.exists() ? snap.data().items || {} : {};
+    setWriters(Object.keys(items).map((id) => items[id]));
+  } catch (e) { setWriters([]); }
+}
+// Also told when the server confirms what the browser's cache said (fromCache turns false).
+const SERVER_TOO = { includeMetadataChanges: true };
+/* One write per member: the rules compare it with admins/ after the write. */
+function roleEntry(batch, uid, role) {
+  batch.set(F.doc(db, "roles", "team"), { members: { [uid]: role || F.deleteField() }, last: uid }, { merge: true });
+}
+/* A team member's visit brings roles/team in line with admins/ (an owner set in the
+   console, or a team from before the marks). */
+let rolesSyncing = false;
+const rolesTouched = {}; // uid → when this page changed their role: the lists may lag behind a little
+async function syncRoles() {
+  // only from what the server says: a cached list may be missing members
+  if (!me.admin || !team || !teamFresh || !roles.team || !roles.fresh || rolesSyncing) return;
+  const want = {};
+  Object.keys(team).forEach((uid) => { want[uid] = team[uid].role; });
+  const stale = [...new Set(Object.keys(want).concat(Object.keys(roles.team)))]
+    .filter((uid) => UID_RE.test(uid) && want[uid] !== roles.team[uid] && !(Date.now() - (rolesTouched[uid] || 0) < 60000));
+  if (!stale.length) return;
+  rolesSyncing = true;
+  try {
+    for (const uid of stale) {
+      const batch = F.writeBatch(db);
+      roleEntry(batch, uid, want[uid]);
+      await batch.commit();
+      if (want[uid]) roles.team[uid] = want[uid]; else delete roles.team[uid];
+    }
+  } catch (e) { console.warn("[community] role marks", e); }
+  rolesSyncing = false;
+  rolesChanged();
+}
 
 /* ---------- Small helpers ---------- */
 
@@ -266,6 +355,7 @@ let bans = {};              // for moderators: uid -> the block (bans/{uid})
 let mutes = {};             // for moderators: uid -> the silence in the comments (mutes/{uid})
 let sanctionLog = null;     // for moderators: the latest blocks and silences, null while loading
 let team = null;            // for moderators: { uid: { role, name } }, the owner and the moderators
+let teamFresh = false;      // team came from the server, not the browser's cache
 let reports = [];           // for moderators: every open report
 let reportedComments = {};  // for moderators: the reported comments, by id (null once gone)
 let myReports = new Set();  // comment ids this reader has reported
@@ -699,15 +789,26 @@ function watchTeam() {
       next[d.id] = { role: d.data().role === "owner" ? "owner" : "moderator", name };
     }));
     team = next;
+    teamFresh = !(snap.metadata && snap.metadata.fromCache);
     changed();
-  }, (e) => console.warn("[community] team", e));
+    syncRoles();
+  }, (e) => console.warn("[community] team", e), SERVER_TOO);
 }
 
+// The public role mark changes in the same batch (roles/team).
 function addModerator(uid) {
-  return F.setDoc(F.doc(db, "admins", uid), { role: "moderator", by: me.user.uid, at: F.serverTimestamp() }).then(() => refresh());
+  rolesTouched[uid] = Date.now();
+  const batch = F.writeBatch(db);
+  batch.set(F.doc(db, "admins", uid), { role: "moderator", by: me.user.uid, at: F.serverTimestamp() });
+  roleEntry(batch, uid, "moderator");
+  return batch.commit().then(() => { if (roles.team) roles.team[uid] = "moderator"; rolesChanged(); refresh(); });
 }
 function removeModerator(uid) {
-  return F.deleteDoc(F.doc(db, "admins", uid)).then(() => refresh());
+  rolesTouched[uid] = Date.now();
+  const batch = F.writeBatch(db);
+  batch.delete(F.doc(db, "admins", uid));
+  roleEntry(batch, uid, null);
+  return batch.commit().then(() => { if (roles.team) delete roles.team[uid]; rolesChanged(); refresh(); });
 }
 
 function renderTeam() {
@@ -721,7 +822,7 @@ function renderTeam() {
     const m = team[uid];
     const remove = me.owner && m.role !== "owner" && uid !== me.user.uid
       ? ' <button class="btn btn-quiet btn-sm" type="button" data-act="removeMod" data-id="' + esc(uid) + '">' + esc(t("team.remove")) + "</button>" : "";
-    return '<li class="team-item"><b>' + esc(m.name || "—") + "</b> " +
+    return '<li class="team-item"><a class="team-name" href="' + profileHref(uid) + '">' + esc(m.name || "—") + "</a> " +
       '<span class="st st-' + (m.role === "owner" ? "published" : "pending") + '">' + esc(t("team." + m.role)) + "</span>" +
       (uid === me.user.uid ? ' <span class="c-you">' + esc(t("c.you")) + "</span>" : "") + remove + "</li>";
   }).join("");
@@ -985,7 +1086,9 @@ const VIEWS = {
       (me.verified ? "" : go("verify", "auth.verifyOpen")) + "</div>" +
       status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.save")) + "</button></form>" +
       newsHTML() +
-      '<p class="profile-links"><a class="btn btn-quiet btn-sm" href="add.html#mine">' + esc(t("auth.myStories")) + "</a>" +
+      '<p class="profile-links"><a class="btn btn-quiet btn-sm" href="' + profileHref(me.user.uid) + '">' + esc(t("auth.myPage")) + "</a>" +
+      '<a class="btn btn-quiet btn-sm" href="add.html#mine">' + esc(t("auth.myStories")) + "</a>" +
+      (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#users">' + esc(t("auth.usersLink")) + "</a>" : "") +
       (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#queue">' + esc(t("auth.queueLink", { n: pendingSubs ? pendingSubs.length : 0 })) + "</a>" +
         '<a class="btn btn-quiet btn-sm" href="add.html#reports">' + esc(t("auth.reportsLink", { n: reportedIds().length + reportedTaleIds().length })) + "</a>" : "") + "</p>" +
       (me.admin ? reportsHTML() : "") +
@@ -1557,8 +1660,9 @@ function taleRow(id, x) {
 }
 
 /* Published stories for the home page, the catalog, the reading page and the club pages. */
+const TALE_PAGES = "[data-latest], [data-catalog], [data-reader], [data-club], [data-map], [data-profile]";
 function watchTales() {
-  if (!document.querySelector("[data-latest], [data-catalog], [data-reader], [data-club], [data-map]")) return;
+  if (!document.querySelector(TALE_PAGES)) return;
   watch(catalogRef(), (snap) => {
     catalog.exists = snap.exists();
     if (catalog.exists) {
@@ -1618,6 +1722,7 @@ function pushTales() {
     list = list.filter((x) => x.id !== reading.id);
     if (reading.data) list = list.concat(reading.data);
   }
+  setWriters(list);
   site.setTales(list);
 }
 
@@ -1884,7 +1989,7 @@ const thread = {
     const note = this.notes[c.id] ? '<p class="c-hint c-error" role="alert">' + esc(this.notes[c.id]) + "</p>" : "";
     const why = flags ? REASONS.filter((r) => reportsFor(c.id).some((x) => x.reason === r)).map((r) => t("c.reason." + r)).join(", ") : "";
     return '<article class="c-body' + (c.pending ? " c-pending" : "") + '">' + avatarHTML(c) +
-      '<div class="c-main"><header class="c-meta"><b class="c-name">' + esc(c.name) + "</b>" +
+      '<div class="c-main"><header class="c-meta"><a class="c-name" href="' + profileHref(c.uid) + '">' + esc(c.name) + "</a>" + roleMark(c.uid) +
       (mine ? '<span class="c-you">' + esc(t("c.you")) + "</span>" : "") +
       (flags ? '<span class="c-flag" title="' + esc(why) + '">⚑ ' + esc(plural("c.flags", flags)) + "</span>" : "") +
       '<time datetime="' + new Date(ms).toISOString() + '" data-ts="' + ms + '" title="' + esc(fullTime(ms)) + '">' + esc(relTime(ms)) + "</time>" +
@@ -2326,6 +2431,12 @@ async function main() {
   }
   auth.languageCode = site.lang();
   A.onAuthStateChanged(auth, onUser);
+  site.roleMark = roleMark;
+  // role marks only where names are shown; other pages read nothing for them
+  if (document.querySelector(NAME_PAGES)) {
+    watchRoles();
+    if (!document.querySelector(TALE_PAGES)) loadWriters();
+  }
   watchStoryLikes();
   watchTales();
   watchWorld();
@@ -2340,6 +2451,19 @@ async function main() {
       onChange: (fn) => changeHooks.push(fn),
       setMine, markNewsSeen, news: () => news,
       catalogState, catalogPut, catalogDrop
+    });
+  }
+  if (document.querySelector("[data-profile], [data-users]")) {
+    const people = await import("./people.js?v=dev");
+    people.start({
+      F, db, me, t, esc, toast, errorText, relTime, millis, fullTime, site, watch, refresh, plural,
+      avatarHTML, roleMark, roleOf, profileHref, threadLink, inForce,
+      roles, onRoles: (fn) => document.addEventListener("jojo:roles", fn),
+      onChange: (fn) => changeHooks.push(fn),
+      team: () => team, bans: () => bans, mutes: () => mutes, isBanned, isMuted,
+      TERMS, termText, untilText, applySanction, liftSanction, addModerator, removeModerator,
+      openProfile: () => dialog.open("profile"),
+      catalogItems: () => (catalog.exists ? catalog.items : talesFallback && talesFallback.list) || null
     });
   }
 }
