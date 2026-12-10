@@ -638,6 +638,7 @@
       box.querySelector("[data-meta]").innerHTML = '<div class="meta"><span class="author">' + esc(field(story, "author")) + "</span>" +
         "<span>" + esc(dateText(story.date)) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story, true) + "</div>";
       box.querySelector("[data-text]").innerHTML = field(story, "body").map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("");
+      drawShare();
       box.querySelector("[data-pager]").innerHTML =
         '<a class="prev" href="story.html#' + prev.key + '"><span class="dir">' + esc(t("reader.prev")) + '</span><span class="t"' + langAttrs(prev) + ">" + esc(field(prev, "title")) + "</span></a>" +
         '<a class="next" href="story.html#' + next.key + '"><span class="dir">' + esc(t("reader.next")) + '</span><span class="t"' + langAttrs(next) + ">" + esc(field(next, "title")) + "</span></a>";
@@ -656,22 +657,46 @@
     smaller.addEventListener("click", function () { if (size > 0) { size--; applySize(); } });
     larger.addEventListener("click", function () { if (size < SIZES.length - 1) { size++; applySize(); } });
 
-    var copyBtn = box.querySelector("[data-copy]");
-    var copyStatus = box.querySelector(".copy-status");
     var copyTimer = 0;
-    copyBtn.addEventListener("click", function () {
-      var url = location.href;
+    function copyLink(status) {
       function done(ok) {
-        copyStatus.textContent = t(ok ? "reader.copied" : "reader.copyFail");
-        copyStatus.style.color = ok ? "" : "var(--danger)";
+        status.textContent = t(ok ? "reader.copied" : "reader.copyFail");
+        status.style.color = ok ? "" : "var(--danger)";
         clearTimeout(copyTimer);
-        copyTimer = setTimeout(function () { copyStatus.textContent = ""; }, 3000);
+        copyTimer = setTimeout(function () { status.textContent = ""; }, 3000);
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(url).then(function () { done(true); }, function () { done(false); });
+        navigator.clipboard.writeText(location.href).then(function () { done(true); }, function () { done(false); });
       } else {
         done(false);
       }
+    }
+    box.querySelector("[data-copy]").addEventListener("click", function () { copyLink(box.querySelector(".copy-status")); });
+
+    /* ---------- The end of the story: like it and share it ---------- */
+    // Phones (and most desktop browsers) open the system share sheet; elsewhere
+    // the reader gets Telegram, WhatsApp and a copy button.
+    var shareBox = box.querySelector("[data-share-actions]");
+    var shareStatus = box.querySelector(".share-status");
+    var canShare = typeof navigator.share === "function";
+    function shareText() { return field(story, "title") + " — JoJo ING"; }
+    function drawShare() {
+      if (!shareBox) return;
+      var url = encodeURIComponent(location.href), text = encodeURIComponent(shareText());
+      var icon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/></svg>';
+      shareBox.innerHTML = likesHTML(story, true) + (canShare
+        ? '<button class="btn btn-primary" type="button" data-share>' + icon + esc(t("share.button")) + "</button>"
+        : '<a class="btn btn-quiet" href="https://t.me/share/url?url=' + url + "&text=" + text + '" target="_blank" rel="noopener">Telegram</a>' +
+          '<a class="btn btn-quiet" href="https://wa.me/?text=' + text + "%20" + url + '" target="_blank" rel="noopener">WhatsApp</a>' +
+          '<button class="btn btn-quiet" type="button" data-share-copy>' + esc(t("reader.copy")) + "</button>");
+    }
+    if (shareBox) shareBox.addEventListener("click", function (e) {
+      if (e.target.closest("[data-share-copy]")) { copyLink(shareStatus); return; }
+      if (!e.target.closest("[data-share]")) return;
+      navigator.share({ title: shareText(), url: location.href }).catch(function (err) {
+        // Closing the sheet is not an error; anything else falls back to copying the link.
+        if (!err || err.name !== "AbortError") copyLink(shareStatus);
+      });
     });
 
     // Reaching the end of the story puts its place's stamp in the reader's passport (map.html#passport).

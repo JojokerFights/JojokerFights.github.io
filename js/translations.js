@@ -28,6 +28,7 @@ window.JOJO_I18N = {
     "reader.copied": "Ссылка скопирована",
     "reader.copyFail": "Не получилось скопировать — скопируйте адрес из строки браузера",
     "reader.commentsTale": "Поделитесь впечатлениями или задайте вопрос автору. У каждой истории своя ветка обсуждения, общая для всех языков.",
+    "share.button": "Поделиться",
     "home.recentIn": "в «{place}»",
     "home.recentProject": "Обсуждение проекта",
 
@@ -676,6 +677,9 @@ window.JOJO_I18N = {
     "reader.commentsTitle": "Talk about this story",
     "reader.commentsText": "What caught you, what did it remind you of, how would you have ended it? Each story has its own thread, shared across all languages.",
     "reader.commentsTale": "Share your impressions or ask the author a question. Each story has its own thread, shared across all languages.",
+    "share.title": "Enjoyed the story?",
+    "share.text": "Give it a heart and send it to someone who loves stories like this.",
+    "share.button": "Share",
 
     "auth.signin": "Sign in",
     "auth.signinTitle": "Sign in",
@@ -1399,6 +1403,9 @@ window.JOJO_I18N = {
     "reader.commentsTitle": "דיון על הסיפור",
     "reader.commentsText": "מה תפס אתכם, מה זה הזכיר לכם, איך אתם הייתם מסיימים? לכל סיפור יש שרשור דיון משלו, משותף לכל השפות.",
     "reader.commentsTale": "שתפו את הרשמים שלכם או שאלו את הכותב שאלה. לכל סיפור יש שרשור דיון משלו, משותף לכל השפות.",
+    "share.title": "אהבתם את הסיפור?",
+    "share.text": "סמנו אותו בלב ושלחו למי שאוהב סיפורים כאלה.",
+    "share.button": "שיתוף",
 
     "auth.signin": "כניסה",
     "auth.signinTitle": "כניסה",
