@@ -57,13 +57,18 @@ export function start(ctx) {
     return {
       lang: el("lang").value, genre: el("genre").value, title: trimmed("title").replace(/\s+/g, " "),
       summary: trimmed("summary").replace(/\s+/g, " "), body: trimmed("body"),
-      sourceType: sourceType(), sourceNote: trimmed("sourceNote").replace(/\s+/g, " "), ai: aiAnswer() === "yes"
+      sourceType: sourceType(), sourceNote: trimmed("sourceNote").replace(/\s+/g, " "), ai: aiAnswer() === "yes",
+      place: el("place").value // a place on the world map (map.html), or "" for none
     };
   }
 
   function fill(d) {
     el("lang").value = d.lang || ctx.site.lang();
     el("genre").value = d.genre || "myth";
+    // "Write a story here" on the map opens add.html?place=<id>
+    const asked = mode.kind === "new" && !d.place ? new URLSearchParams(location.search).get("place") : "";
+    el("place").value = d.place || asked || "";
+    if (el("place").selectedIndex < 0) el("place").value = "";
     ["title", "summary", "body", "sourceNote"].forEach((n) => { el(n).value = d[n] || ""; });
     form.querySelectorAll('input[name="sourceType"]').forEach((r) => { r.checked = r.value === d.sourceType; });
     // drafts keep the answer as "yes"/"no"; stories as true/false (older ones have none: ask again)
@@ -325,7 +330,12 @@ export function start(ctx) {
       '<p class="tale-meta"><span class="genre g-' + esc(d.genre) + '">' + esc(t("genre." + d.genre)) + "</span>" +
       '<span class="lang-badge">' + esc(t("lang." + d.lang)) + "</span>" +
       (d.ai === true ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "") +
-      "<span>" + esc(t("src." + d.sourceType)) + (d.sourceNote ? ": " + esc(d.sourceNote) : "") + "</span></p>";
+      "<span>" + esc(t("src." + d.sourceType)) + (d.sourceNote ? ": " + esc(d.sourceNote) : "") + "</span>" +
+      (placeName(d.place) ? '<span class="place-tag">' + esc(placeName(d.place)) + "</span>" : "") + "</p>";
+  }
+  function placeName(id) {
+    const place = ((window.JOJO_WORLD || {}).places || []).find((p) => p.id === id);
+    return place ? (place[ctx.site.lang()] || place.ru).name : "";
   }
 
   /* The moderator's decisions the author has not seen yet stay marked "new" while on this page;
@@ -415,6 +425,7 @@ export function start(ctx) {
     const tale = { uid: s.uid, authorName, publishedAt, updatedAt: F.serverTimestamp(), from: s.id };
     FIELDS.forEach((f) => { tale[f] = s[f]; });
     tale.ai = s.ai === true; // submissions sent before the AI mark have none
+    tale.place = typeof s.place === "string" ? s.place : ""; // and before the map, no place
     const listed = await ctx.catalogState(); // the story's catalog entry goes in the same batch
     const batch = F.writeBatch(db);
     batch.set(ref, tale);

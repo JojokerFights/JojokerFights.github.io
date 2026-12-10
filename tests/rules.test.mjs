@@ -164,6 +164,18 @@ await t("other cannot write seen", () => assertFails(setDoc(doc(db("bob"), "seen
 await t("seen extra field denied", () => assertFails(setDoc(doc(db("alice"), "seen", "alice"), { rejected: [], tales: {}, x: 1 })));
 await t("seen too long denied", () => assertFails(setDoc(doc(db("alice"), "seen", "alice"), { rejected: Array.from({ length: 201 }, (_, i) => "r" + i), tales: {} })));
 await t("author deletes own seen", () => assertSucceeds(deleteDoc(doc(db("alice"), "seen", "alice"))));
+// traveller's passport: passport/{uid}
+const stampsDoc = (places, extra = {}) => ({ places, at: serverTimestamp(), ...extra });
+await t("reader saves their stamps", () => assertSucceeds(setDoc(doc(db("alice"), "passport", "alice"), stampsDoc(["abbey", "oaks"]))));
+await t("reader reads own passport", () => assertSucceeds(getDoc(doc(db("alice"), "passport", "alice"))));
+await t("other cannot read a passport", () => assertFails(getDoc(doc(db("bob"), "passport", "alice"))));
+await t("visitor cannot read a passport", () => assertFails(getDoc(doc(anon, "passport", "alice"))));
+await t("other cannot write a passport", () => assertFails(setDoc(doc(db("bob"), "passport", "alice"), stampsDoc(["abbey"]))));
+await t("unknown place in passport denied", () => assertFails(setDoc(doc(db("alice"), "passport", "alice"), stampsDoc(["abbey", "moon"]))));
+await t("passport extra field denied", () => assertFails(setDoc(doc(db("alice"), "passport", "alice"), stampsDoc(["abbey"], { x: 1 }))));
+await t("passport with a made-up time denied", () => assertFails(setDoc(doc(db("alice"), "passport", "alice"), stampsDoc(["abbey"], { at: longAgo }))));
+await t("passport too long denied", () => assertFails(setDoc(doc(db("alice"), "passport", "alice"), stampsDoc(Array.from({ length: 101 }, () => "abbey")))));
+await t("reader deletes own passport", () => assertSucceeds(deleteDoc(doc(db("alice"), "passport", "alice"))));
 // reports
 const report = (uid, extra = {}) => ({ comment: "CommentOneAaaaaaaaaa", thread: "story-1", uid, reason: "spam", note: "", at: serverTimestamp(), ...extra });
 await t("report ok", () => assertSucceeds(setDoc(doc(db("bob"), "reports", "CommentOneAaaaaaaaaa_bob"), report("bob"))));
@@ -660,6 +672,44 @@ await seed();
     const e = (await getDocs(collection(db("mod"), "sanctionLog"))).docs[0];
     await assertFails(updateDoc(e.ref, { reason: "другое" }));
     await assertFails(deleteDoc(e.ref));
+  });
+}
+
+// a story's place on the world map
+{
+  await seed();
+  const PID = "PlAcEpLaCePlAcEpLa01";
+  await t("submit with a place ok", () => assertSucceeds(send(db("bob"), "bob", PID, sub("bob", "Боб", { place: "abbey" }))));
+  await t("submit with an unknown place denied", async () => {
+    await unpace("alice");
+    await assertFails(send(db("alice"), "alice", "PlAcEpLaCePlAcEpLa02", sub("alice", "Алиса", { place: "moon" })));
+  });
+  await t("submit with a non-string place denied", async () => {
+    await unpace("alice");
+    await assertFails(send(db("alice"), "alice", "PlAcEpLaCePlAcEpLa02", sub("alice", "Алиса", { place: 5 })));
+  });
+  await t("submit with an empty place ok", async () => {
+    await unpace("alice");
+    await assertSucceeds(send(db("alice"), "alice", "PlAcEpLaCePlAcEpLa03", sub("alice", "Алиса", { place: "" })));
+  });
+  await t("mod cannot move the story when publishing", async () => {
+    const d = db("mod"), b = writeBatch(d);
+    b.set(doc(d, "tales", PID), tale("bob", "Боб", { from: PID, place: "oaks" }));
+    b.delete(doc(d, "submissions", PID));
+    await assertFails(b.commit());
+  });
+  await t("mod cannot drop the place when publishing", async () => {
+    const d = db("mod"), b = writeBatch(d);
+    b.set(doc(d, "tales", PID), tale("bob", "Боб", { from: PID }));
+    b.delete(doc(d, "submissions", PID));
+    await assertFails(b.commit());
+  });
+  await t("mod publishes with the place", async () => {
+    const d = db("mod"), b = writeBatch(d);
+    b.set(doc(d, "tales", PID), tale("bob", "Боб", { from: PID, place: "abbey" }));
+    b.delete(doc(d, "submissions", PID));
+    b.set(doc(collection(d, "taleLog")), logEntry("publish", PID, { author: "bob" }));
+    await assertSucceeds(b.commit());
   });
 }
 

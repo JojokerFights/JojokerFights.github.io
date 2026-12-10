@@ -39,6 +39,7 @@
   <script src="js/config.js?v=dev" defer></script>
   <script src="js/translations.js?v=dev" defer></script>
   <script src="js/stories.js?v=dev" defer></script>
+  <script src="js/world.js?v=dev" defer></script>
   <script src="js/art.js?v=dev" defer></script>
   <script src="js/main.js?v=dev" defer></script>
   <script src="js/community.js?v=dev" type="module"></script>
@@ -82,6 +83,14 @@
                   <option value="myth" data-i18n="genre.myth">Мифы и легенды</option>
                 </select>
               </div>
+            </div>
+
+            <div class="field">
+              <label for="tf-place" data-i18n="add.place">Место на карте мира</label>
+              <select id="tf-place" name="place" aria-describedby="tf-place-hint" data-place-select>
+                <option value="" data-i18n="add.placeNone">Без места</option>
+              </select>
+              <p class="field-hint" id="tf-place-hint" data-i18n-html="add.placeHint">Где случилась ваша история? Она появится в этом месте на <a href="map.html">карте мира</a>. Можно не выбирать.</p>
             </div>
 
             <div class="field">

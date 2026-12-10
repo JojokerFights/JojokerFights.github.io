@@ -266,6 +266,7 @@ async function onUser(user) {
   myLiked = null;
   taleLog = null;
   seenLoaded = false;
+  passportLoaded = false;
   changed();
   if (!user) return;
 
@@ -292,6 +293,7 @@ async function onUser(user) {
   watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.ban = snap.exists() ? snap.data() : null; changed(); }, () => {}));
   watches.push(watch(F.doc(db, "mutes", user.uid), (snap) => { me.mute = snap.exists() ? snap.data() : null; changed(); }, () => {}));
   loadSeen(user.uid, gen);
+  if (document.querySelector("[data-map], [data-reader]")) loadPassport(user.uid, gen);
   // the like button is on the reading page only; elsewhere counts are enough
   if (document.querySelector("[data-reader]")) watches.push(watchMyLikes(user.uid));
   if (!document.querySelector("[data-submit-page]")) {
@@ -1264,6 +1266,7 @@ async function deleteAccount(password) {
     if (list.exists()) await F.deleteDoc(F.doc(db, "likes", uid));
   } catch (e) { console.warn("[community] story likes", e); }
   try { await F.deleteDoc(F.doc(db, "seen", uid)); } catch (e) { console.warn("[community] seen", e); }
+  try { await F.deleteDoc(F.doc(db, "passport", uid)); } catch (e) { console.warn("[community] passport", e); }
   for (const coll of ["reports", "taleReports", "submissions"]) {
     try {
       const own = await F.getDocs(F.query(F.collection(db, coll), F.where("uid", "==", uid)));
@@ -1410,6 +1413,33 @@ async function toggleStoryLike(id) {
   }
 }
 
+/* ---------- Passport (map.html#passport) ---------- */
+
+/* The stamps of places whose stories the reader finished live in the browser (main.js);
+   a signed-in reader's copy is kept in passport/{uid}, so it follows them to other devices.
+   Both sides only ever grow: the account's stamps join the browser's and the other way round. */
+let passportLoaded = false;
+async function loadPassport(uid, gen) {
+  let remote = [];
+  try {
+    const snap = await F.getDoc(F.doc(db, "passport", uid));
+    if (snap.exists() && Array.isArray(snap.data().places)) remote = snap.data().places;
+  } catch (e) { console.warn("[community] passport", e); return; }
+  if (gen !== generation) return;
+  site.setStamps(remote);
+  passportLoaded = true;
+  const local = site.stamps();
+  if (local.some((id) => remote.indexOf(id) < 0)) savePassport(local);
+}
+function savePassport(list) {
+  if (!me.user) return;
+  const known = site.placeIds();
+  const places = list.filter((id) => known.indexOf(id) >= 0).slice(0, 100);
+  F.setDoc(F.doc(db, "passport", me.user.uid), { places, at: F.serverTimestamp() })
+    .catch((e) => console.warn("[community] passport", e));
+}
+document.addEventListener("jojo:stamps", (e) => { if (me.user && passportLoaded) savePassport(e.detail || []); });
+
 /* ---------- Readers' stories ---------- */
 
 /* Published stories reach the pages through one document, catalog/tales: a short
@@ -1428,7 +1458,7 @@ function catalogEntry(tale) {
   return {
     lang: tale.lang, genre: tale.genre, title: tale.title, summary: tale.summary, uid: tale.uid,
     authorName: tale.authorName, words: taleWords(tale.body), publishedAt: tale.publishedAt, updatedAt: tale.updatedAt,
-    ai: tale.ai === true
+    ai: tale.ai === true, place: tale.place || ""
   };
 }
 // Steps for a write batch; "last" names the story whose entry changes (the rules read it).
@@ -1466,7 +1496,7 @@ function taleRow(id, x) {
 
 /* Published stories for the home page, the catalog, the reading page and the club pages. */
 function watchTales() {
-  if (!document.querySelector("[data-latest], [data-catalog], [data-reader], [data-club]")) return;
+  if (!document.querySelector("[data-latest], [data-catalog], [data-reader], [data-club], [data-map]")) return;
   watch(catalogRef(), (snap) => {
     catalog.exists = snap.exists();
     if (catalog.exists) {
