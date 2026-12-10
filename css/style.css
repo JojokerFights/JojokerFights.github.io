@@ -717,6 +717,21 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .map-pin:focus { outline: none; } .map-pin:focus-visible .dot, .map-fog:focus-visible ellipse { stroke: var(--glow); stroke-width: 5; }
 @keyframes map-pulse { 50% { transform: scale(1.5); opacity: .06; } }
 @media (prefers-reduced-motion: reduce) { .map-pin .halo { animation: none; } }
+/* the team's map editor (map.html) */
+.map-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; }
+.map-edit-hint { color: var(--muted); font-size: .92rem; }
+.map-pin.hid { opacity: .45; } .map-pin.hid .dot { stroke-dasharray: 3 3; }
+.map-pin.draft .dot { fill: var(--glow); } .map-pin.draft .halo { opacity: .55; animation: none; transform: scale(1.5); }
+.map-editor { display: grid; gap: 10px; }
+.map-editor h2 { margin: 0 0 4px; }
+.map-editor label { display: grid; gap: 4px; font-weight: 600; font-size: .92rem; }
+.map-editor label.check { display: flex; font-weight: 400; }
+.map-editor input:not([type=checkbox]), .map-editor select, .map-editor textarea { font: inherit; font-weight: 400; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: inherit; width: 100%; }
+.map-ed-lang { display: grid; gap: 6px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.map-ed-lang legend { padding: 0 4px; font-size: .85rem; color: var(--muted); }
+.map-ed-where, .map-ed-note { margin: 0; font-size: .9rem; color: var(--muted); }
+.map-ed-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.map-card .map-ed-actions .btn { width: auto; }
 .map-hint { display: none; margin: 8px 0 0; color: var(--muted); font-size: .88rem; }
 .map-card { position: sticky; top: calc(var(--head) + 16px); padding: 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
 .map-card h2 { font-size: 1.8rem; margin: 6px 0 8px; }

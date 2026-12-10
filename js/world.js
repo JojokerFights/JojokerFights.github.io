@@ -2,8 +2,11 @@
  * The world map (map.html): its regions and places, in every site language.
  * Every story may live in one place: classics through "classics" below, readers'
  * stories through their "place" field, chosen when they send the story.
+ * This is the built-in list. The team edits the map on map.html ("Edit the map"): the
+ * first save copies these places to Firestore (world/places), and from then on that
+ * document is the map; this list only fills in until it loads.
  *   id:     never rename or reuse it: stories and passports keep places by it.
- *           The same list is in firestore.rules (validPlace) — change both together.
+ *           firestore.rules (placeIds) has the same ids for the time before world/places.
  *   region: forest | marsh | north | isles | middle (its genre colours the pin)
  *   x, y:   position on the map drawing (viewBox 1000 × 660)
  */
