@@ -420,7 +420,8 @@ function changed() {
     thread.renderComposer();
     thread.renderList();
     pushStoryLikes();
-    site.setViewer(me.user ? me.user.uid : null, me.admin, myTaleReports);
+    site.setViewer(me.user ? me.user.uid : null, me.admin, myTaleReports, me.owner);
+    if (site.setWorldSaver) site.setWorldSaver(me.admin && window.JOJO_WORLD ? saveWorldPlace : null);
     changeHooks.forEach((fn) => fn());
     renderReportsPage();
     renderTaleLog();
@@ -1440,6 +1441,32 @@ function savePassport(list) {
 }
 document.addEventListener("jojo:stamps", (e) => { if (me.user && passportLoaded) savePassport(e.detail || []); });
 
+/* ---------- The world map's places (map.html, add.html, story.html) ----------
+   world/places holds the map once the team has edited it; until then js/world.js does. */
+function watchWorld() {
+  if (!window.JOJO_WORLD || !site.setWorld) return;
+  watch(F.doc(db, "world", "places"), (snap) => {
+    const d = snap.exists() ? snap.data() : null;
+    site.setWorld(d && d.places && typeof d.places === "object" ? d.places : null);
+  }, (e) => console.warn("[community] world", e));
+}
+/* The team saves one place (entry null removes it). Read and written in one transaction,
+   so a change by someone else meanwhile is not lost; the first save copies in "base",
+   the built-in places. */
+async function saveWorldPlace(id, entry, base) {
+  if (!me.admin) throw new Error(t("map.edFail"));
+  const ref = F.doc(db, "world", "places");
+  let places;
+  await F.runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    places = Object.assign({}, snap.exists() && snap.data().places ? snap.data().places : base);
+    if (entry) places[id] = entry; else delete places[id];
+    tx.set(ref, { places, last: id, by: me.user.uid, at: F.serverTimestamp() });
+  }).catch((e) => { throw Object.assign(new Error(errorText(e)), { cause: e }); });
+  site.setWorld(places);
+  refresh();
+}
+
 /* ---------- Readers' stories ---------- */
 
 /* Published stories reach the pages through one document, catalog/tales: a short
@@ -2266,6 +2293,7 @@ async function main() {
   A.onAuthStateChanged(auth, onUser);
   watchStoryLikes();
   watchTales();
+  watchWorld();
   thread.start();
   if (document.querySelector("[data-submit-page]")) {
     const page = await import("./submit.js?v=dev");

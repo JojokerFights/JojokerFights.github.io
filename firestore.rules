@@ -11,6 +11,8 @@ rules_version = '2';
 //   stories/{storyId}   likes: the story's like count, read by everyone
 //   likes/{uid}         stories[]: the stories this reader liked, only they read it;
 //                       "last" names the story liked or unliked by the latest write
+//   world/places        the world map's places (map.html), edited by the team; until the first
+//                       edit the built-in list (js/world.js, placeIds below) holds
 //   passport/{uid}      places: the world-map places (map.html) whose stories this reader
 //                       finished, their passport stamps; only they read and write it
 //   seen/{uid}          which decisions on their stories the author has already seen
@@ -77,9 +79,14 @@ service cloud.firestore {
     // Interest clubs (clubs.html) each have a thread "club-<id>"; the list matches CLUBS in js/main.js.
     function validThread(t) { return storyKey(t) || t == 'project' || t in ['club-epic', 'club-fairy', 'club-dark', 'club-myth', 'club-writers', 'club-ai']; }
 
-    // Places on the world map (map.html); the same list is in js/world.js.
+    // Places on the world map (map.html). The team edits them on the map: they live in
+    // world/places once the first change is saved; until then the list built into
+    // js/world.js holds (the same ids as here). A hidden place keeps its id, so its
+    // stories and stamps stay valid.
+    function worldPath() { return /databases/$(database)/documents/world/places; }
     function placeIds() {
-      return ['hut', 'house', 'glade', 'abbey', 'marsh', 'bridge', 'oaks', 'stone', 'pass', 'gates', 'clay', 'isle', 'crossroads'];
+      return exists(worldPath()) ? get(worldPath()).data.places.keys()
+        : ['hut', 'house', 'glade', 'abbey', 'marsh', 'bridge', 'oaks', 'stone', 'pass', 'gates', 'clay', 'isle', 'crossroads'];
     }
 
     // A story's content, the same for a submission and a published tale.
@@ -252,6 +259,38 @@ service cloud.firestore {
     function oneStoryChanged(before, after, k) {
       return (after.size() == before.size() + 1 && after.hasAll(before) && k in after && !(k in before))
         || (before.size() == after.size() + 1 && before.hasAll(after) && k in before && !(k in after));
+    }
+
+    // ---------- The world map's places, edited by the team ----------
+    // One document: places.{id} = { region, x, y, ru|en|he: { name, text }, hidden }.
+    // Every write changes one place, named in "last": any team member adds, edits or
+    // hides one; only an owner removes one for good (the site allows that only for a
+    // place without stories). The first write also copies in the built-in list.
+    match /world/{name} {
+      allow read: if true;
+      allow create, update: if isAdmin() && name == 'places'
+        && request.resource.data.keys().hasOnly(['places', 'last', 'by', 'at'])
+        && request.resource.data.keys().hasAll(['places', 'last', 'by', 'at'])
+        && request.resource.data.places is map && request.resource.data.places.size() <= 200
+        && request.resource.data.by == me() && request.resource.data.at == request.time
+        && request.resource.data.last is string && request.resource.data.last.matches('^[a-z]{2,20}$')
+        && (resource == null || request.resource.data.places.diff(resource.data.places).affectedKeys().hasOnly([request.resource.data.last]))
+        && (request.resource.data.last in request.resource.data.places
+          ? validPlace(request.resource.data.places[request.resource.data.last])
+          : isOwner());
+    }
+    function validPlace(p) {
+      return p is map && p.keys().hasOnly(['region', 'x', 'y', 'ru', 'en', 'he', 'hidden'])
+        && p.keys().hasAll(['region', 'x', 'y', 'ru', 'en', 'he', 'hidden'])
+        && p.region in ['forest', 'marsh', 'north', 'isles', 'middle']
+        && p.x is number && p.x >= 20 && p.x <= 980 && p.y is number && p.y >= 20 && p.y <= 640
+        && p.hidden is bool
+        && placeText(p.ru, 2) && placeText(p.en, 0) && placeText(p.he, 0);
+    }
+    function placeText(l, least) {
+      return l is map && l.keys().hasOnly(['name', 'text']) && l.keys().hasAll(['name', 'text'])
+        && l.name is string && l.name.trim().size() >= least && l.name.size() <= 40
+        && l.text is string && l.text.size() <= 300;
     }
 
     // ---------- Traveller's passport (map.html#passport) ----------

@@ -713,6 +713,40 @@ await seed();
   });
 }
 
+// the world map edited by the team, Dec 2026
+await seed();
+{
+  await setDoc(doc(db("mod"), "admins", "alice"), { role: "moderator", by: "mod", at: serverTimestamp() });
+  const txt = (name, text = "") => ({ name, text });
+  const place = (extra = {}) => ({ region: "isles", x: 640, y: 400, hidden: false, ru: txt("Тихая гавань", "Корабли"), en: txt("Quiet Harbour"), he: txt(""), ...extra });
+  const builtIn = Object.fromEntries(["hut", "house", "glade", "abbey", "marsh", "bridge", "oaks", "stone", "pass", "gates", "clay", "isle", "crossroads"]
+    .map((id) => [id, place({ ru: txt("Место " + id) })]));
+  const world = (who, places, last) => setDoc(doc(db(who), "world", "places"), { places, last, by: who, at: serverTimestamp() });
+  await t("anyone reads the map", () => assertSucceeds(getDoc(doc(anon, "world", "places"))));
+  await t("a reader cannot edit the map", () => assertFails(world("bob", { ...builtIn, harbour: place() }, "harbour")));
+  await t("before the first edit, an unknown place is refused", () => assertFails(setDoc(doc(db("alice"), "passport", "alice"), stampsDoc(["harbour"]))));
+  await t("a moderator adds a place (copying in the built-in ones)", () => assertSucceeds(world("alice", { ...builtIn, harbour: place() }, "harbour")));
+  await t("the new place is valid for stamps", () => assertSucceeds(setDoc(doc(db("bob"), "passport", "bob"), stampsDoc(["harbour", "abbey"]))));
+  await t("a submission may take the new place", () => assertSucceeds(send(db("bob"), "bob", "WoRlDwOrLdWoRlDwOr01", sub("bob", "Боб", { place: "harbour" }))));
+  await t("a moderator edits one place", () => assertSucceeds(world("alice", { ...builtIn, harbour: place({ x: 700, hidden: true }) }, "harbour")));
+  await t("changing two places at once denied", () => assertFails(world("alice", { ...builtIn, abbey: place({ x: 30 }), harbour: place({ x: 710 }) }, "harbour")));
+  await t("a change not named in last denied", () => assertFails(world("alice", { ...builtIn, abbey: place({ x: 30 }), harbour: place({ x: 700, hidden: true }) }, "harbour")));
+  await t("a place without a Russian name denied", () => assertFails(world("alice", { ...builtIn, cove: place({ ru: txt(" ") }) }, "cove")));
+  await t("a place off the map denied", () => assertFails(world("alice", { ...builtIn, cove: place({ x: 1200 }) }, "cove")));
+  await t("an unknown region denied", () => assertFails(world("alice", { ...builtIn, cove: place({ region: "moon" }) }, "cove")));
+  await t("extra fields in a place denied", () => assertFails(world("alice", { ...builtIn, cove: place({ html: "<b>" }) }, "cove")));
+  await t("a bad place id denied", () => assertFails(world("alice", { ...builtIn, "Cove-1": place() }, "Cove-1")));
+  await t("a moderator cannot remove a place", () => {
+    const { harbour, ...rest } = { ...builtIn, harbour: 1 };
+    return assertFails(world("alice", rest, "harbour"));
+  });
+  await t("the owner removes a place", () => assertSucceeds(world("mod", builtIn, "harbour")));
+  await t("a removed place is refused for new stamps", () => assertFails(setDoc(doc(db("alice"), "passport", "alice"), stampsDoc(["harbour"]))));
+  await t("signed by someone else denied", () => assertFails(setDoc(doc(db("alice"), "world", "places"), { places: { ...builtIn, cove: place() }, last: "cove", by: "mod", at: serverTimestamp() })));
+  await t("only world/places", () => assertFails(setDoc(doc(db("mod"), "world", "other"), { places: builtIn, last: "hut", by: "mod", at: serverTimestamp() })));
+  await t("nobody deletes the map", () => assertFails(deleteDoc(doc(db("mod"), "world", "places"))));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);

@@ -685,7 +685,66 @@ try {
     await author.waitForTimeout(1000);
     assert(await author.$eval("#team", (el) => el.hidden), "the removed moderator no longer sees the team");
   });
-  await check("phone layout", async () => {
+  await check("the team edits the world map: adds, hides and deletes a place", async () => {
+    // a reader has no editor
+    await author.goto(BASE + "map.html");
+    await author.waitForSelector(".map-pin[data-place=abbey]");
+    assert(await author.$eval("[data-map-tools]", (el) => el.hidden), "no editor for readers");
+    // the owner adds a place by clicking an empty spot
+    await mod.goto(BASE + "map.html");
+    await mod.waitForSelector("[data-map-tools]:not([hidden]) [data-map-edit]");
+    await mod.click("[data-map-edit]");
+    await mod.waitForSelector(".map-edit-hint");
+    const spot = await mod.evaluate(() => {
+      const svg = document.querySelector("[data-map-frame] svg"), pt = svg.createSVGPoint();
+      pt.x = 640; pt.y = 400;
+      const p = pt.matrixTransform(svg.getScreenCTM());
+      return { x: p.x, y: p.y };
+    });
+    await mod.mouse.click(spot.x, spot.y);
+    await mod.waitForSelector("[data-map-form] input[name=name-ru]");
+    await mod.click("[data-map-form] [type=submit]");
+    await mod.waitForSelector("[data-map-form] .form-error:has-text('название')");
+    await mod.fill("[data-map-form] input[name=name-ru]", "Тихая гавань");
+    await mod.fill("[data-map-form] textarea[name=text-ru]", "Сюда заходят корабли переждать бурю.");
+    await mod.fill("[data-map-form] input[name=name-en]", "The Quiet Harbour");
+    await mod.locator("[data-map-card]").screenshot({ path: `${SHOTS}/map-editor-new.png` });
+    await mod.click("[data-map-form] [type=submit]");
+    await mod.waitForSelector(".map-pin:has-text('Тихая гавань')");
+    const world = await getDoc("world/places");
+    const places = world && world.places.mapValue.fields;
+    assert(places && Object.keys(places).length === 14 && places.abbey, "the built-in places are copied in, plus one: " + Object.keys(places || {}).length);
+    const id = Object.keys(places).find((k) => places[k].mapValue.fields.ru.mapValue.fields.name.stringValue === "Тихая гавань");
+    assert(/^p[a-z]{9}$/.test(id), "new id " + id);
+    await mod.screenshot({ path: `${SHOTS}/map-editor.png` });
+    // readers see it, with the English name in English
+    await author.reload();
+    await author.waitForSelector(`.map-pin[data-place=${id}]:has-text('Тихая гавань')`);
+    await author.goto(BASE + "add.html");
+    await author.waitForSelector(`select[data-place-select] option[value=${id}]`, { state: "attached" });
+    // hiding it takes it off the map and the story form
+    await mod.click(`.map-pin[data-place=${id}]`);
+    await mod.waitForSelector("[data-map-form] input[name=hidden]");
+    assert(await mod.$("[data-map-form] [data-map-delete]"), "the owner may delete an empty place");
+    await mod.check("[data-map-form] input[name=hidden]");
+    await mod.click("[data-map-form] [type=submit]");
+    await mod.waitForSelector(`.map-pin.hid[data-place=${id}]`);
+    await author.goto(BASE + "map.html");
+    await author.waitForSelector(".map-pin[data-place=abbey]");
+    assert(!(await author.$(`.map-pin[data-place=${id}]`)), "hidden from readers");
+    // a place with stories cannot be deleted
+    await mod.click(".map-pin[data-place=abbey]", { force: true }); // its halo pulses, so it never stands still
+    await mod.waitForSelector("[data-map-form] .map-ed-note:has-text('Здесь историй')");
+    assert(!(await mod.$("[data-map-form] [data-map-delete]")), "no delete for a place with stories");
+    await mod.click("[data-map-form] [data-map-cancel]");
+    // the owner deletes the empty one
+    await mod.click(`.map-pin[data-place=${id}]`);
+    await mod.click("[data-map-form] [data-map-delete]");
+    await mod.waitForFunction((id) => !document.querySelector(`.map-pin[data-place=${id}]`), id);
+    const after = await getDoc("world/places");
+    assert(!after.places.mapValue.fields[id] && Object.keys(after.places.mapValue.fields).length === 13, "deleted");
+  });
+    await check("phone layout", async () => {
     const phone = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await phone.goto(BASE + "add.html");
     await phone.waitForSelector("[data-gate] .c-gate");

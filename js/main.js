@@ -33,11 +33,18 @@
   var SAMPLES = STORIES.slice();
   /* The world map (js/world.js, only on the pages that need it): classics get their place here. */
   var WORLD = window.JOJO_WORLD || null;
-  var PLACES = WORLD ? WORLD.places : [];
+  // ALL_PLACES: every place, hidden ones too (the team edits them); PLACES: what readers see.
+  // js/world.js holds the built-in list; once the team edits the map, world/places in
+  // Firestore replaces it (community.js reads it and calls setWorld).
+  var BUILT_IN = WORLD ? WORLD.places.map(function (p) { return Object.assign({ hidden: false }, p); }) : [];
+  var ALL_PLACES = BUILT_IN.slice();
+  var PLACES = ALL_PLACES.slice();
+  var PLACE_ID = /^[a-z]{2,20}$/;
   function placeById(id) { return PLACES.filter(function (p) { return p.id === id; })[0] || null; }
+  function anyPlace(id) { return ALL_PLACES.filter(function (p) { return p.id === id; })[0] || null; }
   if (WORLD) STORIES.forEach(function (st) { st.place = WORLD.classics[st.id] || ""; });
   var talesReady = !((config.firebase || {}).apiKey && (config.firebase || {}).projectId); // nothing to wait for without Firebase
-  var viewer = { uid: null, admin: false, reported: {} };
+  var viewer = { uid: null, admin: false, owner: false, reported: {} };
   var ART = window.JOJO_ART || null;
   // Russian taken from the page. Text is only ever written back as text; the Russian
   // of data-i18n-html elements is kept as copies of their nodes, never as an HTML string.
@@ -894,8 +901,14 @@
     store(STAMPS_KEY, JSON.stringify(list));
     document.dispatchEvent(new CustomEvent("jojo:stamps", { detail: list.slice() }));
   }
+  function rawStamps() {
+    var list = [];
+    try { list = JSON.parse(recall(STAMPS_KEY) || "[]"); } catch (e) { /* broken value */ }
+    return Array.isArray(list) ? list.filter(function (id) { return PLACE_ID.test(id); }) : [];
+  }
   function addStamp(id) {
-    var list = stamps();
+    // the raw list: a place not loaded yet (or hidden) keeps its stamp
+    var list = rawStamps();
     if (list.indexOf(id) >= 0) return false;
     list.push(id);
     saveStamps(list);
@@ -918,6 +931,7 @@
     }
     draw();
     document.addEventListener("jojo:lang", draw);
+    document.addEventListener("jojo:world", draw);
   }
 
   /* The map drawing: sea, one continent with its regions, islands, the castle in the middle
@@ -955,6 +969,7 @@
     var stampsBox = document.querySelector("[data-map-stamps]"), badgesBox = document.querySelector("[data-map-badges]");
     var passNote = document.querySelector("[data-map-pass-note]");
     var filter = "all", selected = "castle";
+    var tools = box.querySelector("[data-map-tools]");
     // "New" means added since this browser last opened the map; the first visit shows nothing new.
     var seenBefore = +recall(MAP_SEEN_KEY) || 0;
     store(MAP_SEEN_KEY, String(Date.now()));
@@ -969,6 +984,7 @@
       var genre = placeGenre(p), n = storiesAt(p.id).filter(isNew).length, right = p.x > 760;
       var off = filter !== "all" && genre !== filter;
       return '<g class="map-pin' + (p.id === selected ? " sel" : "") + (off ? " off" : "") + (storiesAt(p.id).length ? "" : " empty") +
+        (p.hidden ? " hid" : "") + (p.draft ? " draft" : "") +
         '" data-place="' + p.id + '" style="--c:var(--' + (genre ? "g-" + genre : "glow") + ')" tabindex="0" role="button" aria-label="' +
         esc(placeName(p) + (n ? " — " + t("map.newHere", { n: n }) : "")) + '">' +
         '<circle class="halo" cx="' + p.x + '" cy="' + p.y + '" r="14"/><circle class="dot" cx="' + p.x + '" cy="' + p.y + '" r="9"/>' +
@@ -982,7 +998,7 @@
         '<text class="map-region" x="740" y="250" text-anchor="middle">' + esc(t("map.fog")) + '</text><text class="fog-note" x="740" y="276" text-anchor="middle">' + esc(t("map.fogSoon")) + "</text></g>" +
         '<g class="map-pin castle' + (selected === "castle" ? " sel" : "") + '" data-place="castle" style="--c:var(--glow)" tabindex="0" role="button" aria-label="' + esc(t("map.castle")) + '">' +
         '<circle class="halo" cx="470" cy="305" r="14"/><circle class="dot" cx="470" cy="305" r="7"/><text class="name" x="486" y="322">' + esc(t("map.castle")) + "</text></g>" +
-        PLACES.map(pinHTML).join("") + "</svg>";
+        shownPins().map(pinHTML).join("") + "</svg>";
     }
     function taleItem(st) {
       return '<li><a href="story.html#' + st.key + '"' + langAttrs(st) + ">" + esc(field(st, "title")) + "</a>" +
@@ -992,6 +1008,7 @@
     }
     function drawCard() {
       var mine = stamps();
+      if (editing && draft) { card.innerHTML = editorHTML(); return; }
       if (selected === "fog") {
         card.innerHTML = '<span class="map-kind" style="--c:var(--success)"><i></i>' + esc(t("map.fogKind")) + "</span><h2>" + esc(t("map.fog")) + "</h2><p>" + esc(t("map.fogText")) + "</p>";
         return;
@@ -1012,6 +1029,142 @@
         (list.length ? '<ul class="map-tales">' + list.map(taleItem).join("") + "</ul>" : '<p class="map-empty">' + esc(t("map.emptyPlace")) + "</p>") +
         '<a class="btn btn-primary" href="add.html?place=' + place.id + '">' + esc(t("map.writeHere")) + "</a>";
     }
+    /* ---------- Editing the map (the team only) ----------
+       "Edit the map" shows hidden places too; a click on an empty spot starts a new place
+       there, a click on a pin opens its form. Saving goes through community.js
+       (JOJO_SITE.saveWorld), one place at a time; the rules check the rest. */
+    var editing = false, draft = null, moving = false, editError = "", editBusy = false;
+    var LANGS = ["ru", "en", "he"];
+    function shownPins() {
+      var list = editing ? ALL_PLACES.slice() : PLACES.slice();
+      if (editing && draft) {
+        list = list.filter(function (p) { return p.id !== draft.id; });
+        list.push(Object.assign({}, draft, { draft: true }));
+      }
+      return list;
+    }
+    function drawTools() {
+      if (!tools) return;
+      tools.hidden = !(viewer.admin && saveWorld);
+      if (tools.hidden) return;
+      tools.innerHTML = '<button class="btn ' + (editing ? "btn-primary" : "btn-quiet") + ' btn-sm" type="button" data-map-edit aria-pressed="' + editing + '">' +
+        esc(t(editing ? "map.editDone" : "map.edit")) + "</button>" +
+        (editing ? '<span class="map-edit-hint">' + esc(t(moving ? "map.editMoveHint" : "map.editHint")) + "</span>" : "");
+    }
+    function newId() {
+      var abc = "abcdefghijklmnopqrstuvwxyz", id;
+      do { id = "p"; for (var i = 0; i < 9; i++) id += abc[Math.floor(Math.random() * 26)]; } while (anyPlace(id));
+      return id;
+    }
+    function startDraft(place, x, y) {
+      editError = "";
+      moving = false;
+      draft = place ? JSON.parse(JSON.stringify(place)) : {
+        id: newId(), isNew: true, region: nearestRegion(x, y), x: x, y: y, hidden: false,
+        ru: { name: "", text: "" }, en: { name: "", text: "" }, he: { name: "", text: "" }
+      };
+      delete draft.draft;
+      selected = draft.id;
+      drawTools(); drawMap(); drawCard();
+      var first = card.querySelector("input, select");
+      if (first) first.focus();
+    }
+    // a new place takes the region of the nearest place
+    function nearestRegion(x, y) {
+      var best = null, d = Infinity;
+      ALL_PLACES.forEach(function (p) { var k = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y); if (k < d) { d = k; best = p; } });
+      return best ? best.region : "middle";
+    }
+    function svgPoint(e) {
+      var svg = frame.querySelector("svg");
+      if (!svg || !svg.getScreenCTM()) return null;
+      var pt = svg.createSVGPoint();
+      pt.x = e.clientX; pt.y = e.clientY;
+      var p = pt.matrixTransform(svg.getScreenCTM().inverse());
+      return { x: Math.round(Math.min(980, Math.max(20, p.x))), y: Math.round(Math.min(640, Math.max(20, p.y))) };
+    }
+    function editorHTML() {
+      var d = draft, used = storiesAt(d.id).length, classic = Object.keys(WORLD.classics).some(function (k) { return WORLD.classics[k] === d.id; });
+      var langField = function (lang) {
+        var dir = lang === "he" ? ' dir="rtl"' : "";
+        return '<fieldset class="map-ed-lang"><legend>' + esc(t("map.edLang." + lang)) + "</legend>" +
+          '<label>' + esc(t("map.edName")) + '<input name="name-' + lang + '" maxlength="40" value="' + esc(d[lang].name) + '"' + dir + (lang === "ru" ? " required" : "") + "></label>" +
+          '<label>' + esc(t("map.edText")) + '<textarea name="text-' + lang + '" rows="2" maxlength="300"' + dir + ">" + esc(d[lang].text) + "</textarea></label></fieldset>";
+      };
+      var canDelete = !d.isNew && viewer.owner && !used && !classic;
+      return '<form class="map-editor" data-map-form novalidate><h2>' + esc(t(d.isNew ? "map.edNew" : "map.edEdit")) + "</h2>" +
+        '<label>' + esc(t("map.edRegion")) + '<select name="region">' + Object.keys(WORLD.regions).map(function (r) {
+          return '<option value="' + r + '"' + (r === d.region ? " selected" : "") + ">" + esc(regionName(r)) + "</option>";
+        }).join("") + "</select></label>" +
+        LANGS.map(langField).join("") +
+        '<p class="map-ed-where">' + esc(t("map.edWhere", { x: d.x, y: d.y })) + ' <button class="link-btn" type="button" data-map-move>' + esc(t(moving ? "map.edMoving" : "map.edMove")) + "</button></p>" +
+        (d.isNew ? "" : '<label class="check"><input type="checkbox" name="hidden"' + (d.hidden ? " checked" : "") + "> <span>" + esc(t("map.edHidden")) + "</span></label>") +
+        (used ? '<p class="map-ed-note">' + esc(t("map.edUsed", { n: used })) + "</p>" : "") +
+        (editError ? '<p class="form-error" role="alert">' + esc(editError) + "</p>" : "") +
+        '<div class="map-ed-actions"><button class="btn btn-primary btn-sm" type="submit"' + (editBusy ? " disabled" : "") + ">" + esc(t("map.edSave")) + "</button>" +
+        '<button class="btn btn-quiet btn-sm" type="button" data-map-cancel>' + esc(t("auth.cancel")) + "</button>" +
+        (canDelete ? '<button class="btn btn-danger btn-sm" type="button" data-map-delete>' + esc(t("map.edDelete")) + "</button>" : "") + "</div>" +
+        (!d.isNew && !canDelete ? '<p class="map-ed-note">' + esc(t(!viewer.owner ? "map.edOwnerDeletes" : "map.edCantDelete")) + "</p>" : "") +
+        "</form>";
+    }
+    // keeps what was typed when the form is drawn again
+    function readForm() {
+      var form = card.querySelector("[data-map-form]");
+      if (!form || !draft) return;
+      draft.region = form.elements.region.value;
+      LANGS.forEach(function (l) {
+        draft[l] = { name: form.elements["name-" + l].value.replace(/\s+/g, " ").trim(), text: form.elements["text-" + l].value.replace(/\s+/g, " ").trim() };
+      });
+      if (form.elements.hidden) draft.hidden = form.elements.hidden.checked;
+    }
+    function finishEdit(id) {
+      draft = null; moving = false; editError = ""; editBusy = false;
+      selected = id && anyPlace(id) ? id : "castle";
+      drawTools(); drawMap(); drawCard();
+    }
+    function save(remove) {
+      readForm();
+      var d = draft;
+      if (!remove && d.ru.name.length < 2) { editError = t("map.edNeedName"); drawCard(); return; }
+      var entry = remove ? null : { region: d.region, x: d.x, y: d.y, hidden: !!d.hidden,
+        ru: d.ru, en: d.en, he: d.he };
+      editBusy = true; editError = ""; drawCard();
+      saveWorld(d.id, entry, worldMap()).then(function () {
+        finishEdit(remove ? null : d.id);
+      }, function (e) {
+        editBusy = false;
+        editError = (e && e.message) || t("map.edFail");
+        drawCard();
+      });
+    }
+    if (tools) {
+      tools.addEventListener("click", function (e) {
+        if (!e.target.closest("[data-map-edit]")) return;
+        editing = !editing;
+        if (!editing) { draft = null; moving = false; }
+        drawTools(); drawMap(); drawCard();
+      });
+    }
+    card.addEventListener("click", function (e) {
+      if (!draft) return;
+      if (e.target.closest("[data-map-cancel]")) { finishEdit(draft.isNew ? null : draft.id); return; }
+      if (e.target.closest("[data-map-move]")) { readForm(); moving = !moving; drawTools(); drawCard(); return; }
+      if (e.target.closest("[data-map-delete]")) {
+        readForm();
+        if (window.confirm(t("map.edDeleteAsk", { name: draft.ru.name }))) save(true);
+      }
+    });
+    // the error goes as soon as the form is changed
+    card.addEventListener("input", function (e) {
+      var err = e.target.closest("[data-map-form]") && card.querySelector("[data-map-form] .form-error");
+      if (err) { editError = ""; err.remove(); }
+    });
+    card.addEventListener("submit", function (e) {
+      if (!e.target.closest("[data-map-form]")) return;
+      e.preventDefault();
+      if (!editBusy) save(false);
+    });
+
     function drawChips() {
       chips.innerHTML = ["all"].concat(GENRES).map(function (g) {
         return '<button class="map-chip" type="button" data-filter="' + g + '" aria-pressed="' + (filter === g) + '" style="--c:var(--' + (g === "all" ? "glow" : "g-" + g) + ')"><i></i>' +
@@ -1041,7 +1194,9 @@
     }
     function draw() {
       document.title = t("map.pageTitle");
-      drawChips(); drawMap(); drawCard(); drawSince(); drawPassport();
+      if (editing && !(viewer.admin && saveWorld)) { editing = false; draft = null; }
+      readForm();
+      drawTools(); drawChips(); drawMap(); drawCard(); drawSince(); drawPassport();
     }
     function fromHash() {
       var m = location.hash.match(/^#place-([a-z]+)$/);
@@ -1057,6 +1212,14 @@
     }
     frame.addEventListener("click", function (e) {
       var pin = e.target.closest("[data-place]");
+      if (editing) {
+        var at = svgPoint(e);
+        if (draft && moving && at) { readForm(); draft.x = at.x; draft.y = at.y; moving = false; drawTools(); drawMap(); drawCard(); return; }
+        var id = pin && pin.getAttribute("data-place");
+        if (id && draft && id === draft.id) return;
+        if (id && anyPlace(id)) { readForm(); startDraft(anyPlace(id)); return; }
+        if (!pin && at) { readForm(); startDraft(null, at.x, at.y); return; }
+      }
       if (pin) choose(pin.getAttribute("data-place"), false);
     });
     frame.addEventListener("keydown", function (e) {
@@ -1075,7 +1238,47 @@
     document.addEventListener("jojo:lang", draw);
     document.addEventListener("jojo:data", draw);
     document.addEventListener("jojo:stamps", function () { drawCard(); drawPassport(); });
+    document.addEventListener("jojo:world", draw);
   }
+
+  /* world/places (Firestore) → the places: anything malformed is left out. */
+  function cleanText(v, max) { return typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : ""; }
+  function placeFromData(id, d) {
+    if (!PLACE_ID.test(id) || !d || typeof d !== "object" || !WORLD.regions[d.region]) return null;
+    var x = +d.x, y = +d.y;
+    if (!isFinite(x) || !isFinite(y)) return null;
+    var p = { id: id, region: d.region, x: Math.min(980, Math.max(20, x)), y: Math.min(640, Math.max(20, y)), hidden: d.hidden === true };
+    ["ru", "en", "he"].forEach(function (l) {
+      var src = d[l] || {};
+      p[l] = { name: cleanText(src.name, 40), text: cleanText(src.text, 300) };
+    });
+    if (!p.ru.name) return null;
+    ["en", "he"].forEach(function (l) { if (!p[l].name) p[l] = { name: p.ru.name, text: p[l].text || p.ru.text }; });
+    return p;
+  }
+  // the order: built-in places as in js/world.js, then new ones by region and name
+  function setWorld(map) {
+    if (!WORLD) return;
+    var list = map ? Object.keys(map).map(function (id) { return placeFromData(id, map[id]); }).filter(Boolean) : BUILT_IN.slice();
+    var order = BUILT_IN.map(function (p) { return p.id; }), regions = Object.keys(WORLD.regions);
+    list.sort(function (a, b) {
+      var ia = order.indexOf(a.id), ib = order.indexOf(b.id);
+      if (ia >= 0 || ib >= 0) return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
+      return regions.indexOf(a.region) - regions.indexOf(b.region) || a.ru.name.localeCompare(b.ru.name);
+    });
+    ALL_PLACES = list;
+    PLACES = list.filter(function (p) { return !p.hidden; });
+    document.dispatchEvent(new CustomEvent("jojo:world"));
+  }
+  // the places as world/places holds them, for the first save
+  function worldMap() {
+    var map = {};
+    ALL_PLACES.forEach(function (p) {
+      map[p.id] = { region: p.region, x: p.x, y: p.y, hidden: !!p.hidden, ru: p.ru, en: p.en, he: p.he };
+    });
+    return map;
+  }
+  var saveWorld = null; // set by community.js for the team
 
   window.JOJO_SITE = {
     t: t,
@@ -1110,10 +1313,10 @@
       document.dispatchEvent(new CustomEvent("jojo:data"));
     },
     /* The signed-in reader, for the author's and moderators' tools on the reading page. */
-    setViewer: function (uid, admin, reported) {
+    setViewer: function (uid, admin, reported, owner) {
       reported = reported || {};
-      if (viewer.uid === (uid || null) && viewer.admin === !!admin && JSON.stringify(viewer.reported) === JSON.stringify(reported)) return;
-      viewer = { uid: uid || null, admin: !!admin, reported: reported };
+      if (viewer.uid === (uid || null) && viewer.admin === !!admin && viewer.owner === !!owner && JSON.stringify(viewer.reported) === JSON.stringify(reported)) return;
+      viewer = { uid: uid || null, admin: !!admin, owner: !!owner, reported: reported };
       document.dispatchEvent(new CustomEvent("jojo:data"));
     },
     findStory: function (key) {
@@ -1123,9 +1326,13 @@
     /* The passport's stamps (place ids) in this browser, and the ones from the reader's
        account merged in by community.js. */
     stamps: stamps,
-    placeIds: function () { return PLACES.map(function (p) { return p.id; }); },
+    placeIds: function () { return ALL_PLACES.map(function (p) { return p.id; }); },
+    /* world/places from Firestore (null: not there yet, the built-in list holds) */
+    setWorld: setWorld,
+    /* community.js: (id, entry or null to remove, the whole current map) → Promise */
+    setWorldSaver: function (fn) { saveWorld = fn; document.dispatchEvent(new CustomEvent("jojo:world")); },
     setStamps: function (list) {
-      var mine = stamps(), more = (list || []).filter(function (id) { return placeById(id) && mine.indexOf(id) < 0; });
+      var mine = rawStamps(), more = (list || []).filter(function (id) { return PLACE_ID.test(id) && mine.indexOf(id) < 0; });
       if (more.length) saveStamps(mine.concat(more));
     },
     clubName: function (id) { return t("club." + id + ".name"); }
