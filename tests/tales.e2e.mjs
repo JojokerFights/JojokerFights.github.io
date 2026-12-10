@@ -471,6 +471,7 @@ try {
     await author.reload();
     await author.waitForSelector("[data-editing]:has-text('опубликованную историю')");
     await author.fill("#tf-title", "Перевозчик и река");
+    await author.selectOption("#tf-place", "abbey"); // a place on the world map
     await author.check("#tale-form input[name=rights]");
     await author.click("[data-send]");
     await author.waitForSelector("#tale-form [data-note]:has-text('Правка отправлена')");
@@ -492,6 +493,22 @@ try {
     assert((await list("submissions")).length === 0, "queue empty");
     const e = (await catalogItems())[taleId];
     assert(e && e.title === "Перевозчик и река" && e.publishedAt === before, "catalog entry follows: " + JSON.stringify(e));
+    assert(tale.place.stringValue === "abbey" && e.place === "abbey", "the place goes with the story: " + JSON.stringify(e));
+  });
+  await check("the story is on the world map; finishing it stamps the passport in the account", async () => {
+    await author.goto(BASE + "map.html#place-abbey");
+    await author.waitForSelector("[data-map-card] .map-tales a:has-text('Перевозчик и река')");
+    assert(await author.isVisible(".map-pin[data-place=abbey]"), "pin");
+    await author.click("[data-map-card] .map-tales a:has-text('Перевозчик и река')");
+    await author.waitForSelector("[data-genre-link] .place-tag:text('Аббатство Просперо')");
+    await author.evaluate(() => document.querySelector("[data-pager]").scrollIntoView({ behavior: "instant" }));
+    await author.waitForSelector(".stamp-got:has-text('Аббатство Просперо')");
+    const uid = await uidOf("Сказитель");
+    let pass = null;
+    for (let i = 0; i < 20 && !pass; i++) { pass = await getDoc("passport/" + uid); if (!pass) await author.waitForTimeout(250); }
+    assert(pass && JSON.stringify(pass.places).includes("abbey"), "passport saved: " + JSON.stringify(pass));
+    await author.goto(BASE + "map.html#passport");
+    await author.waitForSelector(".map-st.got:has-text('Аббатство Просперо')");
   });
   await check("a reader reports the story; the moderator sees and dismisses it", async () => {
     const r = await newPage();

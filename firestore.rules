@@ -11,6 +11,8 @@ rules_version = '2';
 //   stories/{storyId}   likes: the story's like count, read by everyone
 //   likes/{uid}         stories[]: the stories this reader liked, only they read it;
 //                       "last" names the story liked or unliked by the latest write
+//   passport/{uid}      places: the world-map places (map.html) whose stories this reader
+//                       finished, their passport stamps; only they read and write it
 //   seen/{uid}          which decisions on their stories the author has already seen
 //                       (news marked as read); only they read and write it
 //   admins/{uid}        the team: role 'owner' (set by hand in the console) or 'moderator'
@@ -75,6 +77,11 @@ service cloud.firestore {
     // Interest clubs (clubs.html) each have a thread "club-<id>"; the list matches CLUBS in js/main.js.
     function validThread(t) { return storyKey(t) || t == 'project' || t in ['club-epic', 'club-fairy', 'club-dark', 'club-myth', 'club-writers', 'club-ai']; }
 
+    // Places on the world map (map.html); the same list is in js/world.js.
+    function placeIds() {
+      return ['hut', 'house', 'glade', 'abbey', 'marsh', 'bridge', 'oaks', 'stone', 'pass', 'gates', 'clay', 'isle', 'crossroads'];
+    }
+
     // A story's content, the same for a submission and a published tale.
     function validContent(d) {
       return d.lang in ['ru', 'en', 'he'] && d.genre in ['epic', 'fairy', 'dark', 'myth']
@@ -86,7 +93,9 @@ service cloud.firestore {
         && (d.sourceType == 'own' || d.sourceNote.trim().size() >= 3)
         // written with the help of AI: such stories live in their own section (stories.html#ai);
         // stories from before the mark existed count as written without AI
-        && d.get('ai', false) is bool;
+        && d.get('ai', false) is bool
+        // where the story happens on the world map, or '' (stories from before the map have none)
+        && (d.get('place', '') == '' || d.get('place', '') in placeIds());
     }
 
     // A like list may change only by the signed-in reader adding or removing themselves.
@@ -245,6 +254,17 @@ service cloud.firestore {
         || (before.size() == after.size() + 1 && before.hasAll(after) && k in before && !(k in after));
     }
 
+    // ---------- Traveller's passport (map.html#passport) ----------
+    match /passport/{uid} {
+      allow read, delete: if signedIn() && uid == me();
+      allow create, update: if signedIn() && uid == me()
+        && request.resource.data.keys().hasOnly(['places', 'at'])
+        && request.resource.data.keys().hasAll(['places', 'at'])
+        && request.resource.data.places is list && request.resource.data.places.size() <= 100
+        && request.resource.data.places.hasOnly(placeIds())
+        && request.resource.data.at == request.time;
+    }
+
     // ---------- Author's news marked as read ----------
     match /seen/{uid} {
       allow read, delete: if signedIn() && uid == me();
@@ -395,7 +415,7 @@ service cloud.firestore {
           : (after.sendsFrom == before.sendsFrom && after.sends == before.sends + 1 && after.sends <= 5));
     }
     function validSubmission(d) {
-      return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'ai', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'ai', 'place', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
         && d.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
         && validContent(d)
         && d.uid == me() && d.authorName == get(userPath(me())).data.name
@@ -430,7 +450,7 @@ service cloud.firestore {
       // only moderators publish, and only a reader's waiting submission (named in "from"),
       // exactly as sent, under its author; the submission goes in the same batch
       allow create, update: if isAdmin() && id.matches('^[A-Za-z0-9]{20}$')
-        && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'ai', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
+        && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'ai', 'place', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
         && request.resource.data.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
         && validContent(request.resource.data)
         && request.resource.data.updatedAt == request.time
@@ -458,6 +478,7 @@ service cloud.firestore {
         && d.lang == s.lang && d.genre == s.genre && d.title == s.title && d.summary == s.summary
         && d.body == s.body && d.sourceType == s.sourceType && d.sourceNote == s.sourceNote
         && d.get('ai', false) == s.get('ai', false)
+        && d.get('place', '') == s.get('place', '')
         && (d.authorName == s.authorName || d.authorName == get(userPath(s.uid)).data.get('name', ''));
     }
 
