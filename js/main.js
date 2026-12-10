@@ -356,6 +356,8 @@
       return '<button class="likes like-btn" type="button" data-like-story="' + story.key + '" aria-pressed="' + !!myLikes[story.key] + (likeBusy[story.key] ? '" disabled aria-busy="true' : "") +
         '" aria-label="' + label + '" title="' + esc(t("c.like")) + '">' + ICONS.heart + story.likes + "</button>";
     }
+    // A row of "0" on every card reads as "nobody is here": a card shows likes only once there are some.
+    if (!story.likes) return "";
     return '<span class="likes" aria-label="' + label + '">' + ICONS.heart + story.likes + "</span>";
   }
   function metaHTML(story) {
@@ -1078,6 +1080,14 @@
   }
 
   window.JOJO_SITE = {
+    /* Where a comment thread lives: { title, href }, or null while a reader's story is not loaded yet. */
+    place: function (thread) {
+      var club = /^club-([a-z]+)$/.exec(thread || "");
+      if (club) return { title: t("club." + club[1] + ".name"), href: "club.html#" + thread };
+      if (thread === "project") return { title: t("home.recentProject"), href: "about.html#discussion" };
+      var story = STORIES.filter(function (st) { return st.key === thread; })[0];
+      return story ? { title: field(story, "title"), href: "story.html#" + thread } : null;
+    },
     t: t,
     esc: esc,
     icons: ICONS,
