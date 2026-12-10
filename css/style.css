@@ -822,3 +822,13 @@ a.place-tag:hover { border-color: var(--forest); }
 .recent-top time::before { content: "· "; }
 .recent-text { color: var(--ink); overflow-wrap: anywhere; }
 @media (max-width: 760px) { .recent { grid-template-columns: 1fr; } }
+
+/* ---------- End of a story: like and share ---------- */
+.story-end { margin: 28px 0 8px; padding: 22px 24px; border: 1px solid var(--line); border-radius: var(--r); background: var(--mist); text-align: center; }
+.story-end h2 { font-size: 1.4rem; margin: 0 0 .25em; }
+.story-end p { margin: 0; color: var(--muted); }
+.story-end-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; margin-top: 16px; }
+.story-end-actions .like-btn { min-height: 46px; padding: 0 18px; font-size: 1rem; }
+.story-end-actions .like-btn svg { width: 18px; height: 18px; }
+.story-end .share-status { margin-top: 10px; font-size: .9rem; color: var(--success); }
+.story-end .share-status:empty { display: none; }
