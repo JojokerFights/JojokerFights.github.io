@@ -103,6 +103,41 @@ document.addEventListener("error", (e) => {
   if (img && img.matches && img.matches("img.avatar[data-sigil]")) img.outerHTML = sigilSVG(+img.getAttribute("data-sigil"));
 }, true);
 
+/* ---------- Home: what people are discussing now ---------- */
+// The latest visible comments from any thread (stories, clubs, the project discussion).
+// The block stays hidden until there is at least one, so an empty site does not show an empty room.
+const recent = {
+  RECENT_SHOWN: 4,
+  items: null,
+  start() {
+    this.box = document.querySelector("[data-recent]");
+    if (!this.box) return;
+    const q = F.query(F.collection(db, "comments"), F.orderBy("createdAt", "desc"), F.limit(30));
+    watch(q, (snap) => {
+      this.items = snap.docs.filter((d) => ID_RE.test(d.id))
+        .map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })))
+        .filter((c) => !c.hidden && !c.deleted && typeof c.text === "string" && c.text.trim());
+      this.render();
+    }, (e) => console.warn("[community] recent comments", e));
+    document.addEventListener("jojo:lang", () => this.render());
+    document.addEventListener("jojo:data", () => this.render());
+  },
+  render() {
+    if (!this.box || !this.items) return;
+    const shown = this.items.map((c) => Object.assign({ place: site.place(c.thread) }, c)).filter((c) => c.place).slice(0, this.RECENT_SHOWN);
+    this.box.hidden = shown.length === 0;
+    this.box.querySelector("[data-recent-list]").innerHTML = shown.map((c) => {
+      const text = c.text.trim().replace(/\s+/g, " ");
+      const short = text.length > 160 ? text.slice(0, 157).trimEnd() + "…" : text;
+      return '<li class="recent-item"><a href="' + esc(c.place.href) + '">' + avatarHTML(c) +
+        '<span class="recent-main"><span class="recent-top"><strong>' + esc(c.name || "") + "</strong>" +
+        '<span class="recent-place">' + esc(t("home.recentIn", { place: c.place.title })) + "</span>" +
+        '<time datetime="' + esc(new Date(millis(c.createdAt)).toISOString()) + '">' + esc(relTime(millis(c.createdAt))) + "</time></span>" +
+        '<span class="recent-text">' + esc(short) + "</span></span></a></li>";
+    }).join("");
+  }
+};
+
 /* ---------- Small helpers ---------- */
 
 function plural(base, n) {
@@ -2295,6 +2330,7 @@ async function main() {
   watchTales();
   watchWorld();
   thread.start();
+  recent.start();
   if (document.querySelector("[data-submit-page]")) {
     const page = await import("./submit.js?v=dev");
     page.start({

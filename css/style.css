@@ -190,6 +190,17 @@ a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
   .hero-scene { position: relative; inset: auto; height: clamp(240px, 42vw, 400px); }
   .hero-scene .s-wash { display: none; }
 }
+/* Phones: the words and the search come first, the castle is a short band under them,
+   so the first stories start right after the first screen. */
+@media (max-width: 600px) {
+  .hero-text { order: -1; padding-block: 24px 4px; }
+  .hero-scene { height: 150px; }
+  .hero h1 { font-size: 2.3rem; }
+  .hero-lead { font-size: 1.05rem; margin-bottom: 0; }
+  .status { margin-bottom: 14px; }
+  .hero-search { margin-top: 18px; }
+  .hero + .band { padding-top: 32px; }
+}
 
 /* The castle scene: every part's colour comes from the theme (--s-… above). */
 .scene .s-sky0 { stop-color: var(--s-sky0); } .scene .s-sky1 { stop-color: var(--s-sky1); } .scene .s-sky2 { stop-color: var(--s-sky2); }
@@ -226,6 +237,14 @@ a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
 .page-hero p { color: var(--s-soft); font-size: 1.15rem; max-width: 620px; margin: 0; }
 .page-hero .strip { position: absolute; inset: auto 0 0; height: clamp(90px, 11vw, 140px); }
 .page-hero .strip svg { width: 100%; height: 100%; display: block; }
+@media (max-width: 600px) {
+  .page-hero .wrap { padding-block: 22px 58px; }
+  .page-hero h1 { font-size: 2.2rem; }
+  .page-hero p { font-size: 1rem; }
+  .page-hero .strip { height: 56px; }
+  /* the first band after a page title sets its top padding inline on some pages */
+  .page-hero + .band { padding-top: 20px !important; }
+}
 
 /* ---------- Section heads ---------- */
 .head-row { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 24px; margin-bottom: 28px; }
@@ -573,6 +592,18 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .section-note { margin: 12px 0 0; color: var(--muted); font-size: .92rem; }
 .toolbar { grid-template-columns: minmax(0, 1fr) 200px 180px; }
 @media (max-width: 760px) { .toolbar { grid-template-columns: 1fr 1fr; } .toolbar .field:first-child { grid-column: 1 / -1; } }
+/* Phones: the selects show their own value, so their labels are kept for screen readers only;
+   genres scroll sideways in one row instead of taking three. */
+@media (max-width: 600px) {
+  .toolbar { gap: 8px; }
+  .toolbar .field label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: calc(-1 * var(--gut)); padding-inline: var(--gut); padding-bottom: 4px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; }
+  .results-line { margin: 16px 0 12px; }
+  /* the "Classic" tag on each card already says it; the long explanation stays on wider screens */
+  .results-line [data-i18n="stories.notice2"] { display: none; }
+}
 .source { max-width: 560px; margin: 0 auto 8px; text-align: center; }
 .source-line { color: var(--muted); font-size: .95rem; margin: 0 0 12px; }
 .tale-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 8px; }
@@ -779,3 +810,15 @@ a.place-tag:hover { border-color: var(--forest); }
   .map-frame svg { position: static; width: 667px; height: 440px; }
   .map-hint { display: block; }
 }
+
+/* ---------- Home: being discussed now ---------- */
+.recent-band { padding-top: 0; }
+.recent { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.recent-item a { display: flex; gap: 14px; align-items: flex-start; height: 100%; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); text-decoration: none; transition: border-color .2s; }
+.recent-item a:hover { border-color: var(--forest); }
+.recent-main { display: grid; gap: 4px; min-width: 0; }
+.recent-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: .9rem; }
+.recent-place, .recent-top time { color: var(--muted); }
+.recent-top time::before { content: "· "; }
+.recent-text { color: var(--ink); overflow-wrap: anywhere; }
+@media (max-width: 760px) { .recent { grid-template-columns: 1fr; } }
