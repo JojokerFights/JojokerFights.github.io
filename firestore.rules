@@ -358,7 +358,10 @@ service cloud.firestore {
     }
     // A block or a silence: who set it and when, the reader's name for the list, a reason
     // the reader sees, and the end. The team cannot be blocked or silenced.
-    function sanction(uid, longest) {
+    // The end: a block may have none (for good); a silence ends within 30 days.
+    // (Two functions rather than a null "longest": the console's type check refuses
+    // adding null to a time.)
+    function sanction(uid, forGoodOk, longest) {
       let d = request.resource.data;
       return uid != me() && !exists(adminPath(uid)) && exists(userPath(uid))
         && d.keys().hasOnly(['by', 'at', 'name', 'reason', 'until'])
@@ -366,20 +369,19 @@ service cloud.firestore {
         && d.by == me() && d.at == request.time
         && d.name is string && d.name.size() <= 40
         && d.reason is string && d.reason.trim().size() >= 3 && d.reason.size() <= 300
-        && ((d.until == null && longest == null)
-          || (d.until is timestamp && d.until > request.time
-            && (longest == null || d.until <= request.time + longest)));
+        && ((d.until == null && forGoodOk)
+          || (d.until is timestamp && d.until > request.time && d.until <= request.time + longest));
     }
     // blocking is the owner's: for some days or for good, and only the owner lifts it
     match /bans/{uid} {
       allow read: if isAdmin() || (signedIn() && me() == uid);
-      allow create, update: if isOwner() && sanction(uid, null);
+      allow create, update: if isOwner() && sanction(uid, true, duration.value(36500, 'd'));
       allow delete: if isOwner();
     }
     // any moderator silences a reader in the comments, for at most 30 days
     match /mutes/{uid} {
       allow read: if isAdmin() || (signedIn() && me() == uid);
-      allow create, update: if isAdmin() && sanction(uid, duration.value(721, 'h'));
+      allow create, update: if isAdmin() && sanction(uid, false, duration.value(721, 'h'));
       allow delete: if isAdmin();
     }
     // Written in the same batch as the block or silence (or its lifting); the rules check
