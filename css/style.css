@@ -516,7 +516,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .c-pending { opacity: .65; }
 .c-main { flex: 1; }
 .c-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
-.c-name { font-weight: 700; overflow-wrap: anywhere; }
+.c-name { font-weight: 700; overflow-wrap: anywhere; color: var(--ink); text-decoration: none; }
+.c-name:hover { text-decoration: underline; }
 .c-you { padding: 1px 7px; border-radius: 999px; background: var(--mist); color: var(--muted); font-size: .75rem; font-weight: 600; }
 .c-meta time, .c-edited { color: var(--muted); font-size: .85rem; }
 .c-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: start; }
@@ -832,3 +833,60 @@ a.place-tag:hover { border-color: var(--forest); }
 .story-end-actions .like-btn svg { width: 18px; height: 18px; }
 .story-end .share-status { margin-top: 10px; font-size: .9rem; color: var(--success); }
 .story-end .share-status:empty { display: none; }
+
+/* ---------- Role marks beside names: quiet, a word in small type ---------- */
+.role-mark { display: inline-block; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 600 .68rem/1.5 var(--text); letter-spacing: .02em; vertical-align: .12em; white-space: nowrap; cursor: default; }
+.role-owner { color: var(--glow-ink); border-color: color-mix(in srgb, var(--glow) 45%, transparent); }
+.role-moderator { color: var(--forest); border-color: color-mix(in srgb, var(--forest) 40%, transparent); }
+.role-writer { color: var(--ink); }
+.role-reader { border-color: transparent; padding-inline: 2px; opacity: .85; }
+.meta .author .role-mark, .recent-top .role-mark, .team-item .role-mark { margin-inline-start: 6px; }
+.meta .author a { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+.team-name { font-weight: 700; color: var(--ink); }
+
+/* ---------- Profile page ---------- */
+.profile-head { display: flex; align-items: center; gap: 20px; }
+.profile-head h1 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.profile-head .c-you { vertical-align: middle; font-size: .8rem; }
+.avatar.avatar-lg { width: 88px; height: 88px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--bg) 70%, transparent); }
+.profile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; color: var(--muted); }
+.profile-meta .role-mark { font-size: .78rem; }
+.profile-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
+.profile-part + .profile-part { margin-top: 44px; }
+.profile-part h2 { margin-bottom: 14px; }
+.profile-stamps { margin-top: 8px; }
+.profile-comments { grid-template-columns: 1fr; }
+.profile-empty { display: grid; justify-items: start; gap: 14px; }
+@media (max-width: 560px) {
+  .profile-head { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .avatar.avatar-lg { width: 72px; height: 72px; }
+}
+
+/* ---------- The team's "Readers" panel ---------- */
+.users-search { display: flex; gap: 8px; }
+.users-search input { flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: 400 15px/1.4 var(--text); }
+.users-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
+.users-filters .chip { min-height: 34px; }
+.user-list { list-style: none; margin: 8px 0 16px; padding: 0; }
+.user-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.user-main { flex: 1; min-width: 0; }
+.user-main p { margin: 0; }
+.user-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.user-name { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.user-sub { color: var(--muted); font-size: .88rem; }
+.user-flags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px !important; }
+.user-flag { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--danger, #b3261e) 14%, transparent); color: var(--ink); font-size: .8rem; }
+.user-row .c-actions { margin-top: 4px; }
+.user-reason { display: grid; gap: 4px; font-size: .93rem; }
+.user-reason input { min-height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+
+/* ---------- FAQ ---------- */
+.faq-group { margin: 40px 0 12px; }
+.faq-group:first-child { margin-top: 0; }
+.faq { display: grid; gap: 10px; }
+.faq-item { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.faq-item summary { padding: 14px 18px; font-weight: 600; cursor: pointer; list-style-position: inside; }
+.faq-item summary:hover { color: var(--forest); }
+.faq-item[open] summary { border-bottom: 1px solid var(--line); }
+.faq-item p { margin: 0; padding: 14px 18px 16px; line-height: 1.6; }
+.faq-more { margin-top: 32px; }

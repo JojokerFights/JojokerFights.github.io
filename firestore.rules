@@ -4,7 +4,8 @@ rules_version = '2';
 // Paste into Firebase console → Firestore Database → Rules → Publish.
 //
 // Collections
-//   users/{uid}         public profile: name, avatar, photoURL; lastCommentAt and lastSubmitAt for
+//   users/{uid}         public profile: name, avatar, photoURL, showStamps (the passport on the
+//                       profile page, off unless the reader turns it on); lastCommentAt and lastSubmitAt for
 //                       the rate limits; sends + sendsFrom count story sends in 24 hours
 //   comments/{id}       thread ("story-3", "project" or a club, "club-epic"), parent (null or a top-level comment id),
 //                       author copy (uid, name, avatar, photoURL), text, likedBy[], hidden, deleted
@@ -14,7 +15,10 @@ rules_version = '2';
 //   world/places        the world map's places (map.html), edited by the team; until the first
 //                       edit the built-in list (js/world.js, placeIds below) holds
 //   passport/{uid}      places: the world-map places (map.html) whose stories this reader
-//                       finished, their passport stamps; only they read and write it
+//                       finished, their passport stamps; only they write it. Others read it
+//                       only when the reader shows it on their profile page (users/{uid}.showStamps)
+//   roles/team          members.{uid} = 'owner' | 'moderator': the team's marks by names,
+//                       read by everyone; kept equal to admins/ (the rules compare them)
 //   seen/{uid}          which decisions on their stories the author has already seen
 //                       (news marked as read); only they read and write it
 //   admins/{uid}        the team: role 'owner' (set by hand in the console) or 'moderator'
@@ -119,9 +123,9 @@ service cloud.firestore {
 
     // ---------- Profiles ----------
     match /users/{uid} {
-      // one profile at a time; nobody downloads the whole list of readers
+      // one profile at a time; only the team lists readers (the "Readers" panel in add.html)
       allow get: if true;
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if signedIn() && me() == uid
         && request.resource.data.keys().hasOnly(['name', 'avatar', 'photoURL', 'createdAt', 'lastCommentAt', 'lastSubmitAt'])
         && request.resource.data.keys().hasAll(['name', 'avatar', 'photoURL', 'createdAt'])
@@ -133,7 +137,8 @@ service cloud.firestore {
         && (!('lastCommentAt' in request.resource.data) || request.resource.data.lastCommentAt == request.time)
         && (!('lastSubmitAt' in request.resource.data) || request.resource.data.lastSubmitAt == request.time);
       allow update: if signedIn() && me() == uid
-        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt', 'sends', 'sendsFrom'])
+        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt', 'sends', 'sendsFrom', 'showStamps'])
+        && request.resource.data.get('showStamps', false) is bool
         && (!changed().hasAny(['sends', 'sendsFrom']) || sendCounted(resource.data, request.resource.data))
         && validName(request.resource.data.name)
         && (!('name' in changed()) || freshName(request.resource.data.name))
@@ -294,14 +299,40 @@ service cloud.firestore {
     }
 
     // ---------- Traveller's passport (map.html#passport) ----------
+    // The reader may show their stamps on their profile page (users/{uid}.showStamps); hidden by default.
     match /passport/{uid} {
       allow read, delete: if signedIn() && uid == me();
+      allow get: if get(userPath(uid)).data.get('showStamps', false) == true;
       allow create, update: if signedIn() && uid == me()
         && request.resource.data.keys().hasOnly(['places', 'at'])
         && request.resource.data.keys().hasAll(['places', 'at'])
         && request.resource.data.places is list && request.resource.data.places.size() <= 100
         && request.resource.data.places.hasOnly(placeIds())
         && request.resource.data.at == request.time;
+    }
+
+    // ---------- Role marks by names: who is on the team ----------
+    // admins/ stays closed; this one document tells every page whom to mark as the
+    // site's administrator (owner) or a moderator. Each write changes one member, named
+    // in "last", and the rules check it against admins/ after the write, so the team
+    // writes it in the same batch as adding or removing a moderator, and any team
+    // member can bring a stale entry in line.
+    match /roles/{name} {
+      allow read: if true;
+      allow create, update: if isAdmin() && name == 'team'
+        && request.resource.data.keys().hasOnly(['members', 'last'])
+        && request.resource.data.keys().hasAll(['members', 'last'])
+        && request.resource.data.members is map && request.resource.data.members.size() <= 200
+        && request.resource.data.last is string && request.resource.data.last.matches('^[A-Za-z0-9]{1,128}$')
+        && (resource == null
+          ? request.resource.data.members.keys().hasOnly([request.resource.data.last])
+          : request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.resource.data.last]))
+        && teamMark(request.resource.data.last, request.resource.data.members);
+    }
+    function teamMark(uid, members) {
+      return existsAfter(adminPath(uid))
+        ? members.get(uid, '') == (getAfter(adminPath(uid)).data.get('role', '') == 'owner' ? 'owner' : 'moderator')
+        : !(uid in members);
     }
 
     // ---------- Author's news marked as read ----------

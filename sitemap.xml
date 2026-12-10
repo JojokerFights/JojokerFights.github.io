@@ -170,6 +170,34 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/rules.html"/>
   </url>
   <url>
+    <loc>https://jojoing.com/faq.html</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/faq.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/faq.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/faq.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/faq.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/faq.html?lang=ru</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/faq.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/faq.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/faq.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/faq.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/faq.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/faq.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/faq.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/faq.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/faq.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/faq.html?lang=he</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/faq.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/faq.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/faq.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/faq.html"/>
+  </url>
+  <url>
     <loc>https://jojoing.com/privacy.html</loc>
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/privacy.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/privacy.html?lang=en"/>

@@ -557,7 +557,7 @@ try {
     await author.fill(".modal #f-name", "Сказитель Тарас");
     await author.click(".modal [type=submit]");
     await author.waitForSelector(".modal [data-note]:has-text('Сохранено')");
-    await author.click(".modal .profile-links a");
+    await author.click(".modal .profile-links a:text('Мои истории')");
     await author.waitForSelector(".modal", { state: "hidden" });
     const tale = await getDoc("tales/" + taleId);
     assert(tale.authorName.stringValue === "Сказитель Тарас", tale.authorName.stringValue);
