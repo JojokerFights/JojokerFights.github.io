@@ -319,6 +319,49 @@ try {
     assert(!r.members.mapValue.fields[veraUid], JSON.stringify(r));
   });
 
+  /* ---------- One name, one reader ---------- */
+  await check("a taken name in other letters is refused at sign-up", async () => {
+    const n = await getDoc("names/вера");
+    assert(n && n.uid.stringValue === veraUid, "Вера holds her name: " + JSON.stringify(n));
+    const p = await newPage();
+    await p.goto(BASE + "about.html");
+    await p.waitForSelector("[data-account] [data-act=signin]", { timeout: 15000 });
+    await p.click("[data-account] [data-act=signin]");
+    await p.click(".modal [data-go=signup]");
+    await p.fill("#f-name", "ВЕРА");
+    await p.fill("#f-email", "vera2@example.com");
+    await p.fill("#f-password", "secret123");
+    await p.check(".modal input[name=agree]");
+    await p.click(".modal [type=submit]");
+    await p.waitForSelector(".modal [data-error]:has-text('уже занято')");
+  });
+  await check("renaming to a taken name is refused; a free one moves the name", async () => {
+    await vera.goto(BASE + "about.html");
+    await vera.waitForSelector("[data-account] .account-btn", { timeout: 15000 });
+    await vera.click("[data-account] .account-btn");
+    await vera.fill(".modal #f-name", "хозяин");
+    await vera.click(".modal [type=submit]");
+    await vera.waitForSelector(".modal [data-error]:has-text('уже занято')");
+    await vera.fill(".modal #f-name", "Вера Лесная");
+    await vera.click(".modal [type=submit]");
+    await vera.waitForSelector(".modal [data-note]:has-text('Сохранено')");
+    await until(async () => !(await getDoc("names/вера")) && !!(await getDoc("names/вера лесная")), "name moved");
+    await vera.keyboard.press("Escape");
+  });
+  await check("shared names from before: the first reader gets it, the panel shows them", async () => {
+    const early = new Date(Date.now() - 86400e3), later = new Date(Date.now() - 3600e3);
+    await put("users/OldTwinOneAaaaaaaaaaaaaa", { name: "Близнец", avatar: "sigil-2", photoURL: null, createdAt: early });
+    await put("users/OldTwinTwoBbbbbbbbbbbbbb", { name: "близнец", avatar: "sigil-3", photoURL: null, createdAt: later });
+    await owner.evaluate(() => sessionStorage.setItem("jojo-names-claimed", ""));
+    await owner.reload(); // the page is already add.html#users: reload it
+    await until(async () => { const n = await getDoc("names/близнец"); return n && n.uid.stringValue === "OldTwinOneAaaaaaaaaaaaaa"; }, "the first one holds it", 15000);
+    await owner.click("#users [data-filter=dupes]");
+    await owner.waitForSelector("#users .user-row:has-text('близнец') .user-flag:has-text('Имя закреплено за другим')");
+    await owner.waitForSelector("#users .user-row:has-text('Близнец') .user-sub:has-text('имя закреплено за ним')");
+    assert((await owner.$$("#users .user-row")).length === 2, "two rows");
+    await owner.locator("#users").screenshot({ path: `${SHOTS}/people-06-same-names.png` });
+  });
+
   /* ---------- FAQ ---------- */
   await check("the FAQ opens and switches language", async () => {
     const p = await newPage();
