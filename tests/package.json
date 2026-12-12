@@ -3,7 +3,7 @@
   "private": true,
   "description": "Tests for jojoing.com: Firestore rules and browser tests against the Firebase emulators",
   "scripts": {
-    "test": "npm run test:rules && npm run test:comments && npm run test:tales && npm run test:people && npm run test:xss",
+    "test": "npm run test:rules && npm run test:comments && npm run test:tales && npm run test:people && npm run test:topics && npm run test:xss",
     "test:rules": "node copy-rules.cjs && firebase emulators:exec --only firestore --project demo-jojo \"node rules.test.mjs\"",
     "test:comments": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node comments.e2e.mjs\"",
     "test:tales": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node tales.e2e.mjs\"",
@@ -14,7 +14,8 @@
     "check:appcheck": "node checks/appcheck-check.cjs",
     "check:fonts": "node checks/fonts-check.cjs",
     "check:headers": "node checks/headers-check.cjs",
-    "test:people": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node people.e2e.mjs\""
+    "test:people": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node people.e2e.mjs\"",
+    "test:topics": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node topics.e2e.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",

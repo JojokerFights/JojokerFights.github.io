@@ -203,18 +203,21 @@ export function start(ctx) {
 
   function showForm() {
     const state = !me.known ? "loading" : !me.user ? "signin" : !me.verified ? "verify" : me.banned ? "banned" : !me.profile ? "loading" : "ok";
-    form.hidden = state !== "ok";
+    // a guest may already write a new story (the draft stays in this browser) and signs in to send it
+    const guest = (state === "signin" || state === "verify") && !/^#(edit|tale)-/.test(location.hash);
+    form.hidden = state !== "ok" && !guest;
     gate.hidden = state === "ok";
     if (form.hidden && preview && !preview.hidden) setPreview(false);
-    if (state === gateKey) return;
-    gateKey = state;
+    const key = state + (guest ? "+form" : "");
+    if (key === gateKey) return;
+    gateKey = key;
     if (state === "loading") gate.innerHTML = '<p class="discussion-placeholder">' + esc(t("add.loading")) + "</p>";
     else if (state === "signin") {
-      gate.innerHTML = '<div class="c-gate"><p>' + esc(t("add.gateSignin")) + '</p>' +
+      gate.innerHTML = '<div class="c-gate"><p>' + esc(t(guest ? "add.gateSigninDraft" : "add.gateSignin")) + '</p>' +
         '<button class="btn btn-primary btn-sm" type="button" data-act="signin">' + esc(t("auth.signin")) + "</button>" +
         '<button class="btn btn-quiet btn-sm" type="button" data-act="signup">' + esc(t("auth.signupLink")) + "</button></div>";
     } else if (state === "verify") {
-      gate.innerHTML = '<div class="c-gate"><p>' + esc(t("add.gateVerify")) + '</p>' +
+      gate.innerHTML = '<div class="c-gate"><p>' + esc(t(guest ? "add.gateVerifyDraft" : "add.gateVerify")) + '</p>' +
         '<button class="btn btn-primary btn-sm" type="button" data-act="verify">' + esc(t("auth.verifyOpen")) + "</button></div>";
     } else if (state === "banned") {
       gate.innerHTML = '<div class="c-gate"><p>' + esc(t("add.gateBanned")) + "</p></div>";
@@ -224,6 +227,14 @@ export function start(ctx) {
   async function send() {
     if (busy) return;
     say("", "");
+    if (!me.user || !me.verified) {
+      // a guest's story waits in the draft: sign in (or confirm the email) and send it then
+      saveDraft();
+      say(t(me.user ? "add.gateVerifyDraft" : "add.gateSigninDraft"), "");
+      const go = gate.querySelector('[data-act="signin"], [data-act="verify"]');
+      if (go) go.click();
+      return;
+    }
     const btn = form.querySelector("[data-send]");
     busy = true;
     btn.disabled = true;
@@ -301,6 +312,7 @@ export function start(ctx) {
   });
   window.addEventListener("hashchange", () => {
     if (/^#(mine|queue|reports)$/.test(location.hash) || (!location.hash && mode.kind === "new")) return; // just a jump
+    showForm(); // a guest may write a new story, but not edit one
     applyMode();
     if (/^#(edit|tale)-/.test(location.hash)) form.scrollIntoView({ behavior: "smooth", block: "start" });
   });

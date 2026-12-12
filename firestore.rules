@@ -20,7 +20,11 @@ rules_version = '2';
 //   roles/team          members.{uid} = 'owner' | 'moderator': the team's marks by names,
 //                       read by everyone; kept equal to admins/ (the rules compare them)
 //   seen/{uid}          which decisions on their stories the author has already seen
-//                       (news marked as read); only they read and write it
+//                       (news marked as read) and until when they read the replies to them
+//                       (replies, ms); only they read and write it
+//   topics/{id}         a topic in a club (club.html#topic-<id>): title and first post; its
+//                       replies are comments of the thread "topic-<id>". lastAt and count move
+//                       with each new reply
 //   admins/{uid}        the team: role 'owner' (set by hand in the console) or 'moderator'
 //                       (added and removed by an owner on the site); no role = moderator
 //   bans/{uid}          blocked readers: no comments, likes, reports or stories; set by an owner
@@ -81,7 +85,28 @@ service cloud.firestore {
     // Sample stories are story-1, story-2…; readers' published stories are tale-<20-character id>.
     function storyKey(k) { return k is string && k.matches('^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$'); }
     // Interest clubs (clubs.html) each have a thread "club-<id>"; the list matches CLUBS in js/main.js.
-    function validThread(t) { return storyKey(t) || t == 'project' || t in ['club-epic', 'club-fairy', 'club-dark', 'club-myth', 'club-writers', 'club-ai']; }
+    function clubIds() { return ['epic', 'fairy', 'dark', 'myth', 'writers', 'ai']; }
+    function validThread(t) {
+      return storyKey(t) || t == 'project' || t in ['club-epic', 'club-fairy', 'club-dark', 'club-myth', 'club-writers', 'club-ai'] || openTopic(t);
+    }
+    // A club topic's replies: "topic-<id>" of a topic that is there, not hidden and not deleted.
+    function topicKey(t) { return t is string && t.matches('^topic-[A-Za-z0-9]{20}$'); }
+    function topicPath(id) { return /databases/$(database)/documents/topics/$(id); }
+    function openTopic(t) {
+      return topicKey(t) && exists(topicPath(t.split('-')[1]))
+        && get(topicPath(t.split('-')[1])).data.hidden == false && get(topicPath(t.split('-')[1])).data.deleted == false;
+    }
+    // Whom a new comment notifies ("to"): the author of the comment it answers, else the author of
+    // the topic or of the reader's story it is under. Never the writer themselves.
+    function noticeTarget(d) {
+      return d.parent != null ? get(commentPath(d.parent)).data.uid
+        : topicKey(d.thread) ? get(topicPath(d.thread.split('-')[1])).data.uid
+        : d.thread.matches('^tale-[A-Za-z0-9]{20}$') && exists(talePath(d.thread.split('-')[1])) ? get(talePath(d.thread.split('-')[1])).data.uid
+        : '';
+    }
+    function validNotice(d) {
+      return !('to' in d) || (d.to is string && d.to != me() && d.to == noticeTarget(d));
+    }
 
     // Places on the world map (map.html). The team edits them on the map: they live in
     // world/places once the first change is saved; until then the list built into
@@ -127,7 +152,7 @@ service cloud.firestore {
       allow get: if true;
       allow list: if isAdmin();
       allow create: if signedIn() && me() == uid
-        && request.resource.data.keys().hasOnly(['name', 'avatar', 'photoURL', 'createdAt', 'lastCommentAt', 'lastSubmitAt'])
+        && request.resource.data.keys().hasOnly(['name', 'avatar', 'photoURL', 'createdAt', 'lastCommentAt', 'lastSubmitAt', 'lastTopicAt'])
         && request.resource.data.keys().hasAll(['name', 'avatar', 'photoURL', 'createdAt'])
         && validName(request.resource.data.name) && freshName(request.resource.data.name)
         && validAvatar(request.resource.data.avatar)
@@ -135,9 +160,10 @@ service cloud.firestore {
         && (request.resource.data.avatar != 'photo' || request.resource.data.photoURL != null)
         && request.resource.data.createdAt == request.time
         && (!('lastCommentAt' in request.resource.data) || request.resource.data.lastCommentAt == request.time)
-        && (!('lastSubmitAt' in request.resource.data) || request.resource.data.lastSubmitAt == request.time);
+        && (!('lastSubmitAt' in request.resource.data) || request.resource.data.lastSubmitAt == request.time)
+        && (!('lastTopicAt' in request.resource.data) || request.resource.data.lastTopicAt == request.time);
       allow update: if signedIn() && me() == uid
-        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt', 'sends', 'sendsFrom', 'showStamps'])
+        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt', 'lastTopicAt', 'sends', 'sendsFrom', 'showStamps'])
         && request.resource.data.get('showStamps', false) is bool
         && (!changed().hasAny(['sends', 'sendsFrom']) || sendCounted(resource.data, request.resource.data))
         && validName(request.resource.data.name)
@@ -146,7 +172,8 @@ service cloud.firestore {
         && validPhoto(request.resource.data.photoURL)
         && (request.resource.data.avatar != 'photo' || request.resource.data.photoURL != null)
         && (!('lastCommentAt' in changed()) || request.resource.data.lastCommentAt == request.time)
-        && (!('lastSubmitAt' in changed()) || request.resource.data.lastSubmitAt == request.time);
+        && (!('lastSubmitAt' in changed()) || request.resource.data.lastSubmitAt == request.time)
+        && (!('lastTopicAt' in changed()) || request.resource.data.lastTopicAt == request.time);
       // The pace limits live in the profile, so it may go only once they are over:
       // otherwise deleting and creating it again would start them afresh.
       allow delete: if signedIn() && me() == uid && pacesOver(resource.data);
@@ -154,7 +181,8 @@ service cloud.firestore {
     function pacesOver(d) {
       return (!('lastCommentAt' in d) || request.time > d.lastCommentAt + duration.value(15, 's'))
         && (!('lastSubmitAt' in d) || request.time > d.lastSubmitAt + duration.value(60, 's'))
-        && (!('sendsFrom' in d) || request.time > d.sendsFrom + duration.value(24, 'h'));
+        && (!('sendsFrom' in d) || request.time > d.sendsFrom + duration.value(24, 'h'))
+        && (!('lastTopicAt' in d) || request.time > d.lastTopicAt + duration.value(60, 's'));
     }
 
     // ---------- Comments ----------
@@ -165,7 +193,7 @@ service cloud.firestore {
       // at most one comment every 15 seconds (the same batch stamps users/{uid}.lastCommentAt).
       // The id must look like an automatic one: ids end up in the page's HTML.
       allow create: if verified() && !banned() && !muted() && id.matches('^[A-Za-z0-9]{20}$')
-        && request.resource.data.keys().hasOnly(['thread', 'parent', 'uid', 'name', 'avatar', 'photoURL', 'text', 'createdAt', 'likedBy', 'hidden', 'deleted'])
+        && request.resource.data.keys().hasOnly(['thread', 'parent', 'uid', 'name', 'avatar', 'photoURL', 'text', 'createdAt', 'likedBy', 'hidden', 'deleted', 'to'])
         && request.resource.data.keys().hasAll(['thread', 'parent', 'uid', 'name', 'avatar', 'photoURL', 'text', 'createdAt', 'likedBy', 'hidden', 'deleted'])
         && request.resource.data.uid == me()
         && validThread(request.resource.data.thread)
@@ -183,7 +211,8 @@ service cloud.firestore {
         && (request.resource.data.parent == null
             || (request.resource.data.parent is string
                 && get(/databases/$(database)/documents/comments/$(request.resource.data.parent)).data.thread == request.resource.data.thread
-                && get(/databases/$(database)/documents/comments/$(request.resource.data.parent)).data.parent == null));
+                && get(/databases/$(database)/documents/comments/$(request.resource.data.parent)).data.parent == null))
+        && validNotice(request.resource.data);
 
       allow update: if
         // the author edits the text
@@ -217,6 +246,67 @@ service cloud.firestore {
             || (resource.data.hidden == true && request.resource.data.hidden == false
                 && request.resource.data.text == (exists(modlogPath(id)) ? get(modlogPath(id)).data.text : '')
                 && !existsAfter(modlogPath(id)))));
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------- Club topics ----------
+    // A verified reader opens a topic in a club (at most one a minute: users/{uid}.lastTopicAt
+    // is stamped in the same batch). Replies are comments of the thread "topic-<id>"; each new
+    // reply moves lastAt and adds one to count in the same batch as the comment.
+    function validTitle(t) { return t is string && t.trim() == t && t.size() >= 3 && t.size() <= 120; }
+    function validPost(t) { return t is string && t.trim().size() >= 1 && t.size() <= 4000; }
+    match /topics/{id} {
+      allow read: if true;
+      allow create: if verified() && !banned() && !muted() && id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['club', 'title', 'text', 'uid', 'name', 'avatar', 'photoURL', 'createdAt', 'lastAt', 'count', 'pinned', 'hidden', 'deleted'])
+        && request.resource.data.keys().hasAll(['club', 'title', 'text', 'uid', 'name', 'avatar', 'photoURL', 'createdAt', 'lastAt', 'count', 'pinned', 'hidden', 'deleted'])
+        && request.resource.data.club in clubIds()
+        && validTitle(request.resource.data.title)
+        && validPost(request.resource.data.text)
+        && request.resource.data.uid == me()
+        && request.resource.data.name == get(userPath(me())).data.name
+        && request.resource.data.avatar == get(userPath(me())).data.avatar
+        && request.resource.data.photoURL == get(userPath(me())).data.photoURL
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastAt == request.time
+        && request.resource.data.count == 0
+        && request.resource.data.pinned == false
+        && request.resource.data.hidden == false
+        && request.resource.data.deleted == false
+        && getAfter(userPath(me())).data.lastTopicAt == request.time
+        && (!('lastTopicAt' in get(userPath(me())).data)
+            || request.time > get(userPath(me())).data.lastTopicAt + duration.value(60, 's'));
+
+      allow update: if
+        // the author edits the title or the first post
+        (verified() && !banned() && !muted() && resource.data.uid == me()
+          && resource.data.deleted == false && resource.data.hidden == false
+          && changed().hasOnly(['title', 'text', 'editedAt'])
+          && validTitle(request.resource.data.title) && validPost(request.resource.data.text)
+          && request.resource.data.editedAt == request.time)
+        // the author deletes it: title and text are wiped, the replies stay
+        || (signedIn() && resource.data.uid == me()
+          && changed().hasOnly(['deleted', 'title', 'text', 'name', 'photoURL'])
+          && request.resource.data.deleted == true && request.resource.data.text == '' && request.resource.data.title == ''
+          && request.resource.data.name in [resource.data.name, '']
+          && request.resource.data.photoURL in [resource.data.photoURL, null])
+        // the author's new name or avatar is copied onto their topics
+        || (signedIn() && resource.data.uid == me()
+          && changed().hasOnly(['name', 'avatar', 'photoURL'])
+          && request.resource.data.name == get(userPath(me())).data.name
+          && request.resource.data.avatar == get(userPath(me())).data.avatar
+          && request.resource.data.photoURL == get(userPath(me())).data.photoURL)
+        // a new reply: written with a comment in the same batch (that batch stamps lastCommentAt)
+        || (verified() && !banned() && !muted()
+          && resource.data.hidden == false && resource.data.deleted == false
+          && changed().hasOnly(['lastAt', 'count'])
+          && request.resource.data.lastAt == request.time
+          && request.resource.data.count == resource.data.count + 1
+          && getAfter(userPath(me())).data.lastCommentAt == request.time)
+        // a moderator pins or unpins, hides or shows it again
+        || (isAdmin() && changed().hasOnly(['pinned']) && request.resource.data.pinned is bool)
+        || (isAdmin() && changed().hasOnly(['hidden']) && request.resource.data.hidden is bool);
 
       allow delete: if isAdmin();
     }
@@ -339,7 +429,8 @@ service cloud.firestore {
     match /seen/{uid} {
       allow read, delete: if signedIn() && uid == me();
       allow create, update: if signedIn() && uid == me()
-        && request.resource.data.keys().hasOnly(['rejected', 'tales'])
+        && request.resource.data.keys().hasOnly(['rejected', 'tales', 'replies'])
+        && request.resource.data.get('replies', 0) is int
         && request.resource.data.rejected is list && request.resource.data.rejected.size() <= 200
         && request.resource.data.tales is map && request.resource.data.tales.size() <= 1000;
     }

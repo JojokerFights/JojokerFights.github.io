@@ -30,6 +30,7 @@ jobs:
           - { name: comments, suite: "test:comments" }
           - { name: tales, suite: "test:tales" }
           - { name: people, suite: "test:people" }
+          - { name: topics, suite: "test:topics" }
           - { name: xss, suite: "test:xss" }
           - { name: checks, suite: checks }
     defaults:

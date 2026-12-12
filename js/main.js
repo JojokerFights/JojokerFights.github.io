@@ -37,6 +37,12 @@
   var STORIES = window.JOJO_STORIES || [];
   // Public-domain classics are "story-N"; readers' stories, loaded by community.js, are "tale-<id>".
   STORIES.forEach(function (st) { st.key = "story-" + st.id; st.seed = st.id; });
+  // the full texts come from js/story-texts.js, which only the reading page loads
+  var TEXTS = window.JOJO_TEXTS || {};
+  STORIES.forEach(function (st) {
+    var tx = TEXTS[st.id] || {};
+    Object.keys(tx).forEach(function (l) { if (st[l]) st[l].body = tx[l]; });
+  });
   var SAMPLES = STORIES.slice();
   /* The world map (js/world.js, only on the pages that need it): classics get their place here. */
   var WORLD = window.JOJO_WORLD || null;
@@ -75,8 +81,7 @@
     { href: "write.html", key: "nav.write", text: "Написать", page: "write" },
     { href: "map.html", key: "nav.map", text: "Карта мира", page: "map" },
     { href: "clubs.html", key: "nav.clubs", text: "Клубы", page: "clubs" },
-    { href: "about.html", key: "nav.about", text: "О проекте", page: "about" },
-    { href: "about.html#discussion", key: "nav.discussion", text: "Обсуждение", page: "" }
+    { href: "about.html", key: "nav.about", text: "О проекте", page: "about" }
   ];
 
   var ICONS = {
@@ -650,7 +655,7 @@
           (window.JOJO_SITE.roleMark ? window.JOJO_SITE.roleMark(story.uid) : "") + "</span>"
         : '<span class="author">' + esc(field(story, "author")) + "</span>";
       box.querySelector("[data-meta]").innerHTML = '<div class="meta">' + author +
-        "<span>" + esc(dateText(story.date)) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story, true) + "</div>";
+        "<span>" + esc(story.tale ? dateText(story.date) : t("meta.added", { date: dateText(story.date) })) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story, true) + "</div>";
       box.querySelector("[data-text]").innerHTML = field(story, "body").map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("");
       drawShare();
       box.querySelector("[data-pager]").innerHTML =
@@ -847,8 +852,8 @@
     { id: "fairy", genre: "fairy", art: "fairy", seed: 12 },
     { id: "dark", genre: "dark", art: "dark", seed: 13 },
     { id: "myth", genre: "myth", art: "myth", seed: 14 },
-    { id: "writers", genre: null, art: "fairy", seed: 15 },
-    { id: "ai", genre: null, ai: true, art: "dark", seed: 16 }
+    { id: "writers", genre: null, art: "fairy", seed: 17 },
+    { id: "ai", genre: null, ai: true, art: "dark", seed: 18 }
   ];
 
   function clubCardHTML(club) {
@@ -868,6 +873,10 @@
     draw();
   }
 
+  /* club.html#club-<id>: the club (its topics, stories and general talk);
+     club.html#topic-<id>: one topic of a club, drawn by topics.js (community.js loads it),
+     which tells which club it belongs to through JOJO_SITE.setTopicClub. */
+  var topicClub = { topic: "", club: "" };
   function initClub() {
     var box = document.querySelector("[data-club]");
     if (!box) return;
@@ -875,22 +884,53 @@
     var cover = document.querySelector("[data-cover]");
     var coverKey = "";
 
+    function clubById(id) { return CLUBS.filter(function (c) { return c.id === id; })[0] || null; }
+    function topicId() { var m = location.hash.match(/^#topic-([A-Za-z0-9]{20})$/); return m ? m[1] : ""; }
     function current() {
       var m = location.hash.match(/^#club-([a-z]+)$/);
-      return m ? CLUBS.filter(function (c) { return c.id === m[1]; })[0] || null : null;
+      if (m) return clubById(m[1]);
+      var tid = topicId();
+      return tid && topicClub.topic === tid ? clubById(topicClub.club) : null;
+    }
+    function setThread(key) {
+      // community.js shows the comments of the thread named here
+      var thread = document.querySelector("#thread");
+      if (thread && thread.getAttribute("data-thread") !== key) {
+        thread.setAttribute("data-thread", key);
+        document.dispatchEvent(new CustomEvent("jojo:thread"));
+      }
+    }
+    function drawCover(club) {
+      if (cover && ART && coverKey !== club.id) {
+        coverKey = club.id;
+        cover.innerHTML = ART.cover(club.art, club.seed, 1200, 360);
+      }
     }
     function draw() {
+      var tid = topicId();
       var club = current();
+      box.classList.toggle("is-topic", !!tid);
+      if (tid) {
+        // the topic shows at once; its club (cover, back link) once topics.js has read it
+        box.hidden = false;
+        notFound.hidden = true;
+        if (cover) cover.hidden = !club;
+        if (club) drawCover(club);
+        var back = box.querySelector("[data-topic-back]");
+        if (back) {
+          back.setAttribute("href", club ? "club.html#club-" + club.id : "clubs.html");
+          back.textContent = club ? t("club." + club.id + ".name") : t("club.back");
+        }
+        setThread("topic-" + tid);
+        return;
+      }
       box.hidden = !club;
       notFound.hidden = !!club;
       if (cover) cover.hidden = !club;
       if (!club) { document.title = t("club.notFoundTitle") + " — JoJo ING"; return; }
       var name = t("club." + club.id + ".name");
       document.title = name + " — JoJo ING";
-      if (cover && ART && coverKey !== club.id) {
-        coverKey = club.id;
-        cover.innerHTML = ART.cover(club.art, club.seed, 1200, 360);
-      }
+      drawCover(club);
       box.querySelector("[data-club-name]").textContent = name;
       box.querySelector("[data-club-text]").textContent = t("club." + club.id + ".text");
       box.querySelector("[data-club-topics]").innerHTML = ["t1", "t2", "t3"].map(function (k) {
@@ -906,16 +946,13 @@
         more.setAttribute("href", club.ai ? "stories.html#ai" : "stories.html#genre-" + club.genre);
         more.textContent = t(club.ai ? "ai.allStories" : "club.moreStories");
       }
-      // community.js shows the comments of the thread named here
-      var thread = document.querySelector("#thread");
-      if (thread && thread.getAttribute("data-thread") !== "club-" + club.id) {
-        thread.setAttribute("data-thread", "club-" + club.id);
-        document.dispatchEvent(new CustomEvent("jojo:thread"));
-      }
+      setThread("club-" + club.id);
+      document.dispatchEvent(new CustomEvent("jojo:club", { detail: club.id }));
     }
     window.addEventListener("hashchange", draw);
     document.addEventListener("jojo:lang", draw);
     document.addEventListener("jojo:data", draw);
+    document.addEventListener("jojo:topic-club", draw);
     draw();
   }
 
@@ -1326,6 +1363,7 @@
     place: function (thread) {
       var club = /^club-([a-z]+)$/.exec(thread || "");
       if (club) return { title: t("club." + club[1] + ".name"), href: "club.html#" + thread };
+      if (/^topic-[A-Za-z0-9]{20}$/.test(thread || "")) return { title: t("topic.inClub"), href: "club.html#" + thread };
       if (thread === "project") return { title: t("home.recentProject"), href: "about.html#discussion" };
       var story = STORIES.filter(function (st) { return st.key === thread; })[0];
       return story ? { title: field(story, "title"), href: "story.html#" + thread } : null;
@@ -1385,6 +1423,13 @@
       if (more.length) saveStamps(mine.concat(more));
     },
     clubName: function (id) { return t("club." + id + ".name"); },
+    clubIds: function () { return CLUBS.map(function (c) { return c.id; }); },
+    /* topics.js: the topic on the page belongs to this club (its cover and back link) */
+    setTopicClub: function (topic, club) {
+      if (topicClub.topic === topic && topicClub.club === club) return;
+      topicClub = { topic: topic, club: club };
+      document.dispatchEvent(new CustomEvent("jojo:topic-club"));
+    },
     /* profile.html: a story's card, and a passport stamp shown on a reader's page */
     cardHTML: cardHTML,
     storiesBy: function (uid) {

@@ -23,6 +23,7 @@ const site = window.JOJO_SITE;
 const cfg = (window.JOJO_CONFIG || {}).firebase || {};
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const MAX_LEN = 2000;
+const PAGE = 100; // comments of a thread read at a time
 const WAIT_MS = 16000; // the rules allow one comment every 15 s
 const PHOTO_RE = /^https:\/\/lh[0-9]\.googleusercontent\.com\/.{1,500}$/;
 const ID_RE = /^[A-Za-z0-9]{20}$/; // automatic document ids; anything else is not shown
@@ -392,6 +393,7 @@ async function onUser(user) {
   taleLog = null;
   seenLoaded = false;
   passportLoaded = false;
+  replies = null;
   changed();
   if (!user) return;
 
@@ -418,6 +420,7 @@ async function onUser(user) {
   watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.ban = snap.exists() ? snap.data() : null; changed(); }, () => {}));
   watches.push(watch(F.doc(db, "mutes", user.uid), (snap) => { me.mute = snap.exists() ? snap.data() : null; changed(); }, () => {}));
   loadSeen(user.uid, gen);
+  watches.push(watchReplies(user.uid));
   if (document.querySelector("[data-map], [data-reader]")) loadPassport(user.uid, gen);
   // the like button is on the reading page only; elsewhere counts are enough
   if (document.querySelector("[data-reader]")) watches.push(watchMyLikes(user.uid));
@@ -576,7 +579,9 @@ function writeSeen(seen, local) {
   if (local || !me.user) return;
   const rejected = seen.rejected.slice(-200), tales = {};
   Object.keys(seen.tales).slice(-1000).forEach((id) => { tales[id] = seen.tales[id]; });
-  F.setDoc(F.doc(db, "seen", me.user.uid), { rejected, tales }).catch((e) => console.warn("[community] seen", e));
+  const data = { rejected, tales };
+  if (Number.isInteger(seen.replies)) data.replies = seen.replies;
+  F.setDoc(F.doc(db, "seen", me.user.uid), data).catch((e) => console.warn("[community] seen", e));
 }
 function validSeen(x) {
   return !!x && Array.isArray(x.rejected) && x.tales && typeof x.tales === "object";
@@ -587,7 +592,10 @@ function mergeSeen(a, b) {
   if (!validSeen(b)) return a;
   const tales = Object.assign({}, b.tales);
   Object.keys(a.tales).forEach((id) => { tales[id] = Math.max(a.tales[id] || 0, tales[id] || 0); });
-  return { rejected: [...new Set(b.rejected.concat(a.rejected))], tales };
+  const both = { rejected: [...new Set(b.rejected.concat(a.rejected))], tales };
+  const replies = Math.max(Number(a.replies) || 0, Number(b.replies) || 0);
+  if (replies) both.replies = replies;
+  return both;
 }
 async function loadSeen(uid, gen) {
   let server = null;
@@ -710,6 +718,7 @@ function dismissReports(commentId, batch) {
 
 function threadLink(threadId) {
   if (/^club-[a-z]+$/.test(threadId || "")) return { href: "club.html#" + threadId, title: t("auth.clubThread") + ": " + site.clubName(threadId.slice(5)) };
+  if (/^topic-[A-Za-z0-9]{20}$/.test(threadId || "")) return { href: "club.html#" + threadId, title: topicTitles[threadId.slice(6)] || t("topic.inClub") };
   if (!/^(story|tale)-/.test(threadId || "")) return { href: "about.html#discussion", title: t("auth.projectThread") };
   const story = site.findStory(threadId);
   return { href: "story.html#" + threadId, title: story ? site.storyTitle(story) : t("auth.readerStory") };
@@ -979,6 +988,100 @@ function renderReportsPage() {
   box.innerHTML = me.admin ? reportsListHTML() : "";
 }
 
+/* ---------- The bell: replies to the reader ---------- */
+
+/* A comment names whom it notifies in "to" (firestore.rules checks it): the author of the
+   comment it answers, of the topic or of the reader's story it is under. The bell lists the
+   latest of them; until when they were read is kept in seen/{uid}.replies (ms). */
+const REPLIES_SHOWN = 30;
+let replies = null;          // the latest comments to the reader, newest first
+let bellSince = 0;           // what counted as read when the bell was opened (the new ones stay marked)
+const topicTitles = {};      // topic id → title, for the links
+
+function repliesSeen() { const s = readSeen(); return s && Number(s.replies) || 0; }
+function liveReply(c) { return !c.deleted && !c.hidden && typeof c.text === "string" && me.user && c.uid !== me.user.uid; }
+function unreadReplies() {
+  if (!replies || !seenLoaded) return [];
+  const since = repliesSeen();
+  return replies.filter((c) => liveReply(c) && millis(c.createdAt) > since);
+}
+
+function watchReplies(uid) {
+  const base = F.query(F.collection(db, "comments"), F.where("to", "==", uid));
+  let stop = null, whole = false, alive = true;
+  const listen = () => {
+    const q = whole ? base : F.query(base, F.orderBy("createdAt", "desc"), F.limit(REPLIES_SHOWN));
+    stop = watch(q, (snap) => {
+      if (!alive) return;
+      replies = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })))
+        .sort((a, b) => millis(b.createdAt) - millis(a.createdAt)).slice(0, REPLIES_SHOWN);
+      loadTopicTitles();
+      toastReplies();
+      changed();
+    }, (e) => {
+      if (!whole && e && e.code === "failed-precondition") { // no index (to, createdAt) yet
+        whole = true;
+        if (stop) stop();
+        listen();
+        return;
+      }
+      console.warn("[community] replies", e);
+    });
+  };
+  listen();
+  return () => { alive = false; if (stop) stop(); };
+}
+
+async function loadTopicTitles() {
+  const ids = [...new Set((replies || []).map((c) => (/^topic-([A-Za-z0-9]{20})$/.exec(c.thread) || [])[1]).filter((id) => id && !(id in topicTitles)))];
+  if (!ids.length) return;
+  await Promise.all(ids.map(async (id) => {
+    topicTitles[id] = "";
+    try {
+      const snap = await F.getDoc(F.doc(db, "topics", id));
+      if (snap.exists() && !snap.data().deleted) topicTitles[id] = snap.data().title || "";
+    } catch (e) { /* the generic name stays */ }
+  }));
+  dialog.refresh();
+}
+
+/* One message per reply and browser session. */
+function toastReplies() {
+  const fresh = unreadReplies();
+  if (!fresh.length) return;
+  let told = [];
+  try { told = JSON.parse(sessionStorage.getItem("jojo-replies-told") || "[]"); } catch (e) { /* storage off */ }
+  const untold = fresh.filter((c) => told.indexOf(c.id) < 0);
+  if (!untold.length) return;
+  try { sessionStorage.setItem("jojo-replies-told", JSON.stringify(told.concat(untold.map((c) => c.id)).slice(-200))); } catch (e) { /* storage off */ }
+  toast(untold.length > 1 ? t("bell.toastMany", { n: untold.length }) : t("bell.toastOne", { name: untold[0].name || t("topic.someone") }));
+}
+
+function markRepliesSeen() {
+  if (!me.user || !seenLoaded || !replies) return;
+  const seen = readSeen() || { rejected: [], tales: {} };
+  const newest = replies.reduce((m, c) => Math.max(m, millis(c.createdAt)), 0);
+  seen.replies = Math.max(Number(seen.replies) || 0, Math.min(Date.now(), newest || Date.now()));
+  writeSeen(seen);
+}
+
+function bellHTML() {
+  if (replies === null) return '<p class="modal-lede">' + esc(t("c.loading")) + "</p>";
+  const list = replies.filter(liveReply);
+  if (!list.length) return '<p class="modal-lede">' + esc(t("bell.empty")) + "</p>";
+  return '<ul class="bell-list">' + list.map((c) => {
+    const link = threadLink(c.thread);
+    const kind = c.parent ? "bell.reply" : /^topic-/.test(c.thread) ? "bell.inTopic" : "bell.onStory";
+    const text = String(c.text).replace(/\s+/g, " ");
+    return '<li class="bell-item' + (millis(c.createdAt) > bellSince ? " is-new" : "") + '">' + avatarHTML(c) +
+      '<div><p class="bell-head"><b>' + esc(c.name || t("topic.someone")) + "</b> · " + esc(t(kind)) + "</p>" +
+      '<p class="bell-text">' + esc(text.length > 160 ? text.slice(0, 157) + "…" : text) + "</p>" +
+      '<p class="bell-where"><a href="' + link.href + '" data-focus="' + esc(c.id) + '">' + esc(link.title) + "</a> · " + esc(relTime(millis(c.createdAt))) + "</p></div></li>";
+  }).join("") + "</ul>";
+}
+
+const BELL = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>';
+
 /* ---------- Header: sign-in button or avatar ---------- */
 
 function renderAccount() {
@@ -995,7 +1098,11 @@ function renderAccount() {
   const open = flagged + waiting + news.length;
   const label = t("auth.profileOf", { name }) + (flagged ? ", " + t("auth.reportsBadge", { n: flagged }) : "") +
     (waiting ? ", " + t("auth.queueBadge", { n: waiting }) : "") + (news.length ? ", " + t("news.badge", { n: news.length }) : "");
-  slot.innerHTML = '<button class="account-btn" type="button" data-act="profile" aria-label="' + esc(label) +
+  const unread = unreadReplies().length;
+  const bell = '<button class="icon-btn bell-btn" type="button" data-act="bell" aria-label="' +
+    esc(t("bell.title") + (unread ? ", " + t("bell.unread", { n: unread }) : "")) + '" title="' + esc(t("bell.title")) + '">' + BELL +
+    (unread ? '<span class="bell-badge" aria-hidden="true">' + (unread > 99 ? "99+" : unread) + "</span>" : "") + "</button>";
+  slot.innerHTML = bell + '<button class="account-btn" type="button" data-act="profile" aria-label="' + esc(label) +
     '" title="' + esc(name) + '">' + avatarHTML(Object.assign({ uid: me.user.uid }, me.profile)) +
     (open ? '<span class="account-badge" aria-hidden="true">' + (open > 99 ? "99+" : open) + "</span>"
       : me.verified ? "" : '<span class="account-dot" aria-hidden="true"></span>') + "</button>";
@@ -1106,6 +1213,10 @@ const VIEWS = {
     field("note", "text", "c.reportNote", { max: 300 }) +
     status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("c.reportSend")) + "</button>" +
     '<button class="btn btn-quiet btn-block" type="button" data-act="close">' + esc(t("auth.cancel")) + "</button></form>",
+
+  bell: () => !me.user ? VIEWS.signin() :
+    '<h2 id="modal-title">' + esc(t("bell.title")) + "</h2>" +
+    '<p class="modal-lede">' + esc(t("bell.lede")) + "</p>" + bellHTML(),
 
   delete: () => !me.user ? VIEWS.signin() :
     '<h2 id="modal-title">' + esc(t("auth.deleteTitle")) + "</h2>" +
@@ -1357,6 +1468,12 @@ async function saveProfile(name, avatar) {
     return c.name !== name || c.avatar !== avatar || c.photoURL !== photo;
   });
   await inBatches(stale, (batch, d) => batch.update(d.ref, { name, avatar, photoURL: photo }));
+  // and their club topics
+  try {
+    const topics = await F.getDocs(F.query(F.collection(db, "topics"), F.where("uid", "==", user.uid)));
+    const old = topics.docs.filter((d) => { const c = d.data(); return !c.deleted && (c.name !== name || c.avatar !== avatar || c.photoURL !== photo); });
+    await inBatches(old, (batch, d) => batch.update(d.ref, { name, avatar, photoURL: photo }));
+  } catch (e) { console.warn("[community] topics", e); }
   // So do the reader's published stories and their catalog entries (one story a batch:
   // the rules let an author change one entry at a time).
   try {
@@ -1379,6 +1496,7 @@ function deleteWaitMs(p) {
   return Math.max(0,
     millis(p && p.lastCommentAt) + 16e3 - now,
     millis(p && p.lastSubmitAt) + 61e3 - now,
+    millis(p && p.lastTopicAt) + 61e3 - now,
     millis(p && p.sendsFrom) ? millis(p.sendsFrom) + 24 * 3600e3 + 60e3 - now : 0);
 }
 
@@ -1395,6 +1513,11 @@ async function deleteAccount(password) {
   const uid = user.uid;
   const mine = await F.getDocs(F.query(F.collection(db, "comments"), F.where("uid", "==", uid)));
   await inBatches(mine.docs, (batch, d) => batch.update(d.ref, { deleted: true, text: "", name: "", photoURL: null }));
+  try {
+    const topics = await F.getDocs(F.query(F.collection(db, "topics"), F.where("uid", "==", uid)));
+    await inBatches(topics.docs.filter((d) => !d.data().deleted),
+      (batch, d) => batch.update(d.ref, { deleted: true, title: "", text: "", name: "", photoURL: null }));
+  } catch (e) { console.warn("[community] topics", e); }
   try {
     const liked = await F.getDocs(F.query(F.collection(db, "comments"), F.where("likedBy", "array-contains", uid)));
     await inBatches(liked.docs, (batch, d) => batch.update(d.ref, { likedBy: F.arrayRemove(uid) }));
@@ -1825,20 +1948,42 @@ const thread = {
     const id = this.box.getAttribute("data-thread");
     if (!id || id === this.id) return;
     if (this.stop) this.stop();
-    Object.assign(this, { id, comments: null, failed: false, reply: null, edit: null, confirm: null, notes: {} });
+    Object.assign(this, { id, comments: null, failed: false, reply: null, edit: null, confirm: null, notes: {}, limit: PAGE, whole: false });
     this.renderComposer();
     this.renderList();
+    this.listen();
+  },
+
+  /* The newest `limit` comments of the thread; "Show more" asks for more. Without the
+     index (thread, createdAt) in the database (firestore.indexes.json) the whole thread is read. */
+  listen() {
+    if (this.stop) this.stop();
+    const id = this.id;
+    const all = F.query(F.collection(db, "comments"), F.where("thread", "==", id));
+    const q = this.whole ? all : F.query(all, F.orderBy("createdAt", "desc"), F.limit(this.limit));
     // Metadata changes too, so a comment stops looking "sending" once the server has it.
-    const q = F.query(F.collection(db, "comments"), F.where("thread", "==", id));
     this.stop = F.onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+      if (id !== this.id) return;
       this.comments = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id, pending: d.metadata.hasPendingWrites }, d.data({ serverTimestamps: "estimate" })));
+      this.more = !this.whole && snap.docs.length >= this.limit;
       this.failed = false;
       this.renderList();
     }, (e) => {
+      if (!this.whole && e && e.code === "failed-precondition") { // no index yet
+        console.warn("[community] comments: no index (thread, createdAt), reading the whole thread");
+        this.whole = true;
+        this.listen();
+        return;
+      }
       console.warn("[community] comments", e);
       this.failed = true;
       this.renderList();
     });
+  },
+
+  showMore() {
+    this.limit += PAGE;
+    this.listen();
   },
 
   find(id) { return (this.comments || []).find((c) => c.id === id); },
@@ -1911,7 +2056,7 @@ const thread = {
       .sort((a, b) => byTime(b, a)); // newest first; replies oldest first
 
     const total = this.comments.filter(live).length;
-    count.textContent = total ? plural("c.count", total) : "";
+    count.textContent = total ? plural("c.count", total) + (this.more ? " · " + t("c.newestShown") : "") : "";
     if (!tops.length) {
       this.preserve(list, '<li class="c-empty">' + esc(t("c.empty")) + "</li>");
       return;
@@ -1923,7 +2068,7 @@ const thread = {
         (this.reply === c.id && me.verified && !me.banned
           ? '<div class="c-reply-form">' + this.form(this.id + ":reply:" + c.id, { label: "c.replyLabel", submit: "c.send", cancel: true, rows: 2 }) + "</div>" : "") +
         "</li>";
-    }).join(""));
+    }).join("") + (this.more ? '<li class="c-more"><button class="btn btn-quiet btn-sm" type="button" data-c="more">' + esc(t("c.more")) + "</button></li>" : ""));
     this.focusPending();
   },
 
@@ -2131,6 +2276,7 @@ const thread = {
       return;
     }
     if (act === "no") { this.confirm = null; this.renderList(); return; }
+    if (act === "more") { btn.disabled = true; this.showMore(); return; }
     if (act === "noreport") { this.report = null; this.renderList(); return; }
     if (!c) return;
 
@@ -2282,12 +2428,22 @@ const thread = {
     if (wait > 0) throw { code: "jojo/wait", n: wait };
     const uid = me.user.uid;
     const batch = F.writeBatch(db);
-    batch.set(F.doc(F.collection(db, "comments")), {
+    const data = {
       thread: this.id, parent: parent || null, uid,
       name: p.name, avatar: p.avatar, photoURL: p.photoURL == null ? null : p.photoURL,
       text, createdAt: F.serverTimestamp(), likedBy: [], hidden: false, deleted: false
-    });
+    };
+    // whom it notifies (their bell): the author of the comment answered, of the topic or of the reader's story
+    const topic = /^topic-([A-Za-z0-9]{20})$/.exec(this.id);
+    let to = null;
+    if (parent) to = (this.find(parent) || {}).uid;
+    else if (topic) to = this.topicUid;
+    else if (/^tale-/.test(this.id)) to = (site.findStory(this.id) || {}).uid;
+    if (typeof to === "string" && /^[A-Za-z0-9]{1,128}$/.test(to) && to !== uid) data.to = to;
+    batch.set(F.doc(F.collection(db, "comments")), data);
     batch.update(F.doc(db, "users", uid), { lastCommentAt: F.serverTimestamp() });
+    // a topic moves up its club's list with every reply
+    if (topic) batch.update(F.doc(db, "topics", topic[1]), { lastAt: F.serverTimestamp(), count: F.increment(1) });
     await batch.commit();
   }
 };
@@ -2335,7 +2491,12 @@ document.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-act]");
   if (!btn) return;
   const act = btn.getAttribute("data-act");
-  if (act === "signin" || act === "signup" || act === "profile" || act === "verify") dialog.open(act);
+  if (act === "bell") {
+    bellSince = repliesSeen();
+    dialog.open("bell");
+    markRepliesSeen();
+    renderAccount();
+  } else if (act === "signin" || act === "signup" || act === "profile" || act === "verify") dialog.open(act);
   else dialog.act(act, btn);
 });
 
@@ -2452,6 +2613,14 @@ async function main() {
       onChange: (fn) => changeHooks.push(fn),
       setMine, markNewsSeen, news: () => news,
       catalogState, catalogPut, catalogDrop
+    });
+  }
+  if (document.querySelector("[data-club]")) {
+    const topics = await import("./topics.js?v=dev");
+    topics.start({
+      F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, plural,
+      avatarHTML, roleMark, profileHref, thread,
+      onChange: (fn) => changeHooks.push(fn)
     });
   }
   if (document.querySelector("[data-profile], [data-users]")) {
