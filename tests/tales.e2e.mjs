@@ -197,9 +197,14 @@ try {
   page_dialogs(author);
   await author.goto(BASE + "add.html");
   await check("visitor sees the sign-in gate", async () => {
+    await author.waitForSelector("[data-mine] .c-gate [data-act=signin]", { timeout: 15000 });
+    assert(await author.isHidden("[data-desk-jump]"), "no team links for a visitor");
+    await author.goto(BASE + "write.html");
     await author.waitForSelector("[data-gate] .c-gate [data-act=signin]", { timeout: 15000 });
     assert(await author.isHidden("#tale-form"), "form hidden");
-    assert(await author.isHidden("#mine"), "my stories hidden");
+    assert(!(await author.$("#mine")), "my stories live on add.html");
+    await author.goto(BASE + "add.html?place=abbey");
+    await author.waitForURL(/write\.html\?place=abbey$/);
   });
   await check("unverified reader is asked to confirm the email", async () => {
     await signUp(author, "Сказитель", "teller@example.com", "secret-pass-1");
@@ -212,8 +217,11 @@ try {
     await verifyEmail("teller@example.com");
     await author.reload();
     await author.waitForSelector("#tale-form:not([hidden])");
-    await author.waitForSelector("#mine:not([hidden]) [data-mine]:has-text('Здесь появятся истории')");
     assert((await author.textContent("[data-send]")) === "Отправить на проверку", "send label");
+    await author.goto(BASE + "add.html");
+    await author.waitForSelector("[data-mine]:has-text('Здесь появятся истории')");
+    await author.click(".page-hero a[href='write.html']");
+    await author.waitForSelector("#tale-form:not([hidden])");
   });
   await check("validation: title, body, source", async () => {
     await fillTale(author, { title: "Ок", summary: "Короткое описание истории для карточки.", body: BODY, type: "folk", note: "Записано в Полесье" });
@@ -273,13 +281,15 @@ try {
     await author.check("#tale-form input[name=rights]");
     await author.click("[data-send]");
     await author.waitForSelector("#tale-form [data-note]:has-text('История отправлена')");
-    await author.waitForSelector("[data-mine] .tale-item:has-text('Перевозчик') .st-pending:text('На проверке')");
     assert((await author.inputValue("#tf-title")) === "", "form cleared");
     const subs = await list("submissions");
     assert(subs.length === 1 && subs[0].status === "pending" && subs[0].sourceType === "folk", JSON.stringify(subs));
     subId = subs[0].id;
-    await author.evaluate(() => document.querySelector("#mine").scrollIntoView({ behavior: "instant" }));
+    await author.click("a[href='add.html#mine']");
+    await author.waitForSelector("[data-mine] .tale-item:has-text('Перевозчик') .st-pending:text('На проверке')");
     await shot(author, "t02-mine");
+    await author.goto(BASE + "write.html");
+    await author.waitForSelector("#tale-form:not([hidden])");
   });
   await check("a second story within a minute is refused", async () => {
     await fillTale(author, { title: "Вторая", summary: "Ещё одна история для проверки ограничения.", body: BODY, type: "own" });
@@ -339,7 +349,7 @@ try {
     await author.waitForSelector(".modal .news-box .news-rejected:has-text('Перевозчик')");
     assert((await author.textContent(".modal .news-rejected .news-reason")).includes("где именно записана"), "reason in the profile");
     await shot(author, "t03b-news-rejected");
-    await author.click(`.modal .news-rejected a[href="add.html#edit-${subId}"]`);
+    await author.click(`.modal .news-rejected a[href="write.html#edit-${subId}"]`);
     await author.waitForSelector("[data-editing]:has-text('Модератор вернул')");
     await author.waitForFunction(() => !document.querySelector("[data-account] .account-badge"));
     await author.goto(BASE + "add.html");
@@ -348,7 +358,7 @@ try {
     await author.reload();
     await author.waitForSelector("[data-mine] .st-rejected");
     await author.waitForSelector("[data-mine] .tale-reason:has-text('где именно записана')");
-    await author.click(`[data-mine] a[href="#edit-${subId}"]`);
+    await author.click(`[data-mine] a[href="write.html#edit-${subId}"]`);
     await author.waitForSelector("[data-editing]:has-text('Модератор вернул')");
     assert((await author.inputValue("#tf-title")) === "Перевозчик", "filled");
     assert((await author.textContent("[data-send]")) === "Отправить снова", "label");
@@ -361,8 +371,9 @@ try {
     await author.check("#tale-form input[name=rights]");
     await author.click("[data-send]");
     await author.waitForSelector("#tale-form [data-note]:has-text('Правка отправлена')");
-    await author.waitForSelector("[data-mine] .st-pending");
     assert(await author.isHidden("[data-editing]"), "back to a new story");
+    await author.goto(BASE + "add.html");
+    await author.waitForSelector("[data-mine] .st-pending");
   });
   let taleId;
   await check("moderator publishes", async () => {
@@ -475,6 +486,7 @@ try {
     await author.check("#tale-form input[name=rights]");
     await author.click("[data-send]");
     await author.waitForSelector("#tale-form [data-note]:has-text('Правка отправлена')");
+    await author.goto(BASE + "add.html");
     await author.waitForSelector("[data-mine] .st-pending:text('Правка на проверке')");
     await author.waitForSelector("[data-mine] .st-published");
     const tale = await getDoc("tales/" + taleId);
@@ -577,7 +589,7 @@ try {
   });
   await check("a Hebrew story reads right to left", async () => {
     await unpace(await uidOf("Сказитель Тарас"));
-    await author.reload();
+    await author.goto(BASE + "write.html");
     await author.waitForSelector("#tale-form:not([hidden])");
     await fillTale(author, { lang: "he", genre: "fairy", title: "המעבורתן", summary: "אגדה על נהר שיודע את שמות הטובעים.", body: HE_BODY, type: "translation", note: "תרגום מרוסית של אגדה עממית", ai: "yes" });
     await author.click("[data-preview-open]");
@@ -632,7 +644,7 @@ try {
     const log = await list("taleLog");
     assert(log.some((x) => x.action === "aimark") && log.some((x) => x.action === "aiunmark"), "both logged");
     await author.goto(BASE + "add.html");
-    await author.click(`[data-tale="${he.id}"] a[href="#tale-${he.id}"]`);
+    await author.click(`[data-tale="${he.id}"] a[href="write.html#tale-${he.id}"]`);
     await author.waitForSelector("[data-editing]:has-text('опубликованную историю')");
     await author.waitForSelector("[data-ai-locked]:not([hidden])");
     assert(await author.isDisabled("input[name=ai][value=no]") && await author.isChecked("input[name=ai][value=yes]"), "an edit keeps the mark");
@@ -720,7 +732,7 @@ try {
     // readers see it, with the English name in English
     await author.reload();
     await author.waitForSelector(`.map-pin[data-place=${id}]:has-text('Тихая гавань')`);
-    await author.goto(BASE + "add.html");
+    await author.goto(BASE + "write.html");
     await author.waitForSelector(`select[data-place-select] option[value=${id}]`, { state: "attached" });
     // hiding it takes it off the map and the story form
     await mod.click(`.map-pin[data-place=${id}]`);
@@ -746,9 +758,15 @@ try {
   });
     await check("phone layout", async () => {
     const phone = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    await phone.goto(BASE + "add.html");
+    await phone.goto(BASE + "write.html");
     await phone.waitForSelector("[data-gate] .c-gate");
-    await shot(phone, "t07-phone-add");
+    await shot(phone, "t07-phone-write");
+    // the form starts on the first screen, right under the title
+    const top = await phone.$eval("[data-gate]", (el) => el.getBoundingClientRect().top);
+    assert(top < 844, "form area on the first screen: " + top);
+    await phone.goto(BASE + "add.html");
+    await phone.waitForSelector("[data-mine] .c-gate");
+    await shot(phone, "t07b-phone-mine");
     await phone.goto(BASE + "story.html#tale-" + taleId);
     await phone.waitForSelector("[data-reader] h1:text('Перевозчик и река')");
     await phone.evaluate(() => document.querySelector("[data-source]").scrollIntoView({ behavior: "instant", block: "center" }));

@@ -10,7 +10,7 @@
  * - Story likes: real counts replace the sample numbers through JOJO_SITE.setLikes.
  * - Readers' stories: published ones ("tales") are handed to main.js through
  *   JOJO_SITE.setTales, from one catalog document (catalog/tales) rather than
- *   every story; the form, "My stories" and the moderators' queue on add.html
+ *   every story; the form on write.html, "My stories" and the moderators' queue on add.html
  *   are in submit.js, loaded only there.
  *
  * Settings are in config.js (firebase block); while they are empty nothing
@@ -673,7 +673,7 @@ function newsHTML() {
   const kind = { published: "news.published", updated: "news.updated", rejected: "news.rejected" };
   return '<section class="news-box" aria-labelledby="news-title"><h3 id="news-title">' + esc(t("news.title")) + '</h3><ul class="news-list">' +
     news.map((n) => {
-      const href = n.kind === "rejected" ? "add.html#edit-" + n.id : "story.html#tale-" + n.id;
+      const href = n.kind === "rejected" ? "write.html#edit-" + n.id : "story.html#tale-" + n.id;
       return '<li class="news-' + n.kind + '"><span class="news-kind">' + esc(t(kind[n.kind])) + "</span> " +
         '<b lang="' + esc(n.lang) + '" dir="' + (n.lang === "he" ? "rtl" : "ltr") + '">' + esc(n.title) + "</b>" +
         (n.kind === "rejected" && n.reason ? '<span class="news-reason">' + esc(t("add.reason", { reason: n.reason })) + "</span>" : "") +
@@ -1087,6 +1087,7 @@ const VIEWS = {
       status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("auth.save")) + "</button></form>" +
       newsHTML() +
       '<p class="profile-links"><a class="btn btn-quiet btn-sm" href="' + profileHref(me.user.uid) + '">' + esc(t("auth.myPage")) + "</a>" +
+      '<a class="btn btn-quiet btn-sm" href="write.html">' + esc(t("map.write")) + "</a>" +
       '<a class="btn btn-quiet btn-sm" href="add.html#mine">' + esc(t("auth.myStories")) + "</a>" +
       (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#users">' + esc(t("auth.usersLink")) + "</a>" : "") +
       (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#queue">' + esc(t("auth.queueLink", { n: pendingSubs ? pendingSubs.length : 0 })) + "</a>" +
@@ -1579,7 +1580,7 @@ function savePassport(list) {
 }
 document.addEventListener("jojo:stamps", (e) => { if (me.user && passportLoaded) savePassport(e.detail || []); });
 
-/* ---------- The world map's places (map.html, add.html, story.html) ----------
+/* ---------- The world map's places (map.html, write.html, story.html) ----------
    world/places holds the map once the team has edited it; until then js/world.js does. */
 function watchWorld() {
   if (!window.JOJO_WORLD || !site.setWorld) return;

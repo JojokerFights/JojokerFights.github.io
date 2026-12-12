@@ -17,6 +17,13 @@
 (function () {
   "use strict";
 
+  /* The story form moved from add.html to write.html: old links to it (an edit, a place) go there. */
+  if (document.body && document.body.getAttribute("data-page") === "add" &&
+      (/^#(edit|tale)-/.test(location.hash) || /[?&]place=/.test(location.search))) {
+    location.replace("write.html" + location.search + location.hash);
+    return;
+  }
+
   var LANGS = ["ru", "en", "he"];
   var LANG_KEY = "jojo-lang", THEME_KEY = "jojo-theme", FONT_KEY = "jojo-font";
   var config = window.JOJO_CONFIG || {};
@@ -65,6 +72,7 @@
   var NAV = [
     { href: "index.html", key: "nav.home", text: "Главная", page: "home" },
     { href: "stories.html", key: "nav.stories", text: "Истории", page: "stories" },
+    { href: "write.html", key: "nav.write", text: "Написать", page: "write" },
     { href: "map.html", key: "nav.map", text: "Карта мира", page: "map" },
     { href: "clubs.html", key: "nav.clubs", text: "Клубы", page: "clubs" },
     { href: "about.html", key: "nav.about", text: "О проекте", page: "about" },
@@ -111,7 +119,7 @@
       '<p>© ' + new Date().getFullYear() + ' <span dir="ltr">JoJo ING</span> — <span data-i18n="footer.tagline">Фэнтези-форум историй и легенд</span></p>' +
       "<ul>" +
       '<li><a href="stories.html" data-i18n="nav.stories">Истории</a></li>' +
-      '<li><a href="add.html" data-i18n="footer.add">Добавить историю</a></li>' +
+      '<li><a href="write.html" data-i18n="footer.add">Добавить историю</a></li>' +
       '<li><a href="map.html" data-i18n="nav.map">Карта мира</a></li>' +
       '<li><a href="clubs.html" data-i18n="nav.clubs">Клубы</a></li>' +
       '<li><a href="about.html" data-i18n="nav.about">О проекте</a></li>' +
@@ -594,7 +602,7 @@
     function sourceHTML() {
       var line = t("src.label") + " " + t("src." + story.sourceType) + (story.sourceNote ? ". " + story.sourceNote : "");
       var tools = "";
-      if (viewer.uid && viewer.uid === story.uid) tools += '<a class="btn btn-quiet btn-sm" href="add.html#' + story.key + '">' + esc(t("tale.edit")) + "</a>";
+      if (viewer.uid && viewer.uid === story.uid) tools += '<a class="btn btn-quiet btn-sm" href="write.html#' + story.key + '">' + esc(t("tale.edit")) + "</a>";
       if (viewer.uid && (viewer.uid === story.uid || viewer.admin)) {
         tools += '<button class="btn btn-quiet btn-sm" type="button" data-tale-remove="' + story.id + '">' + esc(t("tale.remove")) + "</button>";
       }
@@ -948,7 +956,7 @@
     return true;
   }
 
-  /* add.html: the "place on the map" list, in the page's language. */
+  /* write.html: the "place on the map" list, in the page's language. */
   function initPlaceSelect() {
     var select = document.querySelector("select[data-place-select]");
     if (!select || !WORLD) return;
@@ -1052,7 +1060,7 @@
         var open = PLACES.filter(function (p) { return storiesAt(p.id).length; }).length;
         card.innerHTML = '<span class="map-kind" style="--c:var(--glow)"><i></i>' + esc(t("map.capital")) + "</span><h2>" + esc(t("map.castle")) + "</h2><p>" + esc(t("map.castleText")) + "</p>" +
           '<div class="map-stats"><div><b>' + open + "</b>" + esc(t("map.statPlaces")) + "</div><div><b>" + onMap.length + "</b>" + esc(t("map.statStories")) + "</div><div><b>" + mine.length + "</b>" + esc(t("map.statStamps")) + "</div></div>" +
-          '<a class="btn btn-primary" href="add.html">' + esc(t("map.write")) + "</a>";
+          '<a class="btn btn-primary" href="write.html">' + esc(t("map.write")) + "</a>";
         return;
       }
       var genre = placeGenre(place), list = storiesAt(place.id);
@@ -1060,7 +1068,7 @@
         "<h2>" + esc(placeName(place)) + "</h2><p>" + esc(placeText(place)) + "</p>" +
         '<p class="map-stamp' + (mine.indexOf(place.id) >= 0 ? " got" : "") + '">' + esc(t(mine.indexOf(place.id) >= 0 ? "map.stampHave" : list.length ? "map.stampHow" : "map.stampEmpty")) + "</p>" +
         (list.length ? '<ul class="map-tales">' + list.map(taleItem).join("") + "</ul>" : '<p class="map-empty">' + esc(t("map.emptyPlace")) + "</p>") +
-        '<a class="btn btn-primary" href="add.html?place=' + place.id + '">' + esc(t("map.writeHere")) + "</a>";
+        '<a class="btn btn-primary" href="write.html?place=' + place.id + '">' + esc(t("map.writeHere")) + "</a>";
     }
     /* ---------- Editing the map (the team only) ----------
        "Edit the map" shows hidden places too; a click on an empty spot starts a new place
