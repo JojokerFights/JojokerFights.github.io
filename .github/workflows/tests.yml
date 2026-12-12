@@ -31,6 +31,7 @@ jobs:
           - { name: tales, suite: "test:tales" }
           - { name: people, suite: "test:people" }
           - { name: topics, suite: "test:topics" }
+          - { name: shelf, suite: "test:shelf" }
           - { name: xss, suite: "test:xss" }
           - { name: checks, suite: checks }
     defaults:

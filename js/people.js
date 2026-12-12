@@ -186,7 +186,9 @@ const profile = {
     this.head.innerHTML = '<div class="profile-head">' + C.avatarHTML(Object.assign({ uid: this.uid }, u)).replace('class="avatar"', 'class="avatar avatar-lg"') +
       '<div><h1>' + esc(u.name || "—") + (mine ? ' <span class="c-you">' + esc(t("c.you")) + "</span>" : "") + "</h1>" +
       '<p class="profile-meta">' + C.roleMark(this.uid) + (u.createdAt ? "<span>" + esc(sinceText(u.createdAt)) + "</span>" : "") +
-      "<span>" + esc(counts.join(" · ")) + "</span></p>" + tools + "</div></div>";
+      "<span>" + esc(counts.join(" · ")) + "</span></p>" +
+      (mine ? "" : '<p class="profile-follow" data-follow-slot="' + esc(this.uid) + '"></p>') + tools + "</div></div>";
+    document.dispatchEvent(new CustomEvent("jojo:follow-slots"));
 
     // stories
     let html = '<section class="profile-part" aria-labelledby="pp-stories"><h2 id="pp-stories">' + esc(t("profile.storiesTitle")) + "</h2>";

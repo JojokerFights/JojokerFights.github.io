@@ -410,7 +410,11 @@ async function onUser(user) {
   seenLoaded = false;
   passportLoaded = false;
   replies = null;
+  follows = null;
+  followCatalog = null;
+  if (site.shelf) site.shelf.setSaver(null);
   changed();
+  renderFollowSlots();
   if (!user) return;
 
   // The profile first: a reload right after signing up must not lose the chosen name.
@@ -438,6 +442,14 @@ async function onUser(user) {
   watches.push(watch(F.doc(db, "mutes", user.uid), (snap) => { me.mute = snap.exists() ? snap.data() : null; changed(); }, () => {}));
   loadSeen(user.uid, gen);
   watches.push(watchReplies(user.uid));
+  loadShelf(user.uid, gen);
+  watches.push(watch(F.doc(db, "follows", user.uid), (snap) => {
+    const a = snap.exists() && snap.data().authors;
+    follows = a && typeof a === "object" ? a : {};
+    if (Object.keys(follows).length) loadFollowCatalog();
+    renderFollowSlots();
+    changed();
+  }, (e) => { console.warn("[community] follows", e); follows = {}; }));
   if (document.querySelector("[data-map], [data-reader]")) loadPassport(user.uid, gen);
   // the like button is on the reading page only; elsewhere counts are enough
   if (document.querySelector("[data-reader]")) watches.push(watchMyLikes(user.uid));
@@ -595,6 +607,7 @@ function changed() {
     site.setViewer(me.user ? me.user.uid : null, me.admin, myTaleReports, me.owner);
     if (site.setWorldSaver) site.setWorldSaver(me.admin && window.JOJO_WORLD ? saveWorldPlace : null);
     changeHooks.forEach((fn) => fn());
+    renderFollowSlots();
     renderReportsPage();
     renderTaleLog();
     renderTeam();
@@ -1047,8 +1060,81 @@ function liveReply(c) { return !c.deleted && !c.hidden && typeof c.text === "str
 function unreadReplies() {
   if (!replies || !seenLoaded) return [];
   const since = repliesSeen();
-  return replies.filter((c) => liveReply(c) && millis(c.createdAt) > since);
+  return replies.filter((c) => liveReply(c) && millis(c.createdAt) > since).concat(followedNews().filter((x) => x.published > since));
 }
+
+/* ---------- Bookmarks (shelf/{uid}) ---------- */
+async function loadShelf(uid, gen) {
+  if (!site.shelf) return;
+  let server = [];
+  try {
+    const snap = await F.getDoc(F.doc(db, "shelf", uid));
+    if (snap.exists() && Array.isArray(snap.data().items)) server = snap.data().items;
+  } catch (e) { console.warn("[community] shelf", e); }
+  if (gen !== generation) return;
+  const both = site.shelf.merge(server);
+  const save = (items) => F.setDoc(F.doc(db, "shelf", uid), { items }).catch((e) => console.warn("[community] shelf", e));
+  if (JSON.stringify(both) !== JSON.stringify(server)) save(both);
+  site.shelf.setSaver(save);
+}
+
+/* ---------- Following authors (follows/{uid}): their new stories ring the bell ---------- */
+let follows = null;          // { authorUid: followed at (ms) } of the signed-in reader
+let followCatalog = null;    // catalog entries read for the bell on pages that show no stories
+const FOLLOW_DAYS = 30;      // a followed author's story counts as news for this long
+
+function storyList() {
+  if (catalog.exists) return catalog.items;
+  if (talesFallback && talesFallback.list) return talesFallback.list;
+  return followCatalog || [];
+}
+async function loadFollowCatalog() {
+  if (followCatalog || document.querySelector(TALE_PAGES)) return;
+  followCatalog = [];
+  try {
+    const snap = await F.getDoc(catalogRef());
+    const items = snap.exists() ? snap.data().items || {} : {};
+    followCatalog = Object.keys(items).filter((id) => ID_RE.test(id)).map((id) => taleRow(id, items[id]));
+  } catch (e) { console.warn("[community] catalog for the bell", e); }
+  changed();
+}
+function followedNews() {
+  if (!follows || !me.user) return [];
+  const from = Date.now() - FOLLOW_DAYS * 864e5;
+  return storyList().filter((x) => follows[x.uid] && x.uid !== me.user.uid && x.published > from && x.published > Number(follows[x.uid]))
+    .map((x) => ({ kind: "story", id: x.id, uid: x.uid, name: x.authorName, title: x.title, lang: x.lang, published: x.published }));
+}
+function followHTML(uid) {
+  if (!me.known || !UID_RE.test(uid || "") || (me.user && me.user.uid === uid)) return "";
+  const on = !!(follows && follows[uid]);
+  return '<button class="btn btn-quiet btn-sm follow-btn' + (on ? " is-on" : "") + '" type="button" data-follow="' + esc(uid) + '" aria-pressed="' + on + '">' +
+    esc(t(on ? "follow.on" : "follow.off")) + "</button>";
+}
+function renderFollowSlots() {
+  document.querySelectorAll("[data-follow-slot]").forEach((slot) => { slot.innerHTML = followHTML(slot.getAttribute("data-follow-slot")); });
+}
+async function toggleFollow(btn) {
+  const uid = btn.getAttribute("data-follow");
+  if (!me.user) { dialog.open("signin"); return; }
+  if (follows === null) return;
+  const next = Object.assign({}, follows);
+  const on = !next[uid];
+  if (on) next[uid] = Date.now(); else delete next[uid];
+  btn.disabled = true;
+  try {
+    await F.setDoc(F.doc(db, "follows", me.user.uid), { authors: next });
+    follows = next;
+    toast(t(on ? "follow.added" : "follow.removed"));
+    renderFollowSlots();
+    changed();
+  } catch (e) {
+    toast(errorText(e));
+  } finally {
+    btn.disabled = false;
+  }
+}
+document.addEventListener("jojo:data", renderFollowSlots);
+document.addEventListener("jojo:follow-slots", renderFollowSlots);
 
 function watchReplies(uid) {
   const base = F.query(F.collection(db, "comments"), F.where("to", "==", uid));
@@ -1104,16 +1190,23 @@ function toastReplies() {
 function markRepliesSeen() {
   if (!me.user || !seenLoaded || !replies) return;
   const seen = readSeen() || { rejected: [], tales: {} };
-  const newest = replies.reduce((m, c) => Math.max(m, millis(c.createdAt)), 0);
+  const newest = replies.reduce((m, c) => Math.max(m, millis(c.createdAt)), followedNews().reduce((m, x) => Math.max(m, x.published), 0));
   seen.replies = Math.max(Number(seen.replies) || 0, Math.min(Date.now(), newest || Date.now()));
   writeSeen(seen);
 }
 
 function bellHTML() {
   if (replies === null) return '<p class="modal-lede">' + esc(t("c.loading")) + "</p>";
-  const list = replies.filter(liveReply);
+  const list = replies.filter(liveReply).map((c) => Object.assign({ at: millis(c.createdAt) }, c))
+    .concat(followedNews().map((x) => Object.assign({ at: x.published }, x)))
+    .sort((a, b) => b.at - a.at).slice(0, REPLIES_SHOWN);
   if (!list.length) return '<p class="modal-lede">' + esc(t("bell.empty")) + "</p>";
   return '<ul class="bell-list">' + list.map((c) => {
+    if (c.kind === "story") {
+      return '<li class="bell-item' + (c.at > bellSince ? " is-new" : "") + '">' + avatarHTML({ uid: c.uid }) +
+        '<div><p class="bell-head"><b>' + esc(c.name || t("topic.someone")) + "</b> · " + esc(t("bell.newStory")) + "</p>" +
+        '<p class="bell-where"><a href="story.html#tale-' + esc(c.id) + '" lang="' + esc(c.lang || "ru") + '">' + esc(c.title) + "</a> · " + esc(relTime(c.at)) + "</p></div></li>";
+    }
     const link = threadLink(c.thread);
     const kind = c.parent ? "bell.reply" : /^topic-/.test(c.thread) ? "bell.inTopic" : "bell.onStory";
     const text = String(c.text).replace(/\s+/g, " ");
@@ -1587,6 +1680,9 @@ async function deleteAccount(password) {
   } catch (e) { console.warn("[community] story likes", e); }
   try { await F.deleteDoc(F.doc(db, "seen", uid)); } catch (e) { console.warn("[community] seen", e); }
   try { await F.deleteDoc(F.doc(db, "passport", uid)); } catch (e) { console.warn("[community] passport", e); }
+  for (const coll of ["shelf", "follows"]) {
+    try { await F.deleteDoc(F.doc(db, coll, uid)); } catch (e) { console.warn("[community] " + coll, e); }
+  }
   for (const coll of ["reports", "taleReports", "submissions"]) {
     try {
       const own = await F.getDocs(F.query(F.collection(db, coll), F.where("uid", "==", uid)));
@@ -2532,6 +2628,8 @@ document.addEventListener("click", (e) => {
     dialog.close();
     return;
   }
+  const followBtn = e.target.closest("[data-follow]");
+  if (followBtn) { toggleFollow(followBtn); return; }
   const takeDown = e.target.closest("[data-tale-remove]");
   if (takeDown) { removeTale(takeDown); return; }
   const aiMark = e.target.closest("[data-tale-ai]");
@@ -2655,6 +2753,7 @@ async function main() {
   auth.languageCode = site.lang();
   A.onAuthStateChanged(auth, onUser);
   site.roleMark = roleMark;
+  site.toast = toast;
   // role marks only where names are shown; other pages read nothing for them
   if (document.querySelector(NAME_PAGES)) {
     watchRoles();
