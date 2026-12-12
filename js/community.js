@@ -267,13 +267,27 @@ function fullTime(ms) {
    passes for the site or its team (the team may use it). The same check is in firestore.rules. */
 const NAME_BAD = /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
 const NAME_RESERVED = /jojo|admin|moderator|модератор|администр|support|поддержк/;
+const NAME_LETTER = /[\p{L}\p{N}]/u; // a name has a letter or a digit (the rules ask the same)
 function nameProblem(name, admin) {
   if (name.length < 2 || name.length > 40) return "err.name";
   if (NAME_BAD.test(name)) return "err.nameChars";
+  if (!NAME_LETTER.test(name) || /^__.*__$/.test(name)) return "err.nameLetter";
   if (!admin && NAME_RESERVED.test(name.toLowerCase())) return "err.nameReserved";
   return "";
 }
 
+/* One name, one reader: names/{key} holds who uses it. The key ignores case, ё/е and
+   repeated spaces — the same as nameKey() in firestore.rules. */
+// Only Latin and Russian capitals are lowered: the rules can do no more.
+function nameKey(name) {
+  return String(name).replace(/[A-ZА-Я]/g, (c) => c.toLowerCase()).replace(/[ёЁ]/g, "е").replace(/\s+/g, " ").replace(/\//g, "∕");
+}
+const nameRef = (name) => F.doc(db, "names", nameKey(name));
+/* uid of the reader who holds the name, or null when it is free */
+async function nameOwner(name) {
+  const snap = await F.getDoc(nameRef(name));
+  return snap.exists() ? snap.data().uid || null : null;
+}
 function cleanName(s) {
   const name = String(s || "").replace(NAME_BAD, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim();
   return nameProblem(name, false) ? t("auth.defaultName") : name;
@@ -376,6 +390,8 @@ function stopWatches() {
 async function onUser(user) {
   const gen = ++generation;
   stopWatches();
+  nameClash = false;
+  clashChecked = "";
   Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, owner: false, ban: null, mute: null, known: true });
   team = null;
   bans = {};
@@ -413,6 +429,7 @@ async function onUser(user) {
   }
   watches.push(watch(F.doc(db, "users", user.uid), (snap) => {
     me.profile = snap.exists() ? snap.data({ serverTimestamps: "estimate" }) : null;
+    checkNameClash(user.uid, gen);
     changed();
   }, () => {}));
   watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.ban = snap.exists() ? snap.data() : null; changed(); }, () => {}));
@@ -474,6 +491,26 @@ async function onUser(user) {
   changed();
 }
 
+/* Readers from before names/ may share a name: the team gives it to the one who came
+   first, and the others are asked (gently, once a visit) to pick another. */
+let nameClash = false;
+let clashChecked = "";
+async function checkNameClash(uid, gen) {
+  const name = (me.profile && me.profile.name) || "";
+  if (!name || clashChecked === uid + "|" + name) return;
+  clashChecked = uid + "|" + name;
+  let owner = null;
+  try { owner = await nameOwner(name); } catch (e) { return; }
+  if (gen !== generation) return;
+  nameClash = !!owner && owner !== uid;
+  if (nameClash) {
+    let told = false;
+    try { told = sessionStorage.getItem("jojo-name-clash") === name; sessionStorage.setItem("jojo-name-clash", name); } catch (e) { /* storage off */ }
+    if (!told) toast(t("auth.nameClash", { name }));
+  }
+  changed();
+}
+
 const profileChecks = {}; // one check per account, even if sign-in events repeat
 function ensureProfile(user) {
   if (!profileChecks[user.uid]) {
@@ -486,13 +523,20 @@ async function createProfile(user) {
   const ref = F.doc(db, "users", user.uid);
   if ((await F.getDoc(ref)).exists()) return;
   const photo = googlePhoto(user);
-  await F.setDoc(ref, {
-    name: cleanName(pendingName || user.displayName || (user.email || "").split("@")[0]),
-    avatar: photo ? "photo" : "sigil-" + (hash(user.uid) % 8),
-    photoURL: photo,
-    createdAt: F.serverTimestamp()
-  });
-  pendingName = "";
+  // The name is taken in the same batch; a name already in use gets a number
+  // (a Google name or the default "Reader" often is).
+  const base = cleanName(pendingName || user.displayName || (user.email || "").split("@")[0]);
+  let lastError;
+  for (let i = 0; i < 6; i++) {
+    const name = i === 0 ? base : (base.slice(0, 34) + " " + (100 + Math.floor(Math.random() * 9900)));
+    const owner = await nameOwner(name).catch(() => null);
+    if (owner && owner !== user.uid) continue;
+    const batch = F.writeBatch(db);
+    batch.set(ref, { name, avatar: photo ? "photo" : "sigil-" + (hash(user.uid) % 8), photoURL: photo, createdAt: F.serverTimestamp() });
+    if (!owner) batch.set(nameRef(name), { uid: user.uid });
+    try { await batch.commit(); pendingName = ""; return; } catch (e) { lastError = e; } // taken a moment ago: the next number
+  }
+  throw lastError || new Error("no free name");
 }
 
 /* Reloads the account and, once the email is confirmed, gets a token that says so
@@ -1074,6 +1118,7 @@ const VIEWS = {
     const options = (photo ? ["photo"] : []).concat(SIGILS.map((s, i) => "sigil-" + i));
     const chosen = dialog.draft.avatar || p.avatar || "sigil-0";
     return '<h2 id="modal-title">' + esc(t("auth.profileTitle")) + "</h2>" +
+      (nameClash ? '<p class="modal-lede name-clash" role="note">' + esc(t("auth.nameClash", { name: p.name || "" })) + "</p>" : "") +
       '<form data-form="profile" novalidate>' +
       field("name", "text", "auth.name", { auto: "nickname", max: 40, value: dialog.draft.name != null ? dialog.draft.name : p.name || "", hint: "auth.nameHint" }) +
       '<fieldset class="avatars"><legend>' + esc(t("auth.avatar")) + "</legend>" +
@@ -1241,6 +1286,7 @@ const dialog = {
       if (!emailOk(email)) fail("err.email");
       if (v("password").length < 8) fail("err.weakPassword");
       if (!v("agree")) fail("err.agree");
+      if (await nameOwner(name)) fail("err.nameTaken");
       pendingName = name;
       const cred = await A.createUserWithEmailAndPassword(auth, email, v("password"));
       try { await sendVerification(cred.user); } catch (e) { console.warn("[community] verification email", e); }
@@ -1268,6 +1314,8 @@ const dialog = {
       // a name kept as it is passes, even one picked before these checks
       const problem = name === ((me.profile && me.profile.name) || "") ? "" : nameProblem(name, me.admin);
       if (problem) fail(problem);
+      const owner = name === ((me.profile && me.profile.name) || "") ? null : await nameOwner(name);
+      if (owner && owner !== me.user.uid) fail("err.nameTaken");
       const checked = form.querySelector('input[name="avatar"]:checked');
       await saveProfile(name, checked ? checked.value : "sigil-0");
       refresh();
@@ -1349,7 +1397,16 @@ async function saveProfile(name, avatar) {
   const user = auth.currentUser;
   const photo = googlePhoto(user);
   if (avatar === "photo" && !photo) avatar = "sigil-0";
-  await F.updateDoc(F.doc(db, "users", user.uid), { name, avatar, photoURL: photo });
+  const old = (me.profile && me.profile.name) || "";
+  const batch = F.writeBatch(db);
+  batch.update(F.doc(db, "users", user.uid), { name, avatar, photoURL: photo });
+  if (name !== old) {
+    // the new name is taken and the old one let go, together with the profile
+    if (await nameOwner(name) !== user.uid) batch.set(nameRef(name), { uid: user.uid });
+    if (old && nameKey(old) !== nameKey(name) && await nameOwner(old).catch(() => null) === user.uid) batch.delete(nameRef(old));
+  }
+  await batch.commit();
+  nameClash = false;
   // Comments carry a copy of the author's name and avatar: bring them up to date.
   const mine = await F.getDocs(F.query(F.collection(db, "comments"), F.where("uid", "==", user.uid)));
   const stale = mine.docs.filter((d) => {
@@ -1424,7 +1481,11 @@ async function deleteAccount(password) {
       await batch.commit();
     }
   } catch (e) { console.warn("[community] tales", e); }
-  await F.deleteDoc(F.doc(db, "users", uid));
+  const last = F.writeBatch(db);
+  last.delete(F.doc(db, "users", uid));
+  const name = profile.exists() ? profile.data().name || "" : "";
+  if (name && await nameOwner(name).catch(() => null) === uid) last.delete(nameRef(name)); // the name is free again
+  await last.commit();
   await A.deleteUser(user);
 }
 
@@ -2458,7 +2519,7 @@ async function main() {
     const people = await import("./people.js?v=dev");
     people.start({
       F, db, me, t, esc, toast, errorText, relTime, millis, fullTime, site, watch, refresh, plural,
-      avatarHTML, roleMark, roleOf, profileHref, threadLink, inForce,
+      avatarHTML, roleMark, roleOf, profileHref, threadLink, inForce, nameKey,
       roles, onRoles: (fn) => document.addEventListener("jojo:roles", fn),
       onChange: (fn) => changeHooks.push(fn),
       team: () => team, bans: () => bans, mutes: () => mutes, isBanned, isMuted,
