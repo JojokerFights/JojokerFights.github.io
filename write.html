@@ -106,8 +106,26 @@
 
             <div class="field">
               <label for="tf-body" data-i18n="add.body">Текст</label>
+              <div class="fmt-bar" role="toolbar" aria-label="Оформление текста" data-i18n-attr="aria-label:add.fmtBar" aria-controls="tf-body">
+                <button type="button" class="fmt-btn" data-fmt="bold" title="Жирный (Ctrl+B)" aria-label="Жирный (Ctrl+B)" data-i18n-attr="title:add.fmtBold,aria-label:add.fmtBold"><b data-i18n="add.fmtB" aria-hidden="true">Ж</b></button>
+                <button type="button" class="fmt-btn" data-fmt="italic" title="Курсив (Ctrl+I)" aria-label="Курсив (Ctrl+I)" data-i18n-attr="title:add.fmtItalic,aria-label:add.fmtItalic"><i data-i18n="add.fmtI" aria-hidden="true">К</i></button>
+                <span class="fmt-sep" aria-hidden="true"></span>
+                <button type="button" class="fmt-btn fmt-wide" data-fmt="chapter" title="Заголовок главы" aria-label="Заголовок главы" data-i18n-attr="title:add.fmtChapterTitle,aria-label:add.fmtChapterTitle"><span data-i18n="add.fmtChapter" aria-hidden="true">Глава</span></button>
+                <button type="button" class="fmt-btn" data-fmt="quote" title="Цитата или письмо" aria-label="Цитата или письмо" data-i18n-attr="title:add.fmtQuote,aria-label:add.fmtQuote"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M5 18c-1-1-1.5-2.4-1.5-4 0-3.4 2.2-6.4 5.6-8l.9 1.4C7.6 8.6 6.6 10.3 6.5 12H10v6zm9 0c-1-1-1.5-2.4-1.5-4 0-3.4 2.2-6.4 5.6-8l.9 1.4c-2.4 1.2-3.4 2.9-3.5 4.6H19v6z"/></svg></button>
+                <button type="button" class="fmt-btn" data-fmt="break" title="Разделитель сцен (* * *)" aria-label="Разделитель сцен (* * *)" data-i18n-attr="title:add.fmtBreak,aria-label:add.fmtBreak"><span aria-hidden="true">✻</span></button>
+                <details class="fmt-help">
+                  <summary data-i18n="add.fmtHelp">Как оформлять</summary>
+                  <ul>
+                    <li><code data-i18n="add.fmtExBold">**слово**</code> — <b data-i18n="add.fmtHelpBold">жирный</b></li>
+                    <li><code data-i18n="add.fmtExItalic">*слово*</code> — <i data-i18n="add.fmtHelpItalic">курсив</i></li>
+                    <li><code data-i18n="add.fmtExChapter">## Глава 1</code> — <span data-i18n="add.fmtHelpChapter">заголовок главы; из двух и больше глав сайт соберёт оглавление</span></li>
+                    <li><code data-i18n="add.fmtExQuote">&gt; текст</code> — <span data-i18n="add.fmtHelpQuote">цитата, письмо или песня</span></li>
+                    <li><code>* * *</code> — <span data-i18n="add.fmtHelpBreak">разделитель между сценами</span></li>
+                  </ul>
+                </details>
+              </div>
               <textarea id="tf-body" name="body" rows="16" maxlength="100000" aria-describedby="tf-body-hint" data-text-field></textarea>
-              <p class="field-hint" id="tf-body-hint"><span data-i18n="add.bodyHint">Абзацы разделяйте пустой строкой. От 300 знаков.</span> <span class="tf-count" data-count></span></p>
+              <p class="field-hint" id="tf-body-hint"><span data-i18n="add.bodyHint">Каждый абзац с новой строки. От 300 знаков. Кнопки над полем добавят главы, курсив и разделители.</span> <span class="tf-count" data-count></span></p>
             </div>
 
             <fieldset class="tf-source">

@@ -73,6 +73,48 @@
     return String(v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
   }
 
+  /* ---------- Story text: paragraphs with a light markup ----------
+     One line is one paragraph. "## Title" starts a chapter, "* * *" (or ***, ---) is a scene break,
+     "> text" is a quote; **bold**, *italic* and _italic_ work inside a line.
+     Each line is escaped first, so the markup can only ever add these few tags. */
+  var WORD_RE = /[0-9A-Za-zÀ-ɏͰ-ϿЀ-ӿ֐-׿]/;
+  // words for reading time: "##", "*" and "* * *" are markup, not words
+  function storyWords(text) { return String(text || "").split(/\s+/).filter(function (w) { return WORD_RE.test(w); }).length; }
+  var EM_BEFORE = "(^|[\\s(\\[«„\"—–;-])", EM_AFTER = "(?=$|[\\s.,:;!?)\\]»…—–&-])";
+  var EM_STAR = new RegExp(EM_BEFORE + "\\*(?=\\S)([^*]*?\\S)\\*" + EM_AFTER, "g");
+  var EM_LINE = new RegExp(EM_BEFORE + "_(?=\\S)([^_]*?\\S)_" + EM_AFTER, "g");
+  function inlineHTML(s) {
+    return esc(s)
+      .replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, "<strong>$1</strong>")
+      .replace(EM_STAR, "$1<em>$2</em>")
+      .replace(EM_LINE, "$1<em>$2</em>");
+  }
+  var BREAK_RE = /^(?:\*\s*){3,}$|^(?:-\s*){3,}$|^(?:—\s*){2,}$/;
+  var CHAPTER_RE = /^#{1,3}\s+(\S.*)$/;
+  function chapterTitle(line) { return line.replace(/\*\*|[*_]/g, "").trim(); }
+  // paragraphs (lines) -> { html, chapters: [plain titles] }
+  function storyHTML(paragraphs) {
+    var out = [], quote = [], chapters = [];
+    function flush() { if (quote.length) out.push("<blockquote>" + quote.join("") + "</blockquote>"); quote = []; }
+    (paragraphs || []).forEach(function (p) {
+      p = String(p).trim();
+      if (!p) return;
+      var q = /^>\s?(.*)$/.exec(p);
+      if (q) { if (q[1].trim()) quote.push("<p>" + inlineHTML(q[1].trim()) + "</p>"); return; }
+      flush();
+      if (BREAK_RE.test(p)) { out.push('<hr class="story-break">'); return; }
+      var c = CHAPTER_RE.exec(p);
+      if (c) {
+        chapters.push(chapterTitle(c[1]));
+        out.push('<h2 class="story-chapter" data-chapter="' + (chapters.length - 1) + '">' + inlineHTML(c[1].trim()) + "</h2>");
+        return;
+      }
+      out.push("<p>" + inlineHTML(p) + "</p>");
+    });
+    flush();
+    return { html: out.join(""), chapters: chapters };
+  }
+
   /* ---------- Shared header & footer ---------- */
 
   var NAV = [
@@ -360,7 +402,7 @@
   }
   function taleStory(d) {
     var full = typeof d.body === "string";
-    var words = full ? String(d.body).split(/\s+/).filter(Boolean).length : d.words;
+    var words = full ? storyWords(d.body) : d.words;
     var paragraphs = full ? String(d.body).split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean) : [];
     var published = d.published || Date.now();
     return {
@@ -748,7 +790,9 @@
       setTimeout(function () { document.dispatchEvent(new CustomEvent("jojo:follow-slots")); }, 0);
       box.querySelector("[data-meta]").innerHTML = '<div class="meta">' + author +
         "<span>" + esc(story.tale ? dateText(story.date) : t("meta.added", { date: dateText(story.date) })) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story, true) + "</div>";
-      box.querySelector("[data-text]").innerHTML = field(story, "body").map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("");
+      var rendered = storyHTML(field(story, "body"));
+      box.querySelector("[data-text]").innerHTML = rendered.html;
+      drawToc(rendered.chapters);
       drawShare();
       box.querySelector("[data-pager]").innerHTML =
         '<a class="prev" href="story.html#' + prev.key + '"><span class="dir">' + esc(t("reader.prev")) + '</span><span class="t"' + langAttrs(prev) + ">" + esc(field(prev, "title")) + "</span></a>" +
@@ -783,6 +827,24 @@
       }
     }
     box.querySelector("[data-copy]").addEventListener("click", function () { copyLink(box.querySelector(".copy-status")); });
+
+    /* ---------- Chapters: a table of contents when a story has two or more ---------- */
+    // The address already names the story (#story-…), so chapters are reached by scrolling, not by links.
+    var toc = box.querySelector("[data-toc]");
+    function drawToc(chapters) {
+      if (!toc) return;
+      toc.hidden = chapters.length < 2;
+      toc.querySelector("[data-toc-list]").outerHTML = "<ol data-toc-list" + langAttrs(story) + "></ol>";
+      toc.querySelector("[data-toc-list]").innerHTML = chapters.map(function (title, i) {
+        return '<li><button type="button" data-go-chapter="' + i + '">' + esc(title || t("reader.chapter", { n: i + 1 })) + "</button></li>";
+      }).join("");
+    }
+    if (toc) toc.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-go-chapter]");
+      if (!b) return;
+      var h = box.querySelector('[data-text] [data-chapter="' + b.getAttribute("data-go-chapter") + '"]');
+      if (h) { h.setAttribute("tabindex", "-1"); h.scrollIntoView({ behavior: "smooth", block: "start" }); h.focus({ preventScroll: true }); }
+    });
 
     /* ---------- The end of the story: like it and share it ---------- */
     // Phones (and most desktop browsers) open the system share sheet; elsewhere
@@ -1481,6 +1543,9 @@
   var saveWorld = null; // set by community.js for the team
 
   window.JOJO_SITE = {
+    /* the story-text markup, shared with the story form's preview (submit.js) */
+    storyHTML: storyHTML,
+    storyWords: storyWords,
     /* Where a comment thread lives: { title, href }, or null while a reader's story is not loaded yet. */
     place: function (thread) {
       var club = /^club-([a-z]+)$/.exec(thread || "");

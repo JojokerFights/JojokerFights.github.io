@@ -133,8 +133,8 @@ export function start(ctx) {
   function renderPreview() {
     const v = values();
     const lang = v.lang, attrs = ' lang="' + esc(lang) + '" dir="' + dirOf(lang) + '"';
-    const words = v.body.split(/\s+/).filter(Boolean).length;
-    const body = paragraphs(v.body);
+    const words = ctx.site.storyWords(v.body);
+    const body = ctx.site.storyHTML(paragraphs(v.body)).html;
     const art = window.JOJO_ART;
     const coverKey = v.genre + "|" + mode.kind;
     if (art && coverKey !== previewCover) {
@@ -153,7 +153,7 @@ export function start(ctx) {
       '<h3 class="tale-preview-title' + (v.title ? "" : " is-empty") + '"' + attrs + ">" + esc(v.title || t("add.previewNoTitle")) + "</h3>" +
       '<div class="meta"><span class="author">' + esc(author) + "</span><span>" + esc(t("meta.min", { n: Math.max(1, Math.round(words / 180)) })) + "</span></div></div>" +
       (v.summary ? '<p class="tale-preview-summary"><b>' + esc(t("add.previewSummary")) + ":</b> <span" + attrs + ">" + esc(v.summary) + "</span></p>" : "") +
-      '<div class="story-text"' + attrs + ">" + (body.length ? body.map((p) => "<p>" + esc(p) + "</p>").join("") : '<p class="is-empty">' + esc(t("add.previewNoText")) + "</p>") + "</div>" +
+      '<div class="story-text"' + attrs + ">" + (body ? body : '<p class="is-empty">' + esc(t("add.previewNoText")) + "</p>") + "</div>" +
       source;
   }
 
@@ -296,6 +296,75 @@ export function start(ctx) {
   if (form) {
   form.addEventListener("submit", (e) => { e.preventDefault(); send(); });
   form.addEventListener("input", () => { syncForm(); saveDraft(); });
+
+  /* ---------- Formatting buttons over the text ----------
+     They only type the markup that the reading page understands (see storyHTML in main.js). */
+  const bodyField = el("body");
+  function edited() { bodyField.dispatchEvent(new Event("input", { bubbles: true })); bodyField.focus(); }
+  function wrap(mark) {
+    const { selectionStart: a, selectionEnd: b, value } = bodyField;
+    let sel = value.slice(a, b);
+    // a selection that is already wrapped is unwrapped
+    if (sel.length > 2 * mark.length && sel.startsWith(mark) && sel.endsWith(mark)) {
+      bodyField.setRangeText(sel.slice(mark.length, -mark.length), a, b, "select");
+    } else if (value.slice(a - mark.length, a) === mark && value.slice(b, b + mark.length) === mark && (mark === "**" || value.slice(a - 2, a) !== "**")) {
+      bodyField.setRangeText(sel, a - mark.length, b + mark.length, "select");
+    } else {
+      // keep spaces outside the marks: "*word *" would not read as italic
+      const lead = sel.match(/^\s*/)[0], tail = sel.slice(lead.length).match(/\s*$/)[0];
+      sel = sel.slice(lead.length, sel.length - tail.length);
+      const text = sel || t("add.fmtSample");
+      bodyField.setRangeText(lead + mark + text + mark + tail, a, b, "end");
+      bodyField.setSelectionRange(a + lead.length + mark.length, a + lead.length + mark.length + text.length);
+    }
+    edited();
+  }
+  // the lines the selection touches
+  function lineRange() {
+    const { selectionStart: a, selectionEnd: b, value } = bodyField;
+    const start = value.lastIndexOf("\n", a - 1) + 1;
+    let end = value.indexOf("\n", b > a && value[b - 1] === "\n" ? b - 1 : b);
+    if (end < 0) end = value.length;
+    return [start, end];
+  }
+  function prefix(mark, re) {
+    const [start, end] = lineRange();
+    const lines = bodyField.value.slice(start, end).split("\n");
+    const all = lines.every((l) => !l.trim() || re.test(l));
+    const out = lines.map((l) => (!l.trim() ? l : all ? l.replace(re, "") : mark + l.replace(/^(#{1,3}|>)\s*/, ""))).join("\n");
+    bodyField.setRangeText(out, start, end, "end");
+    edited();
+  }
+  function insertBlock(text) {
+    const { selectionStart: a, selectionEnd: b, value } = bodyField;
+    const before = a === 0 || value[a - 1] === "\n" ? "" : "\n";
+    const after = value[b] === "\n" ? "" : "\n";
+    bodyField.setRangeText(before + text + after, a, b, "end");
+    edited();
+  }
+  const FORMATS = {
+    bold: () => wrap("**"),
+    italic: () => wrap("*"),
+    chapter: () => {
+      const [start, end] = lineRange();
+      if (start === end) insertBlock("## " + t("add.fmtChapterSample"));
+      else prefix("## ", /^#{1,3}\s+/);
+    },
+    quote: () => prefix("> ", /^>\s?/),
+    break: () => insertBlock("* * *")
+  };
+  form.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-fmt]");
+    if (!b || !FORMATS[b.getAttribute("data-fmt")]) return;
+    e.preventDefault();
+    FORMATS[b.getAttribute("data-fmt")]();
+  });
+  bodyField.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "b" || k === "и") { e.preventDefault(); FORMATS.bold(); }
+    else if (k === "i" || k === "ш") { e.preventDefault(); FORMATS.italic(); }
+  });
   form.addEventListener("change", () => { syncForm(); saveDraft(); });
   form.querySelector("[data-clear]").addEventListener("click", () => {
     say("", "");
@@ -414,14 +483,14 @@ export function start(ctx) {
     queueBox.querySelectorAll("textarea[data-reason]").forEach((a) => { reasons[a.getAttribute("data-reason")] = a.value; });
     const open = new Set([...queueBox.querySelectorAll("details[open]")].map((d) => d.getAttribute("data-id")));
     queueBox.innerHTML = list.slice().sort((a, b) => ctx.millis(a.updatedAt) - ctx.millis(b.updatedAt)).map((s) => {
-      const words = s.body.split(/\s+/).filter(Boolean).length;
+      const words = ctx.site.storyWords(s.body);
       return '<article class="tale-item q-item" data-sub="' + s.id + '">' + itemHead(s) +
         '<p class="tale-status"><span class="st st-pending">' + esc(t(s.storyId ? "add.qEdit" : "add.qNew")) + "</span> " +
         '<span class="tale-when">' + esc(t("add.qBy", { name: s.authorName, when: relTime(ctx.millis(s.updatedAt)) })) + "</span>" +
         (s.storyId ? ' <a href="story.html#tale-' + s.storyId + '">' + esc(t("add.qCurrent")) + "</a>" : "") + "</p>" +
         '<p class="q-summary" lang="' + esc(s.lang) + '" dir="' + dirOf(s.lang) + '">' + esc(s.summary) + "</p>" +
         '<details data-id="' + s.id + '"' + (open.has(s.id) ? " open" : "") + "><summary>" + esc(t("add.qText", { n: words })) + "</summary>" +
-        '<div class="q-body" lang="' + esc(s.lang) + '" dir="' + dirOf(s.lang) + '">' + paragraphs(s.body).map((p) => "<p>" + esc(p) + "</p>").join("") + "</div></details>" +
+        '<div class="q-body" lang="' + esc(s.lang) + '" dir="' + dirOf(s.lang) + '">' + ctx.site.storyHTML(paragraphs(s.body)).html + "</div></details>" +
         (rejecting.has(s.id)
           ? '<div class="q-reject"><label for="r-' + s.id + '">' + esc(t("add.qReason")) + "</label>" +
             '<textarea id="r-' + s.id + '" rows="2" maxlength="500" data-reason="' + s.id + '">' + esc(reasons[s.id] || "") + "</textarea>" +

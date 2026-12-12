@@ -449,7 +449,7 @@ async function onUser(user) {
     if (Object.keys(follows).length) loadFollowCatalog();
     renderFollowSlots();
     changed();
-  }, (e) => { console.warn("[community] follows", e); follows = {}; }));
+  }, (e) => { console.warn("[community] follows", e); follows = {}; renderFollowSlots(); }));
   if (document.querySelector("[data-map], [data-reader]")) loadPassport(user.uid, gen);
   // the like button is on the reading page only; elsewhere counts are enough
   if (document.querySelector("[data-reader]")) watches.push(watchMyLikes(user.uid));
@@ -1106,6 +1106,8 @@ function followedNews() {
 }
 function followHTML(uid) {
   if (!me.known || !UID_RE.test(uid || "") || (me.user && me.user.uid === uid)) return "";
+  // signed in, but the follow list is still loading: a button now would do nothing when pressed
+  if (me.user && follows === null) return "";
   const on = !!(follows && follows[uid]);
   return '<button class="btn btn-quiet btn-sm follow-btn' + (on ? " is-on" : "") + '" type="button" data-follow="' + esc(uid) + '" aria-pressed="' + on + '">' +
     esc(t(on ? "follow.on" : "follow.off")) + "</button>";
@@ -1899,7 +1901,8 @@ let talesFallback = null; // { list, stop } while pages read the stories themsel
 const reading = { id: null, data: undefined, stop: null }; // reading page: the open story
 
 const catalogRef = () => F.doc(db, "catalog", "tales");
-const taleWords = (body) => String(body || "").split(/\s+/).filter(Boolean).length;
+// the same count as the reading page: markup such as "##" or "* * *" is not a word
+const taleWords = (body) => (site.storyWords ? site.storyWords(body) : String(body || "").split(/\s+/).filter(Boolean).length);
 function catalogEntry(tale) {
   return {
     lang: tale.lang, genre: tale.genre, title: tale.title, summary: tale.summary, uid: tale.uid,
