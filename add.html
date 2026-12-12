@@ -4,19 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/ https://assets.mailerlite.com; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <title data-i18n="add.pageTitle">Добавить историю — JoJo ING</title>
-  <meta name="claude:search" content="Страница, где читатели фэнтези-форума JoJo ING присылают свою историю, легенду или сказку: язык, жанр, название, краткое описание, текст и обязательный источник (своя история, народная, пересказ или перевод с пояснением). Перед публикацией историю проверяет модератор. Ниже список «Мои истории» со статусами, а модераторы видят очередь на проверку.">
-  <meta name="description" data-i18n-attr="content:add.metaDesc" content="Пришлите свою историю, легенду или сказку на JoJo ING. Модератор проверит её перед публикацией.">
+  <title data-i18n="desk.pageTitle">Мои истории — JoJo ING</title>
+  <meta name="claude:search" content="Личная страница читателя фэнтези-форума JoJo ING: «Мои истории» со статусами (на проверке, возвращена, опубликована) и правкой. Модераторы видят здесь очередь на проверку, жалобы, нарушителей, журнал, пользователей и команду. Саму историю пишут на странице write.html.">
+  <meta name="description" data-i18n-attr="content:desk.metaDesc" content="Ваши истории на JoJo ING и их статус: на проверке, возвращены автору или опубликованы.">
+  <meta name="robots" content="noindex">
   <link rel="canonical" href="https://jojoing.com/add.html">
-  <link rel="alternate" hreflang="ru" href="https://jojoing.com/add.html?lang=ru">
-  <link rel="alternate" hreflang="en" href="https://jojoing.com/add.html?lang=en">
-  <link rel="alternate" hreflang="he" href="https://jojoing.com/add.html?lang=he">
-  <link rel="alternate" hreflang="x-default" href="https://jojoing.com/add.html">
   <!-- Link previews (Telegram, WhatsApp, Facebook, X…): crawlers read this HTML as is, without scripts. -->
   <meta property="og:site_name" content="JoJo ING">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Добавить историю — JoJo ING">
-  <meta property="og:description" content="Пришлите свою историю, легенду или сказку на JoJo ING. Модератор проверит её перед публикацией.">
+  <meta property="og:title" content="Мои истории — JoJo ING">
+  <meta property="og:description" content="Ваши истории на JoJo ING и их статус: на проверке, возвращены автору или опубликованы.">
   <meta property="og:url" content="https://jojoing.com/add.html">
   <meta property="og:image" content="https://jojoing.com/images/og.jpg">
   <meta property="og:image:width" content="1200">
@@ -50,134 +47,25 @@
   <main id="main">
     <section class="page-hero night">
       <div class="wrap">
-        <h1 data-i18n="add.title">Добавить историю</h1>
-        <p data-i18n="add.lead">Расскажите свою историю, легенду или сказку. Перед публикацией её прочитает модератор.</p>
+        <h1 data-i18n="desk.title">Мои истории</h1>
+        <p data-i18n="desk.lead">Здесь видно, что с вашими историями: ждут проверки, возвращены с комментарием модератора или уже опубликованы.</p>
+        <p class="hero-actions"><a class="btn btn-primary" href="write.html" data-i18n="desk.write">Написать новую историю</a></p>
+        <nav class="desk-jump" data-desk-jump hidden data-i18n-attr="aria-label:desk.jump" aria-label="Разделы для команды">
+          <a href="#queue" data-i18n="add.queueTitle">Очередь на проверку</a>
+          <a href="#reports" data-i18n="add.reportsTitle">Жалобы читателей</a>
+          <a href="#sanctions" data-i18n="add.sanctionsTitle">Нарушители</a>
+          <a href="#log" data-i18n="add.logTitle">Журнал модерации</a>
+          <a href="#users" data-i18n="add.usersTitle">Пользователи</a>
+          <a href="#team" data-i18n="add.teamTitle">Команда</a>
+        </nav>
       </div>
       <div class="strip" data-art="page"></div>
     </section>
 
-    <section class="band" style="padding-top:36px">
-      <div class="wrap submit-layout" data-submit-page>
-        <div class="submit-main">
-          <div class="submit-gate" data-gate>
-            <p class="discussion-placeholder" data-i18n="add.notReady">Отправка историй скоро заработает.</p>
-          </div>
-
-          <form class="tale-form" id="tale-form" novalidate hidden>
-            <div class="tale-editing" data-editing hidden></div>
-            <div class="tf-row">
-              <div class="field">
-                <label for="tf-lang" data-i18n="add.lang">Язык текста</label>
-                <select id="tf-lang" name="lang">
-                  <option value="ru" lang="ru">Русский</option>
-                  <option value="en" lang="en">English</option>
-                  <option value="he" lang="he">עברית</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="tf-genre" data-i18n="add.genre">Жанр</label>
-                <select id="tf-genre" name="genre">
-                  <option value="epic" data-i18n="genre.epic">Эпическое фэнтези</option>
-                  <option value="fairy" data-i18n="genre.fairy">Сказка</option>
-                  <option value="dark" data-i18n="genre.dark">Тёмное фэнтези</option>
-                  <option value="myth" data-i18n="genre.myth">Мифы и легенды</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="field">
-              <label for="tf-place" data-i18n="add.place">Место на карте мира</label>
-              <select id="tf-place" name="place" aria-describedby="tf-place-hint" data-place-select>
-                <option value="" data-i18n="add.placeNone">Без места</option>
-              </select>
-              <p class="field-hint" id="tf-place-hint" data-i18n-html="add.placeHint">Где случилась ваша история? Она появится в этом месте на <a href="map.html">карте мира</a>. Можно не выбирать.</p>
-            </div>
-
-            <div class="field">
-              <label for="tf-title" data-i18n="add.titleLabel">Название</label>
-              <input id="tf-title" name="title" type="text" maxlength="120" autocomplete="off" data-text-field>
-            </div>
-
-            <div class="field">
-              <label for="tf-summary" data-i18n="add.summary">Коротко о чём история</label>
-              <textarea id="tf-summary" name="summary" rows="2" maxlength="400" aria-describedby="tf-summary-hint" data-text-field></textarea>
-              <p class="field-hint" id="tf-summary-hint" data-i18n="add.summaryHint">Одно-два предложения для карточки в каталоге, от 20 до 400 знаков.</p>
-            </div>
-
-            <div class="field">
-              <label for="tf-body" data-i18n="add.body">Текст</label>
-              <textarea id="tf-body" name="body" rows="16" maxlength="100000" aria-describedby="tf-body-hint" data-text-field></textarea>
-              <p class="field-hint" id="tf-body-hint"><span data-i18n="add.bodyHint">Абзацы разделяйте пустой строкой. От 300 знаков.</span> <span class="tf-count" data-count></span></p>
-            </div>
-
-            <fieldset class="tf-source">
-              <legend data-i18n="add.source">Источник</legend>
-              <p class="field-hint" data-i18n="add.sourceHint">Укажите, откуда эта история. Без источника модератор её не опубликует.</p>
-              <div class="tf-types">
-                <label class="tf-type"><input type="radio" name="sourceType" value="own"><span><b data-i18n="src.own">Своя история</b><small data-i18n="add.ownHint">Я автор этого текста</small></span></label>
-                <label class="tf-type"><input type="radio" name="sourceType" value="folk"><span><b data-i18n="src.folk">Народная</b><small data-i18n="add.folkHint">Легенда, сказка или предание</small></span></label>
-                <label class="tf-type"><input type="radio" name="sourceType" value="retelling"><span><b data-i18n="src.retelling">Пересказ</b><small data-i18n="add.retellingHint">Своими словами по чужому тексту</small></span></label>
-                <label class="tf-type"><input type="radio" name="sourceType" value="translation"><span><b data-i18n="src.translation">Перевод</b><small data-i18n="add.translationHint">Перевод с другого языка</small></span></label>
-              </div>
-              <div class="field">
-                <label for="tf-note" data-tf-note-label></label>
-                <input id="tf-note" name="sourceNote" type="text" maxlength="300" autocomplete="off" aria-describedby="tf-note-hint" data-text-field>
-                <p class="field-hint" id="tf-note-hint" data-tf-note-hint></p>
-              </div>
-            </fieldset>
-
-            <fieldset class="tf-source tf-ai">
-              <legend data-i18n="add.ai">Участие ИИ</legend>
-              <p class="field-hint" data-i18n="add.aiHint">Истории, написанные с помощью нейросетей, публикуются с меткой «ИИ» и попадают в раздел «ИИ-истории». Скрывать участие ИИ нельзя.</p>
-              <div class="tf-types">
-                <label class="tf-type"><input type="radio" name="ai" value="no"><span><b data-i18n="add.aiNo">Без ИИ</b><small data-i18n="add.aiNoHint">Текст написан человеком, ИИ разве что проверял опечатки</small></span></label>
-                <label class="tf-type"><input type="radio" name="ai" value="yes"><span><b data-i18n="add.aiYes">С помощью ИИ</b><small data-i18n="add.aiYesHint">Нейросеть писала текст целиком или частями</small></span></label>
-              </div>
-              <p class="field-hint" data-ai-locked hidden data-i18n="add.aiLocked">У опубликованной истории стоит метка «ИИ», правка её не снимает. Если метка ошибочна, напишите модератору.</p>
-            </fieldset>
-
-            <label class="check"><input type="checkbox" name="rights"> <span data-i18n-html="add.rights">Я могу публиковать этот текст: он мой, народный или я указал(а) источник, и я согласен(на) с <a href="rules.html" target="_blank">правилами</a>.</span></label>
-
-            <p class="form-error" role="alert" data-error></p>
-            <p class="form-note" role="status" data-note></p>
-            <div class="tf-actions">
-              <button class="btn btn-primary" type="submit" data-send></button>
-              <button class="btn btn-quiet" type="button" data-preview-open aria-controls="tale-preview" aria-expanded="false" data-i18n="add.preview">Предпросмотр</button>
-              <button class="btn btn-quiet" type="button" data-clear></button>
-            </div>
-          </form>
-
-          <section class="tale-preview" id="tale-preview" data-preview hidden aria-labelledby="tp-title">
-            <div class="tale-preview-bar">
-              <h2 id="tp-title" tabindex="-1" data-i18n="add.previewTitle">Предпросмотр</h2>
-              <button class="btn btn-quiet btn-sm" type="button" data-preview-close data-i18n="add.previewClose">Скрыть</button>
-            </div>
-            <p class="field-hint" data-i18n="add.previewHint">Так историю увидят читатели после публикации. Каждая новая строка текста — отдельный абзац.</p>
-            <div class="tale-preview-card">
-              <div class="tale-preview-cover" data-preview-cover aria-hidden="true"></div>
-              <div class="tale-preview-body" data-preview-body></div>
-            </div>
-          </section>
-        </div>
-
-        <aside class="submit-aside">
-          <h2 data-i18n="add.howTitle">Как это работает</h2>
-          <ol>
-            <li data-i18n="add.how1">Войдите на сайт и подтвердите email.</li>
-            <li data-i18n="add.how2">Заполните форму и обязательно укажите источник.</li>
-            <li data-i18n="add.howAi">Отметьте, писали ли вы историю с помощью ИИ. Такие истории выходят с меткой «ИИ», скрывать участие нейросети нельзя.</li>
-            <li data-i18n="add.how3">Модератор прочитает историю и опубликует её или объяснит, что поправить.</li>
-            <li data-i18n="add.how4">Опубликованную историю можно изменить, правка тоже пройдёт проверку. Пока её проверяют, читатели видят прежний текст.</li>
-          </ol>
-          <p data-i18n-html="add.rulesNote">Перед отправкой загляните в <a href="rules.html">правила сообщества</a>.</p>
-        </aside>
-      </div>
-    </section>
-
-    <section class="band band-mist" id="mine" hidden>
+    <section class="band band-mist" id="mine" data-submit-page>
       <div class="wrap">
         <h2 data-i18n="add.mineTitle">Мои истории</h2>
-        <div class="tale-list" data-mine></div>
+        <div class="tale-list" data-mine><p class="discussion-placeholder" data-i18n="add.loading">Загружаем…</p></div>
       </div>
     </section>
 

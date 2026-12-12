@@ -174,7 +174,7 @@ const profile = {
     let tools = "";
     if (mine) {
       tools = '<p class="profile-tools"><button class="btn btn-quiet btn-sm" type="button" data-p="edit">' + esc(t("profile.edit")) + "</button>" +
-        '<a class="btn btn-quiet btn-sm" href="add.html">' + esc(t("profile.addStory")) + "</a></p>";
+        '<a class="btn btn-quiet btn-sm" href="write.html">' + esc(t("profile.addStory")) + "</a></p>";
     } else if (C.me.admin) {
       const notes = [];
       const ban = C.bans()[this.uid], mute = C.mutes()[this.uid];

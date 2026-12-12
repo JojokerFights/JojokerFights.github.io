@@ -118,6 +118,9 @@ p { margin: 0 0 1em; }
 .nav a { display: block; padding: 10px 12px; border-radius: 10px; color: var(--muted); text-decoration: none; font-size: .95rem; font-weight: 500; }
 .nav a:hover { color: var(--ink); background: var(--mist); }
 .nav a[aria-current="page"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--glow); border-radius: 10px 10px 2px 2px; }
+.nav a { white-space: nowrap; }
+/* seven links fit beside the language switch on narrower desktops */
+@media (min-width: 901px) and (max-width: 1140px) { .nav a { padding-inline: 7px; font-size: .9rem; } }
 .lang-switch { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; }
 .lang-switch button { border: 0; background: none; color: var(--muted); cursor: pointer; font: 600 .8rem/1 var(--text); min-width: 38px; height: 32px; border-radius: 999px; }
 .lang-switch button:hover { color: var(--ink); }
@@ -237,6 +240,12 @@ a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
 .page-hero p { color: var(--s-soft); font-size: 1.15rem; max-width: 620px; margin: 0; }
 .page-hero .strip { position: absolute; inset: auto 0 0; height: clamp(90px, 11vw, 140px); }
 .page-hero .strip svg { width: 100%; height: 100%; display: block; }
+.page-hero p.hero-actions { margin-top: 20px; }
+.page-hero .hero-actions .btn-primary { background: var(--s-accent); color: var(--s-on-accent); border-color: var(--s-accent); }
+/* add.html: jumps to the team's sections, so a phone need not scroll through them all */
+.desk-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.desk-jump a { padding: 6px 14px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--s-ink) 30%, transparent); color: var(--s-ink); text-decoration: none; font-size: .92rem; }
+.desk-jump a:hover { border-color: var(--s-accent); color: var(--s-accent); }
 @media (max-width: 600px) {
   .page-hero .wrap { padding-block: 22px 58px; }
   .page-hero h1 { font-size: 2.2rem; }
@@ -615,7 +624,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .submit-aside h2 { font-size: 1.35rem; margin: 0 0 10px; }
 .submit-aside ol { margin: 0 0 12px; padding-inline-start: 1.2em; display: grid; gap: 8px; color: var(--muted); }
 .submit-aside p { margin: 0; color: var(--muted); }
-@media (max-width: 900px) { .submit-layout { grid-template-columns: 1fr; } .submit-aside { position: static; order: -1; } }
+/* on a phone the form comes first and the how-to after it, so nobody scrolls past it to write */
+@media (max-width: 900px) { .submit-layout { grid-template-columns: 1fr; } .submit-aside { position: static; } }
 .tale-form { display: grid; gap: 18px; }
 .tale-form textarea, .q-reject textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: 400 16px/1.55 var(--text); resize: vertical; }
 .tale-form textarea:focus, .q-reject textarea:focus { outline: none; border-color: var(--forest); box-shadow: 0 0 0 3px color-mix(in srgb, var(--forest) 18%, transparent); }

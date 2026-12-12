@@ -1,5 +1,7 @@
 /*
- * The "Add a story" page (add.html), loaded by community.js once Firebase is up.
+ * Two pages, loaded by community.js once Firebase is up:
+ * write.html has the form (a new story or an edit), add.html has "My stories"
+ * and the moderators' queue. The parts missing on a page are skipped.
  *
  * - The form sends a submission (collection "submissions", status "pending")
  *   with a required source: own / folk / retelling / translation and a note,
@@ -31,7 +33,8 @@ export function start(ctx) {
   const queueBox = document.querySelector("[data-queue]");
   const preview = document.querySelector("[data-preview]");
   const previewBtn = form && form.querySelector("[data-preview-open]");
-  if (!page || !form) return;
+  if (!page) return;
+  // (old links to the form on add.html are sent on to write.html by main.js)
 
   let mySubs = null, myTales = null, stops = [], watchedUid = null;
   let mode = { kind: "new" }, modeKey = "", gateKey = "", busy = false;
@@ -65,7 +68,7 @@ export function start(ctx) {
   function fill(d) {
     el("lang").value = d.lang || ctx.site.lang();
     el("genre").value = d.genre || "myth";
-    // "Write a story here" on the map opens add.html?place=<id>
+    // "Write a story here" on the map opens write.html?place=<id>
     const asked = mode.kind === "new" && !d.place ? new URLSearchParams(location.search).get("place") : "";
     el("place").value = d.place || asked || "";
     if (el("place").selectedIndex < 0) el("place").value = "";
@@ -164,7 +167,7 @@ export function start(ctx) {
     preview.querySelector("#tp-title").focus({ preventScroll: true });
   }
   if (previewBtn) previewBtn.addEventListener("click", () => setPreview(preview.hidden));
-  if (preview) preview.querySelector("[data-preview-close]").addEventListener("click", () => { setPreview(false); previewBtn.focus(); });
+  if (form && preview) preview.querySelector("[data-preview-close]").addEventListener("click", () => { setPreview(false); previewBtn.focus(); });
 
   /* What the address asks for: a new story, an edit of a submission or of a published story. */
   function wanted() {
@@ -279,6 +282,7 @@ export function start(ctx) {
     }
   }
 
+  if (form) {
   form.addEventListener("submit", (e) => { e.preventDefault(); send(); });
   form.addEventListener("input", () => { syncForm(); saveDraft(); });
   form.addEventListener("change", () => { syncForm(); saveDraft(); });
@@ -300,6 +304,7 @@ export function start(ctx) {
     applyMode();
     if (/^#(edit|tale)-/.test(location.hash)) form.scrollIntoView({ behavior: "smooth", block: "start" });
   });
+  }
 
   /* ---------- My stories ---------- */
 
@@ -320,7 +325,7 @@ export function start(ctx) {
       myTales = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
       if (ctx.setMine) ctx.setMine(mySubs, myTales);
       render();
-      syncForm(); // an edit of a story with the AI mark keeps it
+      if (form) syncForm(); // an edit of a story with the AI mark keeps it
     }, (e) => console.warn("[submit] my stories", e)));
   }
 
@@ -342,7 +347,7 @@ export function start(ctx) {
      they count as read once "My stories" has been on screen for a moment. */
   const fresh = new Set();
   let seenTimer = 0;
-  if (window.IntersectionObserver && ctx.markNewsSeen) {
+  if (window.IntersectionObserver && ctx.markNewsSeen && mineBox) {
     new IntersectionObserver((entries) => {
       const visible = entries.some((en) => en.isIntersecting);
       clearTimeout(seenTimer);
@@ -352,9 +357,14 @@ export function start(ctx) {
   const newBadge = (id) => (fresh.has(id) ? ' <span class="st st-new">' + esc(t("add.stNew")) + "</span>" : "");
 
   function renderMine() {
-    const section = document.querySelector("#mine");
-    section.hidden = !me.user;
-    if (!me.user) return;
+    if (!mineBox) return;
+    if (!me.known) return; // "Loading…" stays
+    if (!me.user) {
+      mineBox.innerHTML = '<div class="c-gate"><p>' + esc(t("desk.signin")) + "</p>" +
+        '<button class="btn btn-primary btn-sm" type="button" data-act="signin">' + esc(t("auth.signin")) + "</button>" +
+        '<button class="btn btn-quiet btn-sm" type="button" data-act="signup">' + esc(t("auth.signupLink")) + "</button></div>";
+      return;
+    }
     if (!mySubs || !myTales) { mineBox.innerHTML = '<p class="discussion-placeholder">' + esc(t("add.loading")) + "</p>"; return; }
     if (ctx.news) ctx.news().forEach((n) => fresh.add(n.id));
     const byTime = (a, b) => ctx.millis(b.updatedAt) - ctx.millis(a.updatedAt);
@@ -365,13 +375,13 @@ export function start(ctx) {
         '<p class="tale-status"><span class="st st-' + (rejected ? "rejected" : "pending") + '">' + esc(badge) + "</span>" + (rejected ? newBadge(s.id) : "") + " " +
         '<span class="tale-when">' + esc(relTime(ctx.millis(s.updatedAt))) + "</span></p>" +
         (rejected && s.reason ? '<p class="tale-reason">' + esc(t("add.reason", { reason: s.reason })) + "</p>" : "") +
-        '<p class="tale-actions"><a class="btn btn-quiet btn-sm" href="#edit-' + s.id + '">' + esc(t("add.edit")) + "</a>" +
+        '<p class="tale-actions"><a class="btn btn-quiet btn-sm" href="write.html#edit-' + s.id + '">' + esc(t("add.edit")) + "</a>" +
         '<button class="btn btn-quiet btn-sm" type="button" data-tale-act="withdraw" data-id="' + s.id + '">' + esc(t(s.storyId ? "add.withdrawEdit" : "add.withdraw")) + "</button></p></article>";
     }).concat(myTales.slice().sort((a, b) => ctx.millis(b.publishedAt) - ctx.millis(a.publishedAt)).map((d) =>
       '<article class="tale-item" data-tale="' + d.id + '">' + itemHead(d, "story.html#tale-" + d.id) +
       '<p class="tale-status"><span class="st st-published">' + esc(t("add.stPublished")) + "</span>" + newBadge(d.id) + " " +
       '<span class="tale-when">' + esc(relTime(ctx.millis(d.publishedAt))) + "</span></p>" +
-      '<p class="tale-actions"><a class="btn btn-quiet btn-sm" href="#tale-' + d.id + '">' + esc(t("add.edit")) + "</a>" +
+      '<p class="tale-actions"><a class="btn btn-quiet btn-sm" href="write.html#tale-' + d.id + '">' + esc(t("add.edit")) + "</a>" +
       '<button class="btn btn-quiet btn-sm" type="button" data-tale-act="takedown" data-id="' + d.id + '">' + esc(t("tale.remove")) + "</button></p></article>"));
     mineBox.innerHTML = items.length ? items.join("") : '<p class="discussion-placeholder">' + esc(t("add.mineEmpty")) + "</p>";
   }
@@ -380,7 +390,10 @@ export function start(ctx) {
 
   function renderQueue() {
     const section = document.querySelector("#queue");
+    if (!section || !queueBox) return;
     section.hidden = !me.admin;
+    const jump = document.querySelector("[data-desk-jump]");
+    if (jump) jump.hidden = !me.admin;
     if (!me.admin) return;
     const list = ctx.pending();
     if (!list) { queueBox.innerHTML = '<p class="discussion-placeholder">' + esc(t("add.loading")) + "</p>"; return; }
@@ -448,7 +461,7 @@ export function start(ctx) {
       if (!confirm(t("add.withdrawAsk"))) return;
       task = () => F.deleteDoc(F.doc(db, "submissions", id));
       done = "add.withdrawn";
-      if (mode.kind === "sub" && mode.id === id) { history.replaceState(null, "", location.pathname + location.search); modeKey = ""; }
+      if (form && mode.kind === "sub" && mode.id === id) { history.replaceState(null, "", location.pathname + location.search); modeKey = ""; }
     } else if (act === "takedown") {
       if (!confirm(t("tale.removeAsk"))) return;
       task = async () => {
@@ -498,14 +511,13 @@ export function start(ctx) {
 
   function render() {
     watchMine();
-    showForm();
-    applyMode();
+    if (form) { showForm(); applyMode(); }
     renderMine();
     renderQueue();
   }
 
   ctx.onChange(render);
-  document.addEventListener("jojo:lang", () => { gateKey = ""; syncForm(); render(); });
-  if (!/^#(edit|tale)-/.test(location.hash)) { modeKey = "new"; fill(readDraft()); }
+  document.addEventListener("jojo:lang", () => { gateKey = ""; if (form) syncForm(); render(); });
+  if (form && !/^#(edit|tale)-/.test(location.hash)) { modeKey = "new"; fill(readDraft()); }
   render();
 }

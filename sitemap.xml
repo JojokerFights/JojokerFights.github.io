@@ -114,32 +114,32 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/about.html"/>
   </url>
   <url>
-    <loc>https://jojoing.com/add.html</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/add.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/add.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/add.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/add.html"/>
+    <loc>https://jojoing.com/write.html</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/write.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/write.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/write.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/write.html"/>
   </url>
   <url>
-    <loc>https://jojoing.com/add.html?lang=ru</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/add.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/add.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/add.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/add.html"/>
+    <loc>https://jojoing.com/write.html?lang=ru</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/write.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/write.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/write.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/write.html"/>
   </url>
   <url>
-    <loc>https://jojoing.com/add.html?lang=en</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/add.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/add.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/add.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/add.html"/>
+    <loc>https://jojoing.com/write.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/write.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/write.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/write.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/write.html"/>
   </url>
   <url>
-    <loc>https://jojoing.com/add.html?lang=he</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/add.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/add.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/add.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/add.html"/>
+    <loc>https://jojoing.com/write.html?lang=he</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/write.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/write.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/write.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/write.html"/>
   </url>
   <url>
     <loc>https://jojoing.com/rules.html</loc>
