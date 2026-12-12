@@ -50,21 +50,35 @@
     <div class="reader-cover" data-cover aria-hidden="true"></div>
     <article class="wrap" data-club>
       <div class="reader club">
-        <header class="reader-head">
+        <header class="reader-head club-only">
           <a class="back" href="clubs.html" data-i18n="club.back">Все клубы</a>
           <h1 data-club-name></h1>
           <p class="club-lead" data-club-text></p>
         </header>
-        <h2 class="club-sub" data-i18n="club.topicsTitle">О чём здесь говорят</h2>
-        <ul class="club-topics" data-club-topics></ul>
-        <div data-club-stories-box>
+        <section class="topic-view topic-only" data-topic aria-live="polite">
+          <a class="back" href="clubs.html" data-topic-back data-i18n="club.back">Все клубы</a>
+          <div data-topic-body><p class="discussion-placeholder" data-i18n="topic.loading">Загружаем тему…</p></div>
+        </section>
+        <section class="club-only club-topics-box" aria-labelledby="topics-title">
+          <div class="club-topics-head">
+            <h2 class="club-sub" id="topics-title" data-i18n="topic.listTitle">Темы клуба</h2>
+            <button class="btn btn-primary btn-sm" type="button" data-topic-open data-i18n="topic.new">Новая тема</button>
+          </div>
+          <div data-topic-new></div>
+          <ol class="topic-list" data-topics><li class="c-empty" data-i18n="topic.listNotReady">Темы скоро появятся здесь.</li></ol>
+        </section>
+        <div class="club-only">
+          <h2 class="club-sub" data-i18n="club.topicsTitle">О чём здесь говорят</h2>
+          <ul class="club-topics" data-club-topics></ul>
+        </div>
+        <div class="club-only" data-club-stories-box>
           <h2 class="club-sub" data-i18n="club.storiesTitle">Истории для клуба</h2>
           <div class="cards" data-club-stories></div>
           <p class="club-more"><a data-club-more href="stories.html" data-i18n="club.moreStories">Все истории этого жанра</a></p>
         </div>
         <section class="comments" id="comments" aria-labelledby="comments-title">
-          <h2 id="comments-title" data-i18n="club.commentsTitle">Обсуждение клуба</h2>
-          <p class="lede" data-i18n="club.commentsText">Делитесь находками, спорьте и задавайте вопросы. Обсуждение общее для всех языков.</p>
+          <h2 id="comments-title"><span class="club-only" data-i18n="club.commentsTitle">Общий разговор клуба</span><span class="topic-only" data-i18n="topic.repliesTitle">Ответы</span></h2>
+          <p class="lede club-only" data-i18n="club.commentsText">Короткие реплики обо всём сразу. Для отдельного вопроса или спора лучше открыть тему.</p>
           <div class="thread" id="thread">
             <p class="discussion-placeholder" data-i18n="discussion.notReady">Комментарии скоро появятся здесь.</p>
           </div>

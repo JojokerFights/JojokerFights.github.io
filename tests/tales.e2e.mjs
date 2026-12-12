@@ -201,7 +201,22 @@ try {
     assert(await author.isHidden("[data-desk-jump]"), "no team links for a visitor");
     await author.goto(BASE + "write.html");
     await author.waitForSelector("[data-gate] .c-gate [data-act=signin]", { timeout: 15000 });
-    assert(await author.isHidden("#tale-form"), "form hidden");
+    // a visitor may already write: the draft stays in the browser, sending asks to sign in
+    await author.waitForSelector("#tale-form:not([hidden])");
+    assert((await author.textContent("[data-gate]")).includes("черновик"), "gate says the draft is kept");
+    await author.fill("#tf-title", "Черновик гостя");
+    await author.click("[data-send]");
+    await author.waitForSelector(".modal [data-form=signin]");
+    assert((await author.textContent("#tale-form [data-error]")).includes("войдите"), "asks to sign in");
+    await author.keyboard.press("Escape");
+    await author.reload();
+    await author.waitForSelector("#tale-form:not([hidden])");
+    assert((await author.inputValue("#tf-title")) === "Черновик гостя", "the draft survives a reload");
+    await author.click("[data-clear]");
+    assert((await author.inputValue("#tf-title")) === "", "draft cleared");
+    await author.goto(BASE + "write.html#edit-AAAAAAAAAAAAAAAAAAAA");
+    await author.waitForSelector("[data-gate] .c-gate [data-act=signin]");
+    assert(await author.isHidden("#tale-form"), "an edit needs signing in first");
     assert(!(await author.$("#mine")), "my stories live on add.html");
     await author.goto(BASE + "add.html?place=abbey");
     await author.waitForURL(/write\.html\?place=abbey$/);

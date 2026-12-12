@@ -821,6 +821,88 @@ await seed();
   await t("another reader cannot show someone's passport", () => assertFails(updateDoc(doc(db("bob"), "users", "alice"), { showStamps: true })));
 }
 
+// ---------- club topics and reply notices ----------
+{
+  await seed();
+  const TOPIC = "TopicOneCcccccccccccc".slice(0, 20);
+  await env.withSecurityRulesDisabled(async (c) => {
+    const s = c.firestore();
+    await setDoc(doc(s, "topics", TOPIC), { club: "epic", title: "С чего начать?", text: "Посоветуйте", uid: "alice", name: "Алиса", avatar: "sigil-1", photoURL: null, createdAt: longAgo, lastAt: longAgo, count: 0, pinned: false, hidden: false, deleted: false });
+    await setDoc(doc(s, "topics", "HiddenTopicDdddddddd"), { club: "epic", title: "Скрытая", text: "x", uid: "bob", name: "Боб", avatar: "sigil-1", photoURL: null, createdAt: longAgo, lastAt: longAgo, count: 0, pinned: false, hidden: true, deleted: false });
+    await setDoc(doc(s, "tales", "TaleOneEeeeeeeeeeeee"), { uid: "bob", title: "Сказка Боба" });
+  });
+  const topic = (uid, name, extra = {}) => ({ club: "epic", title: "Любимые саги", text: "Какие ваши?", uid, name, avatar: "sigil-1", photoURL: null, createdAt: serverTimestamp(), lastAt: serverTimestamp(), count: 0, pinned: false, hidden: false, deleted: false, ...extra });
+  function open(d, uid, data, id = autoId()) {
+    const b = writeBatch(d);
+    b.set(doc(d, "topics", id), data);
+    b.update(doc(d, "users", uid), { lastTopicAt: serverTimestamp() });
+    return b.commit();
+  }
+  function replyIn(d, uid, data, bump = true, id = autoId()) {
+    const b = writeBatch(d);
+    b.set(doc(d, "comments", id), data);
+    b.update(doc(d, "users", uid), { lastCommentAt: serverTimestamp() });
+    if (bump) b.update(doc(d, "topics", data.thread.slice(6)), { lastAt: serverTimestamp(), count: (bump === true ? 1 : bump) });
+    return b.commit();
+  }
+  await t("anyone reads topics", () => assertSucceeds(getDocs(query(collection(anon, "topics"), where("club", "==", "epic")))));
+  await t("verified reader opens a topic", () => assertSucceeds(open(db("bob"), "bob", topic("bob", "Боб"))));
+  await t("a second topic within a minute denied", () => assertFails(open(db("bob"), "bob", topic("bob", "Боб"))));
+  await t("a topic without the profile stamp denied", () => assertFails(setDoc(doc(db("fresh"), "topics", autoId()), topic("fresh", "Новичок"))));
+  await t("unverified cannot open a topic", () => assertFails(open(db("fresh", false), "fresh", topic("fresh", "Новичок"))));
+  await t("banned cannot open a topic", () => assertFails(open(db("evil"), "evil", topic("evil", "Злодей"))));
+  await t("unknown club denied", () => assertFails(open(db("fresh"), "fresh", topic("fresh", "Новичок", { club: "admin" }))));
+  await t("short title denied", () => assertFails(open(db("fresh"), "fresh", topic("fresh", "Новичок", { title: "Hi" }))));
+  await t("a pre-pinned topic denied", () => assertFails(open(db("fresh"), "fresh", topic("fresh", "Новичок", { pinned: true }))));
+  await t("a topic with a count denied", () => assertFails(open(db("fresh"), "fresh", topic("fresh", "Новичок", { count: 5 }))));
+  await t("spoofed author denied", () => assertFails(open(db("fresh"), "fresh", topic("alice", "Алиса"))));
+  await t("reply in a topic moves it on", () => assertSucceeds(replyIn(db("fresh"), "fresh", comment("fresh", "Новичок", { thread: "topic-" + TOPIC, to: "alice" }))));
+  await t("reply count must go up by one", async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "bob"), { lastCommentAt: longAgo }));
+    await assertFails(replyIn(db("bob"), "bob", comment("bob", "Боб", { thread: "topic-" + TOPIC, to: "alice" }), 5));
+  });
+  await t("moving a topic without a comment denied", () => assertFails(updateDoc(doc(db("bob"), "topics", TOPIC), { lastAt: serverTimestamp(), count: 2 })));
+  await t("no replies in a hidden topic", () => assertFails(replyIn(db("bob"), "bob", comment("bob", "Боб", { thread: "topic-HiddenTopicDdddddddd" }), false)));
+  await t("no replies in a missing topic", () => assertFails(replyIn(db("bob"), "bob", comment("bob", "Боб", { thread: "topic-NoSuchTopicFfffffff" }), false)));
+  await t("the author edits the topic", () => assertSucceeds(updateDoc(doc(db("alice"), "topics", TOPIC), { title: "С чего начать эпику?", text: "Посоветуйте книгу", editedAt: serverTimestamp() })));
+  await t("someone else cannot edit it", () => assertFails(updateDoc(doc(db("bob"), "topics", TOPIC), { title: "Взлом", editedAt: serverTimestamp() })));
+  await t("a reader cannot pin", () => assertFails(updateDoc(doc(db("alice"), "topics", TOPIC), { pinned: true })));
+  await t("a moderator pins and hides", async () => {
+    await assertSucceeds(updateDoc(doc(db("mod"), "topics", TOPIC), { pinned: true }));
+    await assertSucceeds(updateDoc(doc(db("mod"), "topics", TOPIC), { hidden: true }));
+    await assertSucceeds(updateDoc(doc(db("mod"), "topics", TOPIC), { hidden: false }));
+  });
+  await t("a moderator cannot rewrite a topic", () => assertFails(updateDoc(doc(db("mod"), "topics", TOPIC), { title: "Другое" })));
+  await t("the author deletes the topic (text wiped)", () => assertSucceeds(updateDoc(doc(db("alice"), "topics", TOPIC), { deleted: true, title: "", text: "" })));
+  await t("no replies in a deleted topic", async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "bob"), { lastCommentAt: longAgo }));
+    await assertFails(replyIn(db("bob"), "bob", comment("bob", "Боб", { thread: "topic-" + TOPIC })));
+  });
+  await t("only a moderator removes a topic", async () => {
+    await assertFails(deleteDoc(doc(db("alice"), "topics", TOPIC)));
+    await assertSucceeds(deleteDoc(doc(db("mod"), "topics", TOPIC)));
+  });
+  // whom a comment notifies
+  await seed();
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "tales", "TaleOneEeeeeeeeeeeee"), { uid: "bob", title: "Сказка Боба" }));
+  await t("a reply notifies the comment's author", () => assertSucceeds(post(db("bob"), "bob", comment("bob", "Боб", { parent: "CommentOneAaaaaaaaaa", to: "alice" }))));
+  await t("a reply cannot notify someone else", () => assertFails(post(db("fresh"), "fresh", comment("fresh", "Новичок", { parent: "CommentOneAaaaaaaaaa", to: "mod" }))));
+  await t("a comment on a reader's story notifies its author", () => assertSucceeds(post(db("fresh"), "fresh", comment("fresh", "Новичок", { thread: "tale-TaleOneEeeeeeeeeeeee", to: "bob" }))));
+  await t("nobody to notify under a classic story", () => assertFails(post(db("alice"), "alice", comment("alice", "Алиса", { to: "bob" }))));
+  await t("one cannot notify oneself", async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "bob"), { lastCommentAt: longAgo }));
+    await assertFails(post(db("bob"), "bob", comment("bob", "Боб", { thread: "tale-TaleOneEeeeeeeeeeeee", to: "bob" })));
+  });
+  await t("the reader keeps until when replies are read", () => assertSucceeds(setDoc(doc(db("alice"), "seen", "alice"), { rejected: [], tales: {}, replies: Date.now() })));
+  await t("replies-read must be a number", () => assertFails(setDoc(doc(db("alice"), "seen", "alice"), { rejected: [], tales: {}, replies: "now" })));
+  await t("anyone finds the replies to a reader (they are public comments)", () => assertSucceeds(getDocs(query(collection(anon, "comments"), where("to", "==", "alice")))));
+  await t("profile delete waits a minute after a topic", async () => {
+    const d = db("fresh");
+    await assertSucceeds(open(d, "fresh", topic("fresh", "Новичок")));
+    await assertFails(deleteDoc(doc(d, "users", "fresh")));
+  });
+}
+
 // one name, one reader (Dec 2026): names/{key}
 await seed();
 {

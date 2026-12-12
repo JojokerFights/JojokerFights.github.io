@@ -402,6 +402,23 @@ a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
 .pager .t { font: 700 1.15rem/1.2 var(--display); }
 .pager .next { text-align: end; }
 @media (max-width: 560px) { .pager { grid-template-columns: 1fr; } }
+/* Phone: the story text starts on the first screen (a lower cover, one row of tools, icons without words) */
+@media (max-width: 600px) {
+  .reader-cover { height: 120px; }
+  .reader-head { padding-top: 14px; }
+  .back { margin-bottom: 8px; font-size: .9rem; }
+  .reader h1 { font-size: 2rem; margin: 8px 0 10px; }
+  .reader .meta { font-size: .88rem; gap: 4px 14px; }
+  .tools { flex-wrap: nowrap; gap: 6px; margin-top: 12px; padding-block: 8px; }
+  .tools .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .tools .to-comments, .tools .copy { min-height: 42px; min-width: 42px; padding: 0 12px; }
+  .tools .to-comments { margin-inline-start: auto; }
+  .tools .copy { margin-inline-start: 0; }
+  .tools .to-comments > span, .tools .copy > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .tools .copy-status { flex-basis: auto; position: absolute; inset-inline-end: 0; margin-top: 52px; }
+  .tools { position: relative; }
+  .story-text { margin-top: 18px; }
+}
 
 /* ---------- Footer ---------- */
 .site-footer { margin-top: clamp(32px, 6vw, 72px); }
@@ -437,7 +454,7 @@ a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
 
 /* ---------- Accounts and comments (community.js) ---------- */
 .thread { margin-top: 24px; }
-.account { display: flex; align-items: center; min-height: 42px; }
+.account { display: flex; align-items: center; gap: 6px; min-height: 42px; }
 .account:empty { min-width: 42px; }
 .account-signin { min-height: 40px; padding: 0 16px; font-size: .92rem; }
 .account-btn { position: relative; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); cursor: pointer; }
@@ -900,3 +917,47 @@ a.place-tag:hover { border-color: var(--forest); }
 .faq-item[open] summary { border-bottom: 1px solid var(--line); }
 .faq-item p { margin: 0; padding: 14px 18px 16px; line-height: 1.6; }
 .faq-more { margin-top: 32px; }
+.submit-gate:not([hidden]) + .tale-form { margin-top: 20px; }
+
+/* ---------- The bell: replies to the reader ---------- */
+.bell-btn { position: relative; width: 42px; height: 42px; border-radius: 50%; }
+.bell-badge { position: absolute; top: -4px; inset-inline-end: -6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; border: 2px solid var(--bg); background: var(--danger); color: #fff; font: 700 .68rem/15px var(--text); text-align: center; }
+.bell-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 4px; max-height: 60vh; overflow-y: auto; }
+.bell-item { display: grid; grid-template-columns: 34px 1fr; gap: 10px; padding: 10px; border-radius: 10px; }
+.bell-item.is-new { background: var(--mist); }
+.bell-item .avatar { width: 34px; height: 34px; }
+.bell-item p { margin: 0; }
+.bell-head { font-size: .92rem; }
+.bell-text { color: var(--ink); margin: 2px 0 !important; overflow-wrap: anywhere; }
+.bell-where { font-size: .85rem; color: var(--muted); }
+@media (max-width: 600px) { .account { gap: 4px; } .bell-btn { width: 38px; height: 38px; } }
+
+/* ---------- Club topics (club.html#club-<id>) and one topic (club.html#topic-<id>) ---------- */
+[data-club]:not(.is-topic) .topic-only, [data-club].is-topic .club-only { display: none !important; }
+[data-club].topic-closed .c-new { display: none; }
+.club-topics-box { margin-top: 8px; }
+.club-topics-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.club-topics-head .club-sub { margin-bottom: 0; }
+.club-topics-head .btn { margin-top: 36px; }
+.topic-list { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.topic-item { padding: 14px 4px; border-bottom: 1px solid var(--line); }
+.topic-item.is-hidden { opacity: .6; }
+.topic-link { font: 600 1.12rem/1.35 var(--display); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.topic-link:hover { text-decoration: underline; }
+.topic-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: .85rem; color: var(--muted); }
+.topic-flag { display: inline-block; vertical-align: middle; padding: 1px 8px; border-radius: 999px; background: var(--mist); color: var(--glow-ink); font: 600 .72rem/1.6 var(--text); }
+.topic-flag-hidden { color: var(--danger); }
+.topic-form { margin-top: 14px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.topic-form textarea { width: 100%; }
+.topic-view { padding-top: 28px; }
+.topic-view h1 { font-size: clamp(1.9rem, 4.5vw, 2.8rem); margin: 10px 0 16px; overflow-wrap: anywhere; }
+.topic-author { display: flex; align-items: center; gap: 10px; }
+.topic-author .avatar { width: 38px; height: 38px; }
+.topic-author .author { display: block; font-weight: 500; }
+.topic-author .author a { color: inherit; }
+.topic-when { display: block; font-size: .85rem; color: var(--muted); }
+.topic-text { margin-top: 18px; font: 400 1.08rem/1.7 var(--read); overflow-wrap: anywhere; }
+.topic-text p { margin: 0 0 .9em; }
+.topic-actions { margin-top: 10px; }
+.topic-note { padding: 8px 12px; border-radius: 10px; background: var(--mist); color: var(--danger); font-size: .9rem; }
+.c-more { list-style: none; text-align: center; padding: 14px 0; }

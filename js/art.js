@@ -176,6 +176,25 @@
     dark: { sky: ["#110c18", "#4a3252"], orb: "#ddd2e3", land: ["#2c2036", "#1b1424", "#0d0912"] },
     myth: { sky: ["#0a1d27", "#2f7378"], orb: "#e6f3ef", land: ["#1d4b53", "#12333a", "#081b20"] }
   };
+  /* Extra skies for each genre: a story picks one of PAL + VARIANTS by its seed, so cards of one
+     genre that stand side by side do not repeat (dawn, dusk, night, a red or a cold moon). */
+  var VARIANTS = {
+    epic: [{ sky: ["#1d1a33", "#b4583e"], orb: "#ffd9a0", land: ["#55304a", "#36203a", "#1c1120"] },
+      { sky: ["#3a2a1c", "#e3a64e"], orb: "#fff1c4", land: ["#7a5530", "#4c3320", "#271a10"] }],
+    fairy: [{ sky: ["#1f1638", "#7b5f9e"], orb: "#fbe7c6", land: ["#45406b", "#2c2a4a", "#16152a"] },
+      { sky: ["#0f2a2a", "#4f8a74"], orb: "#f4f1d0", land: ["#2c5a4c", "#1d3e35", "#0f221d"] }],
+    dark: [{ sky: ["#170a0d", "#5e2430"], orb: "#e9a08e", land: ["#3a1c24", "#251218", "#12080b"] },
+      { sky: ["#0b1118", "#34495a"], orb: "#d8e4ec", land: ["#22303c", "#151f28", "#0a1015"] }],
+    myth: [{ sky: ["#101634", "#4b5ba0"], orb: "#e8ecff", land: ["#2c3768", "#1c2448", "#0e1228"] },
+      { sky: ["#1e1a10", "#8a7a3e"], orb: "#fff4cf", land: ["#4f4a2c", "#34301c", "#1a180e"] }]
+  };
+  /* Spreads neighbouring seeds (101, 102, …) far apart: the generator's first numbers for close seeds are close too. */
+  function mix(seed) {
+    var h = Math.imul(Math.abs(Math.floor(seed)) + 1, 2654435761);
+    h = Math.imul(h ^ (h >>> 15), 2246822519);
+    h = Math.imul(h ^ (h >>> 13), 3266489917);
+    return (h ^ (h >>> 16)) >>> 0;
+  }
   var uid = 0;
 
   function landmark(genre, x, y, u, fill) {
@@ -204,11 +223,15 @@
 
   function cover(genre, seed, W, H) {
     W = W || 400; H = H || 220;
-    var pal = PAL[genre] || PAL.epic, r = rng(seed * 97 + W), u = H / 220, id = "jj" + (++uid), s = "", i;
+    var h = mix(seed), all = [PAL[genre] || PAL.epic].concat(VARIANTS[genre] || VARIANTS.epic);
+    var pal = all[Math.abs(Math.floor(seed)) % all.length], flip = (h >>> 4) & 1, r = rng(h % 2147483000 + W), u = H / 220, id = "jj" + (++uid), s = "", i;
+    r(); r();
+    // mirrored covers keep the sun or moon and the landmark on the other side
+    function X(v) { return flip ? W - v : v; }
     s += '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">';
     s += '<defs><linearGradient id="' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + pal.sky[0] + '"/><stop offset="1" stop-color="' + pal.sky[1] + '"/></linearGradient>';
     if (genre === "dark") {
-      s += '<mask id="' + id + 'm"><rect width="' + W + '" height="' + H + '" fill="#fff"/><circle cx="' + n(W * 0.78 + 9 * u) + '" cy="' + n(H * 0.22 - 5 * u) + '" r="' + n(18 * u) + '" fill="#000"/></mask>';
+      s += '<mask id="' + id + 'm"><rect width="' + W + '" height="' + H + '" fill="#fff"/><circle cx="' + n(X(W * 0.78) + (flip ? -9 : 9) * u) + '" cy="' + n(H * 0.22 - 5 * u) + '" r="' + n(18 * u) + '" fill="#000"/></mask>';
     }
     // haze over the horizon: the same mist as the castle scene
     s += '<linearGradient id="' + id + 'h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3e9f0" stop-opacity="0"/>' +
@@ -226,13 +249,13 @@
       s += "</g>";
     }
     if (genre === "epic") {
-      s += '<circle cx="' + n(W * 0.74) + '" cy="' + n(H * 0.6) + '" r="' + n(52 * u) + '" fill="' + pal.orb + '" opacity=".18"/>';
-      s += '<circle cx="' + n(W * 0.74) + '" cy="' + n(H * 0.6) + '" r="' + n(30 * u) + '" fill="' + pal.orb + '"/>';
+      s += '<circle cx="' + n(X(W * 0.74)) + '" cy="' + n(H * 0.6) + '" r="' + n(52 * u) + '" fill="' + pal.orb + '" opacity=".18"/>';
+      s += '<circle cx="' + n(X(W * 0.74)) + '" cy="' + n(H * 0.6) + '" r="' + n(30 * u) + '" fill="' + pal.orb + '"/>';
     } else if (genre === "fairy") {
-      s += '<circle cx="' + n(W * 0.78) + '" cy="' + n(H * 0.24) + '" r="' + n(34 * u) + '" fill="' + pal.orb + '" opacity=".12"/>';
-      s += '<circle cx="' + n(W * 0.78) + '" cy="' + n(H * 0.24) + '" r="' + n(19 * u) + '" fill="' + pal.orb + '"/>';
+      s += '<circle cx="' + n(X(W * 0.78)) + '" cy="' + n(H * 0.24) + '" r="' + n(34 * u) + '" fill="' + pal.orb + '" opacity=".12"/>';
+      s += '<circle cx="' + n(X(W * 0.78)) + '" cy="' + n(H * 0.24) + '" r="' + n(19 * u) + '" fill="' + pal.orb + '"/>';
     } else if (genre === "dark") {
-      s += '<circle cx="' + n(W * 0.78) + '" cy="' + n(H * 0.22) + '" r="' + n(17 * u) + '" fill="' + pal.orb + '" mask="url(#' + id + 'm)"/>';
+      s += '<circle cx="' + n(X(W * 0.78)) + '" cy="' + n(H * 0.22) + '" r="' + n(17 * u) + '" fill="' + pal.orb + '" mask="url(#' + id + 'm)"/>';
     } else {
       ["#8fe6c4", "#5fc7b0", "#b6f0dc"].forEach(function (c, k) {
         var y0 = H * (0.16 + k * 0.1), d = "M" + -20 + " " + n(y0);
@@ -247,8 +270,9 @@
       var base = H * (0.6 + k * 0.13), amp = H * (0.11 - k * 0.03), pts = [], step = W * 1.2 / 5;
       for (i = 0; i < 6; i++) pts.push([-W * 0.1 + i * step, base + (r() - 0.5) * 2 * amp]);
       if (k === 1) {
-        pts[2][1] = pts[3][1] = base - amp * 0.7;
-        mark = [(pts[2][0] + pts[3][0]) / 2, base - amp * 0.7 + 2 * u, fill];
+        var at = 1 + (h >>> 5) % 3;
+        pts[at][1] = pts[at + 1][1] = base - amp * 0.7;
+        mark = [(pts[at][0] + pts[at + 1][0]) / 2, base - amp * 0.7 + 2 * u, fill];
       }
       s += '<path d="' + ridge(pts, H + 2) + '" fill="' + fill + '"/>';
       if (k === 1) s += landmark(genre, mark[0], mark[1], u, fill);
