@@ -1,4 +1,4 @@
-// End-to-end check of bookmarks, "continue reading" and following authors.
+// End-to-end check of bookmarks, "continue reading", following authors, and chapters and formatting in stories.
 // Run from tests/: npm run test:shelf
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
@@ -253,6 +253,67 @@ try {
     await shot(boris, "shelf-05-bell");
     await boris.keyboard.press("Escape");
   });
+  /* ---------- Chapters and formatting ---------- */
+  const TALE3 = "TaleOfAnnaChapters03";
+  await check("a story with chapters gets a table of contents, quotes, breaks and safe inline marks", async () => {
+    const body = ["## Глава первая", "Жила-была **смелая** девочка и *тихий* кот. " + "Слова ".repeat(40), "> Письмо из-за моря.", "> Вторая строка письма.", "* * *",
+      "Текст <img src=x onerror=alert(1)> и *курсив <b>не тег</b>*.", "## Глава вторая", "Конец ".repeat(400), "## Глава третья", "Эпилог."].join("\n");
+    const at = new Date(Date.now() - 1800e3);
+    await put("tales/" + TALE3, Object.assign(tale("Сказка с главами", at), { body }));
+    await boris.goto(BASE + "story.html#tale-" + TALE3);
+    await boris.waitForSelector("[data-toc]:not([hidden]) [data-go-chapter='2']", { timeout: 15000 });
+    assert(await boris.locator("[data-toc] li").count() === 3, "three chapters");
+    assert((await boris.innerText("[data-toc] li:first-child")).trim() === "Глава первая", "chapter title");
+    assert(await boris.locator("[data-text] strong:text('смелая')").count() === 1, "bold");
+    assert(await boris.locator("[data-text] em:text('тихий')").count() === 1, "italic");
+    assert(await boris.locator("[data-text] blockquote p").count() === 2, "a quote of two lines");
+    assert(await boris.locator("[data-text] hr.story-break").count() === 1, "scene break");
+    assert(await boris.locator("[data-text] img, [data-text] b").count() === 0, "no HTML from the text");
+    assert((await boris.innerText("[data-text]")).includes("<img src=x"), "tags shown as text");
+    await shot(boris, "format-01-toc");
+    await boris.evaluate(() => window.scrollBy(0, 560));
+    await shot(boris, "format-03-text");
+    await boris.click("[data-go-chapter='2']");
+    await until(async () => boris.evaluate(() => { const r = document.querySelector("[data-chapter='2']").getBoundingClientRect(); return r.top >= 0 && r.top < 200; }), "scrolled to chapter 3");
+    await boris.goto(BASE + "story.html#tale-" + TALE);
+    await boris.waitForSelector("[data-reader] h1:text('Сказка Анны')");
+    assert(await boris.isHidden("[data-toc]"), "no contents for a story without chapters");
+    await boris.goto(BASE + "story.html#story-102");
+    await boris.waitForSelector("[data-text] hr.story-break", { timeout: 15000 });
+  });
+  await check("the form's buttons type the markup and the preview shows it", async () => {
+    await anna.goto(BASE + "write.html");
+    await anna.waitForSelector("#tf-body:not([disabled])", { timeout: 15000 });
+    await anna.evaluate(() => localStorage.removeItem("jojo-tale-draft"));
+    await anna.fill("#tf-body", "");
+    await anna.click("[data-fmt=chapter]");
+    await anna.keyboard.type("Жили-были старик со старухой.");
+    // select "старик" and make it bold, then the same word italic with Ctrl+I after undoing bold
+    await anna.evaluate(() => { const f = document.querySelector("#tf-body"); const i = f.value.indexOf("старик"); f.setSelectionRange(i, i + 6); });
+    await anna.click("[data-fmt=bold]");
+    let v = await anna.inputValue("#tf-body");
+    assert(v === "## Глава 1\nЖили-были **старик** со старухой.", "bold: " + JSON.stringify(v));
+    await anna.click("[data-fmt=bold]");
+    v = await anna.inputValue("#tf-body");
+    assert(v === "## Глава 1\nЖили-были старик со старухой.", "bold undone: " + JSON.stringify(v));
+    await anna.press("#tf-body", "Control+i");
+    v = await anna.inputValue("#tf-body");
+    assert(v.includes("*старик*"), "italic: " + JSON.stringify(v));
+    await anna.evaluate(() => { const f = document.querySelector("#tf-body"); f.setSelectionRange(f.value.length, f.value.length); });
+    await anna.click("[data-fmt=break]");
+    await anna.keyboard.type("Другая сцена.");
+    await anna.click("[data-fmt=quote]");
+    v = await anna.inputValue("#tf-body");
+    assert(/\n\* \* \*\n> Другая сцена\.$/.test(v), "break and quote: " + JSON.stringify(v));
+    await anna.click("[data-preview-open]");
+    await anna.waitForSelector("[data-preview-body] .story-chapter:text('Глава 1')");
+    assert(await anna.locator("[data-preview-body] em:text('старик')").count() === 1, "italic in the preview");
+    assert(await anna.locator("[data-preview-body] blockquote").count() === 1, "quote in the preview");
+    await anna.locator(".fmt-bar").scrollIntoViewIfNeeded();
+    await anna.click(".fmt-help summary");
+    await shot(anna, "format-02-form");
+  });
+
   await check("unfollowing works and the bookmark fits the phone", async () => {
     await boris.goto(BASE + "profile.html#" + annaUid);
     await boris.click(`.profile-follow [data-follow='${annaUid}']`);
