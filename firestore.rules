@@ -4,6 +4,7 @@ rules_version = '2';
 // Paste into Firebase console → Firestore Database → Rules → Publish.
 //
 // Collections
+//   names/{key}         uid: who uses a name (the key ignores case), so no two readers share one
 //   users/{uid}         public profile: name, avatar, photoURL, showStamps (the passport on the
 //                       profile page, off unless the reader turns it on); lastCommentAt and lastSubmitAt for
 //                       the rate limits; sends + sendsFrom count story sends in 24 hours
@@ -74,10 +75,29 @@ service cloud.firestore {
     function validName(n) { return n is string && n.size() >= 2 && n.size() <= 40 && n.trim() == n; }
     // A name a reader picks (new profile or a rename): no invisible or direction-changing
     // characters, and nothing that passes for the site or its team (the team may use it).
-    // The same check is in js/community.js (NAME_BAD, NAME_RESERVED).
+    // It has a letter or a digit (and is not "__…__"), so it can name a document in names/.
+    // The same check is in js/community.js (NAME_BAD, NAME_RESERVED, NAME_LETTER).
     function freshName(n) {
-      return !n.matches('.*[\\x{0000}-\\x{001F}\\x{007F}-\\x{009F}\\x{00AD}\\x{061C}\\x{180E}\\x{200B}-\\x{200F}\\x{202A}-\\x{202E}\\x{2060}-\\x{206F}\\x{FEFF}].*')
+      return n.matches('.*[\\p{L}\\p{N}].*') && !n.matches('__.*__')
+        && !n.matches('.*[\\x{0000}-\\x{001F}\\x{007F}-\\x{009F}\\x{00AD}\\x{061C}\\x{180E}\\x{200B}-\\x{200F}\\x{202A}-\\x{202E}\\x{2060}-\\x{206F}\\x{FEFF}].*')
         && (isAdmin() || !n.matches('(?i).*(jojo|admin|moderator|модератор|администр|support|поддержк).*'));
+    }
+    // One name, one reader: names/{key} holds the uid that uses the name. The key ignores
+    // case, "ё"/"е" and repeated spaces, so "Вера", "вера" and "ВЕРА" are one name.
+    // The same key is made by nameKey() in js/community.js.
+    // lower() changes only Latin letters (in the emulator at least), so Cyrillic capitals
+    // are lowered one by one; then ё/Ё → е, repeated spaces → one, / → ∕.
+    function nameKey(n) {
+      return n.lower()
+        .replace('А', 'а').replace('Б', 'б').replace('В', 'в').replace('Г', 'г').replace('Д', 'д').replace('Е', 'е').replace('Ж', 'ж').replace('З', 'з')
+        .replace('И', 'и').replace('Й', 'й').replace('К', 'к').replace('Л', 'л').replace('М', 'м').replace('Н', 'н').replace('О', 'о').replace('П', 'п')
+        .replace('Р', 'р').replace('С', 'с').replace('Т', 'т').replace('У', 'у').replace('Ф', 'ф').replace('Х', 'х').replace('Ц', 'ц').replace('Ч', 'ч')
+        .replace('Ш', 'ш').replace('Щ', 'щ').replace('Ъ', 'ъ').replace('Ы', 'ы').replace('Ь', 'ь').replace('Э', 'э').replace('Ю', 'ю').replace('Я', 'я')
+        .replace('[ёЁ]', 'е').replace('\\s+', ' ').replace('/', '∕');
+    }
+    function namePath(k) { return /databases/$(database)/documents/names/$(k); }
+    function nameHeld(n) {
+      return existsAfter(namePath(nameKey(n))) && getAfter(namePath(nameKey(n))).data.uid == me();
     }
     function validAvatar(a) { return a in ['sigil-0', 'sigil-1', 'sigil-2', 'sigil-3', 'sigil-4', 'sigil-5', 'sigil-6', 'sigil-7', 'photo']; }
     function validPhoto(p) { return p == null || (p is string && p.matches('^https://lh[0-9]\\.googleusercontent\\.com/.{1,500}$')); }
@@ -155,6 +175,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['name', 'avatar', 'photoURL', 'createdAt', 'lastCommentAt', 'lastSubmitAt', 'lastTopicAt'])
         && request.resource.data.keys().hasAll(['name', 'avatar', 'photoURL', 'createdAt'])
         && validName(request.resource.data.name) && freshName(request.resource.data.name)
+        && nameHeld(request.resource.data.name)
         && validAvatar(request.resource.data.avatar)
         && validPhoto(request.resource.data.photoURL)
         && (request.resource.data.avatar != 'photo' || request.resource.data.photoURL != null)
@@ -167,7 +188,7 @@ service cloud.firestore {
         && request.resource.data.get('showStamps', false) is bool
         && (!changed().hasAny(['sends', 'sendsFrom']) || sendCounted(resource.data, request.resource.data))
         && validName(request.resource.data.name)
-        && (!('name' in changed()) || freshName(request.resource.data.name))
+        && (!('name' in changed()) || (freshName(request.resource.data.name) && nameHeld(request.resource.data.name)))
         && validAvatar(request.resource.data.avatar)
         && validPhoto(request.resource.data.photoURL)
         && (request.resource.data.avatar != 'photo' || request.resource.data.photoURL != null)
@@ -183,6 +204,27 @@ service cloud.firestore {
         && (!('lastSubmitAt' in d) || request.time > d.lastSubmitAt + duration.value(60, 's'))
         && (!('sendsFrom' in d) || request.time > d.sendsFrom + duration.value(24, 'h'))
         && (!('lastTopicAt' in d) || request.time > d.lastTopicAt + duration.value(60, 's'));
+    }
+
+    // ---------- Names: one name, one reader ----------
+    // A reader takes a name together with their profile (sign-up or a rename) and lets the
+    // old one go in the same batch. The team gives a name used by several readers from
+    // before this rule to the one who registered first (the "Readers" panel does it).
+    // Anyone may ask whether a name is taken; nobody lists them.
+    match /names/{key} {
+      allow get: if true;
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid is string
+        && ((request.resource.data.uid == me() && existsAfter(userPath(me()))
+            && key == nameKey(getAfter(userPath(me())).data.name))
+          || (isAdmin() && exists(userPath(request.resource.data.uid))
+            && key == nameKey(get(userPath(request.resource.data.uid)).data.name)));
+      // goes when its reader renames or leaves (or, for the team, has already done so)
+      allow delete: if signedIn()
+        && ((resource.data.uid == me()
+            && (!existsAfter(userPath(me())) || nameKey(getAfter(userPath(me())).data.name) != key))
+          || (isAdmin() && (!exists(userPath(resource.data.uid))
+            || nameKey(get(userPath(resource.data.uid)).data.name) != key)));
     }
 
     // ---------- Comments ----------

@@ -235,7 +235,7 @@ const profile = {
 /* ---------- The team's "Readers" panel (add.html#users) ---------- */
 
 const PAGE = 50;
-const FILTERS = ["all", "team", "writers", "sanctioned"];
+const FILTERS = ["all", "team", "writers", "sanctioned", "dupes"];
 
 const panel = {
   filter: "all",
@@ -288,6 +288,7 @@ const panel = {
       this.started = true;
       this.count();
       this.load();
+      this.claimNames();
       if (this.q && location.hash === "#users") setTimeout(() => this.section.scrollIntoView(), 0);
     }
     this.render();
@@ -299,6 +300,34 @@ const panel = {
     if (!get) return;
     try { this.total = (await get(F.collection(db, "users"))).data().count; } catch (e) { this.total = null; }
     this.render();
+  },
+
+  /* Names from before names/ (one name, one reader): every name gets its holder, the
+     reader who registered first with it. Once a visit; one read per name. */
+  async everyone() {
+    const { F, db } = C;
+    const snap = await F.getDocs(F.query(F.collection(db, "users"), F.orderBy("createdAt"), F.limit(2000)));
+    return snap.docs.map((d) => Object.assign({ uid: d.id }, d.data({ serverTimestamps: "estimate" })));
+  },
+  async claimNames() {
+    const { F, db } = C;
+    this.claims = this.claims || {};
+    try {
+      if (sessionStorage.getItem("jojo-names-claimed") === C.me.user.uid) return;
+    } catch (e) { /* storage off */ }
+    try {
+      const all = await this.everyone();
+      const first = {};
+      all.forEach((u) => { const k = C.nameKey(u.name || ""); if (u.name && !first[k]) first[k] = u.uid; });
+      for (const k of Object.keys(first)) {
+        const snap = await F.getDoc(F.doc(db, "names", k));
+        if (snap.exists()) { this.claims[k] = snap.data().uid; continue; }
+        try { await F.setDoc(F.doc(db, "names", k), { uid: first[k] }); this.claims[k] = first[k]; }
+        catch (e) { console.warn("[people] name", k, e); }
+      }
+      try { sessionStorage.setItem("jojo-names-claimed", C.me.user.uid); } catch (e) { /* storage off */ }
+    } catch (e) { console.warn("[people] names", e); }
+    if (this.filter === "dupes") this.load(); else this.render();
   },
 
   async byIds(ids) {
@@ -333,6 +362,18 @@ const panel = {
         rows = await this.byIds(Object.keys(C.team() || C.roles.team || {}));
       } else if (this.filter === "writers") {
         rows = await this.byIds([...(C.roles.writers || [])]);
+      } else if (this.filter === "dupes") {
+        // readers sharing a name (from before names/): the holder first, then the others
+        const all = await this.everyone();
+        const groups = {};
+        all.forEach((u) => { const k = C.nameKey(u.name || ""); (groups[k] = groups[k] || []).push(u); });
+        const keys = Object.keys(groups).filter((k) => groups[k].length > 1);
+        for (const k of keys) {
+          if (!(k in (this.claims || {}))) {
+            try { const snap = await F.getDoc(F.doc(db, "names", k)); this.claims = this.claims || {}; this.claims[k] = snap.exists() ? snap.data().uid : null; } catch (e) { /* unknown */ }
+          }
+        }
+        rows = keys.sort().flatMap((k) => groups[k]);
       } else if (this.filter === "sanctioned") {
         const ids = Object.keys(C.bans()).filter((uid) => C.isBanned(uid)).concat(Object.keys(C.mutes()).filter((uid) => C.isMuted(uid)));
         rows = await this.byIds(ids);
@@ -459,6 +500,9 @@ const panel = {
     if (r.createdAt) sub.push(sinceText(r.createdAt));
     sub.push(C.plural("profile.storiesN", stories));
     const flags = [];
+    const holder = this.filter === "dupes" && this.claims ? this.claims[C.nameKey(r.name || "")] : undefined;
+    if (holder && holder !== r.uid) flags.push(t("users.nameElse"));
+    if (holder && holder === r.uid) sub.push(t("users.nameHolder"));
     if (C.isBanned(r.uid)) flags.push(t("users.banned") + " · " + C.untilText(C.bans()[r.uid]));
     if (C.isMuted(r.uid)) flags.push(t("users.muted") + " · " + C.untilText(C.mutes()[r.uid]));
     const b = (act, key) => '<button class="c-act c-mod" type="button" data-u="' + act + '" data-uid="' + esc(r.uid) + '">' + esc(t(key)) + "</button>";
@@ -492,7 +536,7 @@ const panel = {
     let list;
     if (!this.rows) list = '<p class="lede">…</p>';
     else if (this.error) list = '<p class="form-error">' + esc(this.error) + "</p>";
-    else if (!this.rows.length) list = '<p class="lede">' + esc(t(this.q ? "users.notFound" : "users.empty")) + "</p>";
+    else if (!this.rows.length) list = '<p class="lede">' + esc(t(this.q ? "users.notFound" : this.filter === "dupes" ? "users.emptyDupes" : "users.empty")) + "</p>";
     else {
       list = (this.q ? '<p class="form-note">' + esc(t("users.found", { q: this.q })) + "</p>" : "") +
         '<ul class="user-list">' + this.rows.map((r) => this.rowHTML(r)).join("") + "</ul>" +

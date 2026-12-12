@@ -34,6 +34,20 @@ const sanction = (by, extra = {}) => ({ by, at: serverTimestamp(), name: "Кто
 function comment(uid, name, extra = {}) {
   return { thread: "story-1", parent: null, uid, name, avatar: "sigil-1", photoURL: null, text: "Привет!", createdAt: serverTimestamp(), likedBy: [], hidden: false, deleted: false, ...extra };
 }
+// one name, one reader: a profile or a rename takes the name in names/ in the same batch
+const nkey = (n) => n.replace(/[A-ZА-Я]/g, (c) => c.toLowerCase()).replace(/[ёЁ]/g, "е").replace(/\s+/g, " ").replace(/\//g, "∕");
+function makeProfile(d, uid, data) {
+  const b = writeBatch(d);
+  b.set(doc(d, "users", uid), data);
+  b.set(doc(d, "names", nkey(data.name)), { uid });
+  return b.commit();
+}
+function renameTo(d, uid, name) {
+  const b = writeBatch(d);
+  b.update(doc(d, "users", uid), { name });
+  b.set(doc(d, "names", nkey(name)), { uid });
+  return b.commit();
+}
 const autoId = () => Array.from({ length: 20 }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 62)]).join("");
 function post(d, uid, data, id = autoId()) {
   const b = writeBatch(d);
@@ -50,13 +64,13 @@ await t("anon cannot read modlog", () => assertFails(getDoc(doc(anon, "modlog", 
 await t("reader cannot read modlog", () => assertFails(getDoc(doc(db("alice"), "modlog", "CommentOneAaaaaaaaaa"))));
 await t("reader cannot read others' bans", () => assertFails(getDoc(doc(db("alice"), "bans", "evil"))));
 // profiles
-await t("new profile ok", () => assertSucceeds(setDoc(doc(db("zed"), "users", "zed"), { name: "Зед", avatar: "sigil-3", photoURL: null, createdAt: serverTimestamp() })));
+await t("new profile ok", () => assertSucceeds(makeProfile(db("zed"), "zed", { name: "Зед", avatar: "sigil-3", photoURL: null, createdAt: serverTimestamp() })));
 await t("profile for someone else denied", () => assertFails(setDoc(doc(db("zed"), "users", "yan"), { name: "Ян", avatar: "sigil-3", photoURL: null, createdAt: serverTimestamp() })));
 await t("bad avatar denied", () => assertFails(setDoc(doc(db("q1"), "users", "q1"), { name: "Кью", avatar: "evil", photoURL: null, createdAt: serverTimestamp() })));
 await t("non-google photo denied", () => assertFails(setDoc(doc(db("q2"), "users", "q2"), { name: "Кью", avatar: "photo", photoURL: "https://evil.example/x.png", createdAt: serverTimestamp() })));
-await t("google photo ok", () => assertSucceeds(setDoc(doc(db("q3"), "users", "q3"), { name: "Кью", avatar: "photo", photoURL: "https://lh3.googleusercontent.com/a/abc=s96-c", createdAt: serverTimestamp() })));
+await t("google photo ok", () => assertSucceeds(makeProfile(db("q3"), "q3", { name: "Кью", avatar: "photo", photoURL: "https://lh3.googleusercontent.com/a/abc=s96-c", createdAt: serverTimestamp() })));
 await t("one-letter name denied", () => assertFails(updateDoc(doc(db("alice"), "users", "alice"), { name: "А" })));
-await t("rename ok", () => assertSucceeds(updateDoc(doc(db("alice"), "users", "alice"), { name: "Алиса В." })));
+await t("rename ok", () => assertSucceeds(renameTo(db("alice"), "alice", "Алиса В.")));
 await t("fake lastCommentAt denied", () => assertFails(updateDoc(doc(db("alice"), "users", "alice"), { lastCommentAt: Timestamp.fromMillis(Date.now() - 7200e3) })));
 await seed();
 // creating comments
@@ -91,7 +105,7 @@ await t("author wipes name on account deletion", () => assertSucceeds(updateDoc(
 await t("deleting cannot rename", () => assertFails(updateDoc(doc(db("alice"), "comments", "CommentOneAaaaaaaaaa"), { deleted: true, text: "", name: "Другое имя" })));
 await t("deleting cannot change avatar", () => assertFails(updateDoc(doc(db("alice"), "comments", "CommentOneAaaaaaaaaa"), { deleted: true, text: "", avatar: "sigil-5" })));
 await t("hard delete by author denied", () => assertFails(deleteDoc(doc(db("alice"), "comments", "CommentOneAaaaaaaaaa"))));
-await t("author name sync ok", async () => { await updateDoc(doc(db("alice"), "users", "alice"), { name: "Алиса В." }); await assertSucceeds(updateDoc(doc(db("alice"), "comments", "CommentOneAaaaaaaaaa"), { name: "Алиса В." })); });
+await t("author name sync ok", async () => { await renameTo(db("alice"), "alice", "Алиса В."); await assertSucceeds(updateDoc(doc(db("alice"), "comments", "CommentOneAaaaaaaaaa"), { name: "Алиса В." })); });
 await t("name sync to other name denied", () => assertFails(updateDoc(doc(db("alice"), "comments", "CommentOneAaaaaaaaaa"), { name: "Кто-то" })));
 // likes
 await t("like self ok", () => assertSucceeds(updateDoc(doc(db("bob"), "comments", "CommentOneAaaaaaaaaa"), { likedBy: arrayUnion("bob") })));
@@ -372,7 +386,7 @@ await t("author edit goes through a submission", async () => {
 });
 await t("edit of someone else's tale denied", () => assertFails(send(db("fresh"), "fresh", "EdItEdItEdItEdIt0002", sub("fresh", "Новичок", { storyId: ID }))));
 await t("author renames on tale", async () => {
-  await updateDoc(doc(db("alice"), "users", "alice"), { name: "Алиса Р." });
+  await renameTo(db("alice"), "alice", "Алиса Р.");
   await assertSucceeds(updateDoc(doc(db("alice"), "tales", ID), { authorName: "Алиса Р." }));
 });
 await t("other cannot rename tale", () => assertFails(updateDoc(doc(db("bob"), "tales", ID), { authorName: "Боб" })));
@@ -436,7 +450,7 @@ await seed();
   await t("catalog: moderator publishes with the entry", () => assertSucceeds(publishWith(db("mod"), C1, "alice", "Алиса")));
   await t("catalog: second story", () => assertSucceeds(publishWith(db("mod"), C2, "bob", "Боб")));
   await t("catalog: reader cannot add an entry", () => assertFails(updateDoc(cat(db("bob")), new FieldPath("items", C3), entry("bob", "Боб"), "last", C3)));
-  await updateDoc(doc(db("alice"), "users", "alice"), { name: "Алиса Р." });
+  await renameTo(db("alice"), "alice", "Алиса Р.");
   await t("catalog: rename on the story alone denied", () => assertFails(rename(db("alice"), C1, "Алиса Р.", { catalog: false })));
   await t("catalog: rename in the catalog alone denied", () => assertFails(rename(db("alice"), C1, "Алиса Р.", { tale: false })));
   await t("catalog: rename that also changes the title denied", () => assertFails(rename(db("alice"), C1, "Алиса Р.", { extra: { title: "Моё" } })));
@@ -578,7 +592,7 @@ await seed();
     await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "fresh"), { lastSubmitAt: dayAgo, sendsFrom: dayAgo }));
     await assertSucceeds(deleteDoc(doc(db("fresh"), "users", "fresh")));
   });
-  const named = (uid, name) => setDoc(doc(db(uid), "users", uid), { name, avatar: "sigil-1", photoURL: null, createdAt: serverTimestamp() });
+  const named = (uid, name) => makeProfile(db(uid), uid, { name, avatar: "sigil-1", photoURL: null, createdAt: serverTimestamp() });
   await t("name with a direction override denied", () => assertFails(named("n1", "Вася\u202Eадмин")));
   await t("name with a zero-width space denied", () => assertFails(named("n2", "Ва\u200Bся")));
   await t("name like the site denied", () => assertFails(named("n3", "JoJo ING")));
@@ -588,8 +602,8 @@ await seed();
     await assertSucceeds(named("n6", "שרה כהן"));
     await assertSucceeds(named("n7", "Mary-Jane O'Neil"));
   });
-  await t("rename to a reserved name denied", () => assertFails(updateDoc(doc(db("alice"), "users", "alice"), { name: "Admin" })));
-  await t("the team may use a reserved name", () => assertSucceeds(updateDoc(doc(db("mod"), "users", "mod"), { name: "JoJo ING" })));
+  await t("rename to a reserved name denied", () => assertFails(renameTo(db("alice"), "alice", "Admin")));
+  await t("the team may use a reserved name", () => assertSucceeds(renameTo(db("mod"), "mod", "JoJo ING")));
   await t("an old reserved name does not block the pace stamp", async () => {
     await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", "bob"), { name: "Bob the admin", lastCommentAt: longAgo }));
     await assertSucceeds(post(db("bob"), "bob", comment("bob", "Bob the admin")));
@@ -886,6 +900,63 @@ await seed();
     const d = db("fresh");
     await assertSucceeds(open(d, "fresh", topic("fresh", "Новичок")));
     await assertFails(deleteDoc(doc(d, "users", "fresh")));
+  });
+}
+
+// one name, one reader (Dec 2026): names/{key}
+await seed();
+{
+  const profile = (name) => ({ name, avatar: "sigil-1", photoURL: null, createdAt: serverTimestamp() });
+  await t("a profile without its name in names/ denied", () => assertFails(setDoc(doc(db("nina"), "users", "nina"), profile("Нина"))));
+  await t("a profile together with its name ok", () => assertSucceeds(makeProfile(db("nina"), "nina", profile("Нина"))));
+  await t("anyone asks whether a name is taken", () => assertSucceeds(getDoc(doc(anon, "names", "нина"))));
+  await t("nobody lists the names", () => assertFails(getDocs(collection(db("mod"), "names"))));
+  await t("the same name in other letters is taken", async () => {
+    await assertFails(makeProfile(db("nina2"), "nina2", profile("НИНА")));
+    await assertFails(makeProfile(db("nina3"), "nina3", profile("нина")));
+  });
+  await t("ё and е are one name", async () => {
+    await assertSucceeds(makeProfile(db("fedor"), "fedor", profile("Фёдор")));
+    await assertFails(makeProfile(db("fedor2"), "fedor2", profile("Федор")));
+  });
+  await t("renaming to a taken name denied", () => assertFails(renameTo(db("alice"), "alice", "Нина")));
+  await t("a name with no letter or digit denied", () => assertFails(setDoc(doc(db("dots"), "users", "dots"), profile(".."))));
+  await t("a name like __x__ denied", () => assertFails(setDoc(doc(db("under"), "users", "under"), profile("__x__"))));
+  await t("taking a name for someone else denied", () => assertFails(setDoc(doc(db("bob"), "names", "боб-2"), { uid: "alice" })));
+  await t("taking a name that is not one's own denied", () => assertFails(setDoc(doc(db("bob"), "names", "кто-то"), { uid: "bob" })));
+  await t("a name cannot be handed over", () => assertFails(setDoc(doc(db("nina"), "names", "нина"), { uid: "bob" })));
+  await t("a rename takes the new name and lets the old one go", async () => {
+    const d = db("nina"), b = writeBatch(d);
+    b.update(doc(d, "users", "nina"), { name: "Нина Л." });
+    b.set(doc(d, "names", "нина л."), { uid: "nina" });
+    b.delete(doc(d, "names", "нина"));
+    await assertSucceeds(b.commit());
+  });
+  await t("the freed name can be taken", () => assertSucceeds(makeProfile(db("nina2"), "nina2", profile("Нина"))));
+  await t("one cannot free someone else's name", () => assertFails(deleteDoc(doc(db("bob"), "names", "нина"))));
+  await t("one cannot free the name one still uses", () => assertFails(deleteDoc(doc(db("nina2"), "names", "нина"))));
+  await t("a case-only rename keeps the name", () => assertSucceeds(updateDoc(doc(db("nina2"), "users", "nina2"), { name: "НИНА" })));
+  await t("leaving frees the name", async () => {
+    const d = db("fedor"), b = writeBatch(d);
+    b.delete(doc(d, "users", "fedor"));
+    b.delete(doc(d, "names", "федор"));
+    await assertSucceeds(b.commit());
+  });
+  await t("readers from before keep their names; the team gives a shared one to one of them", async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      await setDoc(doc(c.firestore(), "users", "old1"), { name: "Двойник", avatar: "sigil-1", photoURL: null, createdAt: longAgo });
+      await setDoc(doc(c.firestore(), "users", "old2"), { name: "двойник", avatar: "sigil-1", photoURL: null, createdAt: longAgo });
+    });
+    await assertSucceeds(updateDoc(doc(db("old2"), "users", "old2"), { avatar: "sigil-2" })); // no rename: no name needed
+    await assertFails(setDoc(doc(db("alice"), "names", "двойник"), { uid: "old1" }));
+    await assertFails(setDoc(doc(db("mod"), "names", "двойник"), { uid: "bob" }));
+    await assertSucceeds(setDoc(doc(db("mod"), "names", "двойник"), { uid: "old1" }));
+    await assertFails(renameTo(db("old2"), "old2", "ДВОЙНИК"));
+  });
+  await t("the team clears a name whose reader is gone", async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "names", "призрак"), { uid: "ghost" }));
+    await assertFails(deleteDoc(doc(db("alice"), "names", "призрак")));
+    await assertSucceeds(deleteDoc(doc(db("mod"), "names", "призрак")));
   });
 }
 
