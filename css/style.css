@@ -414,7 +414,8 @@ a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
   .tools .to-comments, .tools .copy { min-height: 42px; min-width: 42px; padding: 0 12px; }
   .tools .to-comments { margin-inline-start: auto; }
   .tools .copy { margin-inline-start: 0; }
-  .tools .to-comments > span, .tools .copy > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .tools .bookmark { min-height: 42px; min-width: 42px; padding: 0 12px; }
+  .tools .to-comments > span, .tools .copy > span, .tools .bookmark > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .tools .copy-status { flex-basis: auto; position: absolute; inset-inline-end: 0; margin-top: 52px; }
   .tools { position: relative; }
   .story-text { margin-top: 18px; }
@@ -961,3 +962,21 @@ a.place-tag:hover { border-color: var(--forest); }
 .topic-actions { margin-top: 10px; }
 .topic-note { padding: 8px 12px; border-radius: 10px; background: var(--mist); color: var(--danger); font-size: .9rem; }
 .c-more { list-style: none; text-align: center; padding: 14px 0; }
+
+/* ---------- Bookmarks and "Continue reading" ---------- */
+.bookmark-slot { display: contents; }
+.tools .bookmark { margin-inline-start: auto; min-height: 42px; padding: 0 16px; font-size: .92rem; }
+.tools .bookmark-slot + .to-comments { margin-inline-start: 0; }
+.bookmark.is-on { color: var(--glow-ink); border-color: var(--glow); }
+.bookmark.is-on svg { fill: currentColor; }
+.story-end-actions .bookmark { min-height: 44px; }
+.resume { margin: 16px 0 0; }
+.card { position: relative; }
+.card-progress { position: absolute; inset-inline: 0; top: 0; z-index: 1; height: 4px; background: color-mix(in srgb, var(--glow) 25%, transparent); }
+.card-progress span { display: block; height: 100%; background: var(--glow); }
+.section-tab svg { width: 15px; height: 15px; margin-inline-end: 4px; vertical-align: -2px; }
+.follow-slot:empty, .profile-follow:empty { display: none; }
+.follow-slot { margin-inline-start: 10px; }
+.follow-btn { min-height: 32px; padding: 0 12px; font-size: .85rem; }
+.follow-btn.is-on { color: var(--glow-ink); border-color: var(--glow); }
+.profile-follow { margin: 10px 0 0; }

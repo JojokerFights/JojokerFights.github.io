@@ -401,6 +401,90 @@
   }
   function newestFirst(a, b) { return localDate(b.date) - localDate(a.date) || (b.time || 0) - (a.time || 0); }
 
+  /* ---------- Bookmarks and reading progress ----------
+     Bookmarks (story keys, newest first) live in this browser; community.js keeps a copy in
+     shelf/{uid} for a signed-in reader. How far each story was read stays in this browser. */
+  var SHELF_KEY = "jojo-shelf", READING_KEY = "jojo-reading";
+  var KEY_RE = /^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$/;
+  var shelfSaver = null;
+  function shelfList() {
+    try {
+      var a = JSON.parse(localStorage.getItem(SHELF_KEY) || "[]");
+      return Array.isArray(a) ? a.filter(function (k) { return typeof k === "string" && KEY_RE.test(k); }) : [];
+    } catch (e) { return []; }
+  }
+  function shelfHas(key) { return shelfList().indexOf(key) >= 0; }
+  function shelfSet(list, quiet) {
+    list = list.filter(function (k, i) { return KEY_RE.test(k) && list.indexOf(k) === i; }).slice(0, 300);
+    try { localStorage.setItem(SHELF_KEY, JSON.stringify(list)); } catch (e) { /* storage off */ }
+    if (!quiet && shelfSaver) shelfSaver(list);
+    document.dispatchEvent(new CustomEvent("jojo:shelf"));
+  }
+  function shelfToggle(key) {
+    var list = shelfList(), at = list.indexOf(key);
+    if (at >= 0) list.splice(at, 1); else list.unshift(key);
+    shelfSet(list);
+    return at < 0;
+  }
+  function readingAll() {
+    try { var o = JSON.parse(localStorage.getItem(READING_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; }
+  }
+  function readingOf(key) { var r = readingAll()[key]; return r && typeof r.p === "number" ? r : null; }
+  function saveReading(key, p) {
+    var all = readingAll(), old = all[key];
+    p = Math.round(Math.max(0, Math.min(1, p)) * 100) / 100;
+    if (old && old.p === p) return;
+    all[key] = { p: p, at: Date.now() };
+    var keys = Object.keys(all).sort(function (a, b) { return all[b].at - all[a].at; });
+    keys.slice(60).forEach(function (k) { delete all[k]; }); // the 60 most recent are enough
+    try { localStorage.setItem(READING_KEY, JSON.stringify(all)); } catch (e) { /* storage off */ }
+  }
+  // started but not finished: what "Continue reading" offers
+  function unfinished(r) { return r && r.p >= 0.03 && r.p < 0.95; }
+  var BOOKMARK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>';
+  function bookmarkHTML(story) {
+    var on = shelfHas(story.key);
+    return '<button class="btn btn-quiet bookmark' + (on ? " is-on" : "") + '" type="button" data-bookmark="' + story.key + '" aria-pressed="' + on + '">' +
+      BOOKMARK_ICON + "<span>" + esc(t(on ? "shelf.saved" : "shelf.save")) + "</span></button>";
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-bookmark]");
+    if (!b) return;
+    var key = b.getAttribute("data-bookmark");
+    var on = shelfToggle(key);
+    if (window.JOJO_SITE && window.JOJO_SITE.toast) window.JOJO_SITE.toast(t(on ? "shelf.added" : "shelf.removed"));
+  });
+  document.addEventListener("jojo:shelf", function () {
+    document.querySelectorAll("[data-bookmark]").forEach(function (b) {
+      var on = shelfHas(b.getAttribute("data-bookmark"));
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", String(on));
+      var label = b.querySelector("span");
+      if (label) label.textContent = t(on ? "shelf.saved" : "shelf.save");
+    });
+  });
+
+  /* Home: the stories the reader started and did not finish. */
+  function initContinue() {
+    var band = document.querySelector("[data-continue]");
+    if (!band) return;
+    var box = band.querySelector("[data-continue-list]");
+    function draw() {
+      var all = readingAll();
+      var list = STORIES.filter(function (s) { return unfinished(all[s.key]); })
+        .sort(function (a, b) { return all[b.key].at - all[a.key].at; }).slice(0, 3);
+      band.hidden = list.length === 0;
+      box.innerHTML = list.map(function (s) {
+        var pct = Math.round(all[s.key].p * 100);
+        return cardHTML(s).replace('<div class="card-art">', '<div class="card-progress" role="img" aria-label="' + esc(t("shelf.readPct", { n: pct })) +
+          '"><span style="width:' + pct + '%"></span></div><div class="card-art">');
+      }).join("");
+    }
+    document.addEventListener("jojo:lang", draw);
+    document.addEventListener("jojo:data", draw);
+    draw();
+  }
+
   /* Home: the newest stories. */
   function initLatest() {
     var box = document.querySelector("[data-latest]");
@@ -421,13 +505,14 @@
   };
   var GENRES = ["epic", "fairy", "dark", "myth"];
   // Catalog sections: every story, only those written with AI, only those without.
-  var SECTIONS = ["all", "ai", "human"];
+  var SECTIONS = ["all", "ai", "human", "shelf"];
   // The address keeps the section and the genre: #genre-epic, #ai, #ai-genre-epic, #human…
   function parseHash(hash) {
-    var m = String(hash).match(/^#(?:(ai|human)(?:-|$))?(?:genre-(\w+))?$/) || [];
+    var m = String(hash).match(/^#(?:(ai|human|shelf)(?:-|$))?(?:genre-(\w+))?$/) || [];
     return { section: m[1] || "all", genre: GENRES.indexOf(m[2]) >= 0 ? m[2] : "all" };
   }
   function inSection(story, section) {
+    if (section === "shelf") return shelfHas(story.key);
     return section === "all" || (section === "ai") === !!story.ai;
   }
 
@@ -495,12 +580,15 @@
 
       if (sectionsBox) {
         // The tabs only mean something once there is at least one AI story (or one is asked for by address).
-        sectionsBox.hidden = state.section === "all" && !STORIES.some(function (s) { return s.ai; });
-        sectionsBox.innerHTML = SECTIONS.map(function (k) {
+        var anyAi = STORIES.some(function (s) { return s.ai; }), shelved = shelfList().length > 0;
+        sectionsBox.hidden = state.section === "all" && !anyAi && !shelved;
+        sectionsBox.innerHTML = SECTIONS.filter(function (k) {
+          return k === state.section || (k === "shelf" ? shelved : k === "all" || anyAi);
+        }).map(function (k) {
           var num = searched.filter(function (s) { return inSection(s, k); }).length;
-          var mark = k === "ai" ? '<span class="ai-badge" aria-hidden="true">' + esc(t("ai.badge")) + "</span>" : "";
+          var mark = k === "ai" ? '<span class="ai-badge" aria-hidden="true">' + esc(t("ai.badge")) + "</span>" : k === "shelf" ? BOOKMARK_ICON : "";
           return '<button class="section-tab" type="button" data-section="' + k + '" aria-pressed="' + (state.section === k) + '">' + mark +
-            esc(t("ai.section." + k)) + '<span class="count">' + num + "</span></button>";
+            esc(t(k === "shelf" ? "shelf.section" : "ai.section." + k)) + '<span class="count">' + num + "</span></button>";
         }).join("");
       }
       if (aiNote) aiNote.hidden = state.section !== "ai";
@@ -555,6 +643,7 @@
     });
     document.addEventListener("jojo:lang", draw);
     document.addEventListener("jojo:data", draw);
+    document.addEventListener("jojo:shelf", draw);
     draw();
   }
 
@@ -652,8 +741,11 @@
       // a reader's story: the author's name leads to their profile, with their role beside it
       var author = story.tale && /^[A-Za-z0-9]{1,128}$/.test(story.uid || "")
         ? '<span class="author"><a href="profile.html#' + story.uid + '">' + esc(field(story, "author")) + "</a>" +
-          (window.JOJO_SITE.roleMark ? window.JOJO_SITE.roleMark(story.uid) : "") + "</span>"
+          (window.JOJO_SITE.roleMark ? window.JOJO_SITE.roleMark(story.uid) : "") + '<span class="follow-slot" data-follow-slot="' + story.uid + '"></span>' + "</span>"
         : '<span class="author">' + esc(field(story, "author")) + "</span>";
+      var slot = box.querySelector("[data-bookmark-slot]");
+      if (slot) slot.innerHTML = bookmarkHTML(story);
+      setTimeout(function () { document.dispatchEvent(new CustomEvent("jojo:follow-slots")); }, 0);
       box.querySelector("[data-meta]").innerHTML = '<div class="meta">' + author +
         "<span>" + esc(story.tale ? dateText(story.date) : t("meta.added", { date: dateText(story.date) })) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story, true) + "</div>";
       box.querySelector("[data-text]").innerHTML = field(story, "body").map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("");
@@ -703,7 +795,7 @@
       if (!shareBox) return;
       var url = encodeURIComponent(location.href), text = encodeURIComponent(shareText());
       var icon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/></svg>';
-      shareBox.innerHTML = likesHTML(story, true) + (canShare
+      shareBox.innerHTML = likesHTML(story, true) + bookmarkHTML(story) + (canShare
         ? '<button class="btn btn-primary" type="button" data-share>' + icon + esc(t("share.button")) + "</button>"
         : '<a class="btn btn-quiet" href="https://t.me/share/url?url=' + url + "&text=" + text + '" target="_blank" rel="noopener">Telegram</a>' +
           '<a class="btn btn-quiet" href="https://wa.me/?text=' + text + "%20" + url + '" target="_blank" rel="noopener">WhatsApp</a>' +
@@ -737,26 +829,55 @@
 
     var bar = document.querySelector(".progress span");
     var text = box.querySelector("[data-text]");
+    var resume = box.querySelector("[data-resume]");
+    var saveTimer = 0, resumeKey = "";
     function progress() {
-      if (!bar) return;
       var rect = text.getBoundingClientRect();
       var total = rect.height - window.innerHeight * 0.6;
       var done = total > 0 ? (window.innerHeight * 0.4 - rect.top) / total : (rect.top < window.innerHeight ? 1 : 0);
-      bar.style.transform = "scaleX(" + Math.max(0, Math.min(1, done)) + ")";
+      done = Math.max(0, Math.min(1, done));
+      if (bar) bar.style.transform = "scaleX(" + done + ")";
+      // how far the reader got: kept for "Continue reading" (never moved back by scrolling up to the title)
+      if (story && rect.height > 0 && done > 0.02) {
+        var key = story.key;
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(function () {
+          var old = readingOf(key);
+          if (!old || done > old.p || old.p >= 0.95 || Date.now() - old.at > 6e4) saveReading(key, done);
+        }, 400);
+        if (resume && !resume.hidden && resumeKey === key && done > 0.02) resume.hidden = true;
+      }
     }
+    function offerResume() {
+      if (!resume || !story) return;
+      var r = readingOf(story.key);
+      resumeKey = story.key;
+      resume.hidden = !unfinished(r);
+      if (!resume.hidden) resume.querySelector("[data-resume-btn]").textContent = t("shelf.resume", { n: Math.round(r.p * 100) });
+    }
+    if (resume) resume.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-resume-btn]") || !story) return;
+      var r = readingOf(story.key);
+      if (!r) return;
+      var rect = text.getBoundingClientRect();
+      var total = rect.height - window.innerHeight * 0.6;
+      resume.hidden = true;
+      window.scrollTo({ top: window.scrollY + rect.top - window.innerHeight * 0.4 + r.p * total, behavior: "smooth" });
+    });
     window.addEventListener("scroll", progress, { passive: true });
     window.addEventListener("resize", progress);
 
     pick();
     draw();
     applySize();
+    offerResume();
     progress();
-    document.addEventListener("jojo:lang", function () { draw(); progress(); });
+    document.addEventListener("jojo:lang", function () { draw(); offerResume(); progress(); });
     document.addEventListener("jojo:data", function () {
       var was = story;
       pick();
       draw();
-      if (!was && story) progress();
+      if (!was && story) { offerResume(); progress(); }
     });
     var toComments = box.querySelector("[data-to-comments]");
     if (toComments) toComments.addEventListener("click", function () {
@@ -767,6 +888,7 @@
       pick();
       draw();
       window.scrollTo(0, 0);
+      offerResume();
       progress();
     });
   }
@@ -1423,6 +1545,12 @@
       if (more.length) saveStamps(mine.concat(more));
     },
     clubName: function (id) { return t("club." + id + ".name"); },
+    /* community.js: bookmarks of a signed-in reader (shelf/{uid}) */
+    shelf: {
+      list: shelfList,
+      merge: function (server) { var both = shelfList().concat((server || []).filter(function (k) { return typeof k === "string"; })); shelfSet(both, true); return shelfList(); },
+      setSaver: function (fn) { shelfSaver = fn; }
+    },
     clubIds: function () { return CLUBS.map(function (c) { return c.id; }); },
     /* topics.js: the topic on the page belongs to this club (its cover and back link) */
     setTopicClub: function (topic, club) {
@@ -1475,6 +1603,7 @@
   initTheme();
   initMenu();
   initLatest();
+  initContinue();
   initHeroSearch();
   initCatalog();
   initReader();

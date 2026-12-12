@@ -960,6 +960,21 @@ await seed();
   });
 }
 
+// ---------- bookmarks and followed authors ----------
+{
+  await seed();
+  await t("the reader keeps bookmarks", () => assertSucceeds(setDoc(doc(db("alice"), "shelf", "alice"), { items: ["story-1", "tale-AAAAAAAAAAAAAAAAAAAA"] })));
+  await t("bookmarks are private", () => assertFails(getDoc(doc(db("bob"), "shelf", "alice"))));
+  await t("nobody writes another's bookmarks", () => assertFails(setDoc(doc(db("bob"), "shelf", "alice"), { items: [] })));
+  await t("bookmarks hold only items", () => assertFails(setDoc(doc(db("alice"), "shelf", "alice"), { items: [], x: 1 })));
+  await t("at most 300 bookmarks", () => assertFails(setDoc(doc(db("alice"), "shelf", "alice"), { items: Array.from({ length: 301 }, (_, i) => "story-" + i) })));
+  await t("the reader follows an author", () => assertSucceeds(setDoc(doc(db("alice"), "follows", "alice"), { authors: { bob: Date.now() } })));
+  await t("follows are private", () => assertFails(getDoc(doc(db("bob"), "follows", "alice"))));
+  await t("one cannot follow oneself", () => assertFails(setDoc(doc(db("alice"), "follows", "alice"), { authors: { alice: Date.now() } })));
+  await t("nobody writes another's follows", () => assertFails(setDoc(doc(db("bob"), "follows", "alice"), { authors: {} })));
+  await t("anon has no bookmarks", () => assertFails(getDoc(doc(anon, "shelf", "alice"))));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);

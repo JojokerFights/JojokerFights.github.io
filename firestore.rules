@@ -23,6 +23,8 @@ rules_version = '2';
 //   seen/{uid}          which decisions on their stories the author has already seen
 //                       (news marked as read) and until when they read the replies to them
 //                       (replies, ms); only they read and write it
+//   shelf/{uid}         the reader's bookmarks: story keys (story-N, tale-<id>); only they read and write it
+//   follows/{uid}       authors the reader follows: authors.{uid} = when (ms); only they read and write it
 //   topics/{id}         a topic in a club (club.html#topic-<id>): title and first post; its
 //                       replies are comments of the thread "topic-<id>". lastAt and count move
 //                       with each new reply
@@ -290,6 +292,21 @@ service cloud.firestore {
                 && !existsAfter(modlogPath(id)))));
 
       allow delete: if isAdmin();
+    }
+
+    // ---------- The reader's bookmarks and the authors they follow (private) ----------
+    match /shelf/{uid} {
+      allow read, delete: if signedIn() && uid == me();
+      allow create, update: if signedIn() && uid == me()
+        && request.resource.data.keys().hasOnly(['items'])
+        && request.resource.data.items is list && request.resource.data.items.size() <= 300;
+    }
+    match /follows/{uid} {
+      allow read, delete: if signedIn() && uid == me();
+      allow create, update: if signedIn() && uid == me()
+        && request.resource.data.keys().hasOnly(['authors'])
+        && request.resource.data.authors is map && request.resource.data.authors.size() <= 200
+        && !(me() in request.resource.data.authors);
     }
 
     // ---------- Club topics ----------
