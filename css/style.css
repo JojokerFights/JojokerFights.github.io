@@ -232,6 +232,13 @@ a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
   .scene .s-mist .s-fog { animation: mist 34s ease-in-out infinite alternate; transform-box: fill-box; }
 }
 @keyframes mist { from { transform: translateX(-40px); } to { transform: translateX(40px); } }
+/* Winter (js/art.js, December and January): snow on the castle, falling snow */
+.scene .s-snowcap { fill: light-dark(#fdfbff, #ded5e8); }
+.scene .s-snow circle { fill: light-dark(#ffffff, #f3eef8); stroke: light-dark(#8f7a9a59, #0000); stroke-width: .8; }
+@media (prefers-reduced-motion: no-preference) {
+  .scene .s-snow-fall { animation: snowfall 50s linear infinite; }
+}
+@keyframes snowfall { from { transform: translateY(0); } to { transform: translateY(900px); } }
 
 /* ---------- Inner page header (night band) ---------- */
 .page-hero { position: relative; background: linear-gradient(180deg, var(--s-sky0) 0%, var(--s-sky1) 70%, var(--s-sky2) 100%); }
