@@ -1207,7 +1207,7 @@ function bellHTML() {
     if (c.kind === "story") {
       return '<li class="bell-item' + (c.at > bellSince ? " is-new" : "") + '">' + avatarHTML({ uid: c.uid }) +
         '<div><p class="bell-head"><b>' + esc(c.name || t("topic.someone")) + "</b> · " + esc(t("bell.newStory")) + "</p>" +
-        '<p class="bell-where"><a href="story.html#tale-' + esc(c.id) + '" lang="' + esc(c.lang || "ru") + '">' + esc(c.title) + "</a> · " + esc(relTime(c.at)) + "</p></div></li>";
+        '<p class="bell-where"><a href="tale-' + esc(c.id) + '.html" lang="' + esc(c.lang || "ru") + '">' + esc(c.title) + "</a> · " + esc(relTime(c.at)) + "</p></div></li>";
     }
     const link = threadLink(c.thread);
     const kind = c.parent ? "bell.reply" : /^topic-/.test(c.thread) ? "bell.inTopic" : "bell.onStory";
@@ -1749,11 +1749,19 @@ function likeCount(data) {
   return typeof data.likes === "number" && data.likes > 0 ? data.likes : 0;
 }
 
+// The story open on the reading page: story.html#story-101, story.html?id=101,
+// or a story's own page (story-<slug>.html, tale-<id>.html), which names it in <body data-story>.
+function readingKey() {
+  const m = location.hash.match(/^#((?:story|tale)-[A-Za-z0-9]+)$/);
+  if (m) return m[1];
+  const id = new URLSearchParams(location.search).get("id");
+  if (id) return "story-" + id;
+  const own = document.body.getAttribute("data-story") || "";
+  return /^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$/.test(own) ? own : "";
+}
 const readingLikes = { key: null, stop: null };
 function watchReadingLikes() {
-  const m = location.hash.match(/^#((?:story|tale)-[A-Za-z0-9]+)$/);
-  const id = new URLSearchParams(location.search).get("id");
-  const key = m ? m[1] : id ? "story-" + id : "";
+  const key = readingKey();
   if (key === readingLikes.key) return;
   if (readingLikes.stop) readingLikes.stop();
   Object.assign(readingLikes, { key, stop: null });
@@ -1984,7 +1992,7 @@ function stopTalesFallback() {
 
 /* Reading page: the open story's own document, for its text. */
 function watchReading() {
-  const m = location.hash.match(/^#tale-([A-Za-z0-9]{20})$/);
+  const m = readingKey().match(/^tale-([A-Za-z0-9]{20})$/);
   const id = m ? m[1] : null;
   if (id === reading.id) return;
   if (reading.stop) reading.stop();

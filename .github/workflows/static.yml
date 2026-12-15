@@ -11,6 +11,11 @@ on:
 
   workflow_dispatch:
 
+  # Readers' stories get their own pages (tale-<id>.html) at each deploy: rebuild a few times
+  # a day so that new and edited stories are found by search engines without a push.
+  schedule:
+    - cron: "17 */3 * * *"
+
 permissions:
   contents: read
 
@@ -38,10 +43,15 @@ jobs:
           sed -i "s/?v=dev/?v=$v/g" *.html js/*.js
           grep -c "?v=$v" *.html js/community.js
 
+      # A page of its own for every story (story-<slug>.html, tale-<id>.html) and their sitemap
+      # entries; see tools/build-pages.mjs. Readers' stories are read from Firestore's public API.
+      - name: Build the story pages
+        run: node tools/build-pages.mjs
+
       # tests/ and cloudflare/ are for development only; archive/ holds old versions of
       # the site (login forms, jQuery from a CDN) that must not run on jojoing.com.
-      - name: Leave out the tests and the archive
-        run: rm -rf tests cloudflare archive
+      - name: Leave out the tests, tools and the archive
+        run: rm -rf tests cloudflare archive tools
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

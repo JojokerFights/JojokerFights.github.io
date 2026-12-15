@@ -1,0 +1,270 @@
+#!/usr/bin/env node
+/*
+ * Builds a page of its own for every story, so that search engines and link previews
+ * (Telegram, WhatsApp, Facebook…) see the story itself and not an empty reading page.
+ *
+ *   story-<slug>.html, story-<slug>-en.html, story-<slug>-he.html   classic stories (js/stories.js)
+ *   tale-<id>.html                                                    readers' stories (Firestore)
+ *
+ * Each page is story.html with the story already written in: title, description, canonical
+ * address, link-preview tags, schema.org data, the text with its chapters, and
+ * <body data-story="…"> so that main.js reads that story without a #hash. The site's scripts
+ * then work there as on story.html (comments, likes, bookmarks).
+ * The stories are also added to sitemap.xml.
+ *
+ * Run from the site folder; the deploy (.github/workflows/static.yml) runs it on every publish:
+ *   node tools/build-pages.mjs            classics and readers' stories
+ *   node tools/build-pages.mjs --no-tales classics only
+ * Readers' stories are read with Firestore's public REST API (catalog/tales and tales/{id},
+ * which the rules let anyone read). If that fails, the classic pages are still built.
+ * FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 reads them from the local emulator (tests).
+ */
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+
+const SITE = path.resolve(process.argv.find((a) => a.startsWith("--site="))?.slice(7) || ".");
+const ORIGIN = "https://jojoing.com/";
+const LANGS = ["ru", "en", "he"];
+const LOCALE = { ru: "ru_RU", en: "en_US", he: "he_IL" };
+const read = (f) => fs.readFileSync(path.join(SITE, f), "utf8");
+
+// the site's data files set window.* globals
+function load(file) {
+  const ctx = { window: {} };
+  vm.runInNewContext(read(file), ctx, { filename: file });
+  return ctx.window;
+}
+const { JOJO_STORIES: STORIES } = load("js/stories.js");
+const { JOJO_TEXTS: TEXTS } = load("js/story-texts.js");
+const { JOJO_I18N: I18N } = load("js/translations.js");
+const CONFIG = load("js/config.js").JOJO_CONFIG || {};
+const TEMPLATE = read("story.html");
+
+// a literal piece of a regular expression
+const reEsc = (v) => String(v).replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+/* ---------- The story text: the same markup as storyHTML in js/main.js ---------- */
+const WORD_RE = /[0-9A-Za-zÀ-ɏͰ-ϿЀ-ӿ֐-׿]/;
+const storyWords = (text) => String(text || "").split(/\s+/).filter((w) => WORD_RE.test(w)).length;
+const EM_BEFORE = "(^|[\\s(\\[«„\"—–;-])", EM_AFTER = "(?=$|[\\s.,:;!?)\\]»…—–&-])";
+const EM_STAR = new RegExp(EM_BEFORE + "\\*(?=\\S)([^*]*?\\S)\\*" + EM_AFTER, "g");
+const EM_LINE = new RegExp(EM_BEFORE + "_(?=\\S)([^_]*?\\S)_" + EM_AFTER, "g");
+const inlineHTML = (s) => esc(s)
+  .replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, "<strong>$1</strong>")
+  .replace(EM_STAR, "$1<em>$2</em>")
+  .replace(EM_LINE, "$1<em>$2</em>");
+const BREAK_RE = /^(?:\*\s*){3,}$|^(?:-\s*){3,}$|^(?:—\s*){2,}$/;
+const CHAPTER_RE = /^#{1,3}\s+(\S.*)$/;
+export function storyHTML(paragraphs) {
+  const out = [], chapters = [];
+  let quote = [];
+  const flush = () => { if (quote.length) out.push("<blockquote>" + quote.join("") + "</blockquote>"); quote = []; };
+  for (let p of paragraphs || []) {
+    p = String(p).trim();
+    if (!p) continue;
+    const q = /^>\s?(.*)$/.exec(p);
+    if (q) { if (q[1].trim()) quote.push("<p>" + inlineHTML(q[1].trim()) + "</p>"); continue; }
+    flush();
+    if (BREAK_RE.test(p)) { out.push('<hr class="story-break">'); continue; }
+    const c = CHAPTER_RE.exec(p);
+    if (c) {
+      chapters.push(c[1].replace(/\*\*|[*_]/g, "").trim());
+      out.push('<h2 class="story-chapter" data-chapter="' + (chapters.length - 1) + '">' + inlineHTML(c[1].trim()) + "</h2>");
+      continue;
+    }
+    out.push("<p>" + inlineHTML(p) + "</p>");
+  }
+  flush();
+  return { html: out.join(""), chapters };
+}
+
+/* ---------- Words of the page in each language ---------- */
+function word(lang, key, vars) {
+  let s = (I18N[lang] || {})[key];
+  if (s == null) s = (I18N.ru || {})[key];
+  if (s == null) {
+    // Russian words that live in the HTML (data-i18n) and not in translations.js
+    const m = TEMPLATE.match(new RegExp('data-i18n="' + reEsc(key) + '"[^>]*>([^<]*)<'));
+    s = m ? m[1] : key;
+  }
+  return String(s).replace(/\{(\w+)\}/g, (_, k) => (vars && vars[k] != null ? vars[k] : ""));
+}
+function plural(lang, base, n) {
+  const dict = I18N[lang] || {};
+  const rule = new Intl.PluralRules(lang).select(n);
+  const key = dict[base + "." + rule] != null ? base + "." + rule : base + ".other";
+  return word(lang, dict[key] != null || (I18N.ru || {})[key] != null ? key : base, { n });
+}
+function dateText(lang, ms) {
+  return new Intl.DateTimeFormat(lang === "he" ? "he-IL" : lang === "en" ? "en-GB" : "ru-RU", { day: "numeric", month: "long" }).format(new Date(ms));
+}
+
+// The page's own words (data-i18n) in its language, for readers and crawlers without scripts.
+function translateChrome(html, lang) {
+  if (lang === "ru") return html;
+  const dict = I18N[lang] || {};
+  html = html.replace(/(<([a-z0-9]+)\b[^>]*\bdata-i18n="([^"]+)"[^>]*>)([^<]*)(<\/\2>)/g,
+    (all, open, tag, key, text, close) => (dict[key] != null ? open + esc(dict[key]) + close : all));
+  return html.replace(/(<[a-z0-9]+\b[^>]*\bdata-i18n-attr="([^"]+)"[^>]*>)/g, (tag, _, spec) => {
+    for (const pair of spec.split(",")) {
+      const [attr, key] = pair.split(":").map((x) => x.trim());
+      if (dict[key] != null) tag = tag.replace(new RegExp("(\\s" + reEsc(attr) + '=")[^"]*(")'), "$1" + esc(dict[key]).replace(/\$/g, "$$$$") + "$2");
+    }
+    return tag;
+  });
+}
+
+/* ---------- One page ---------- */
+// s: { key, file, lang, pageLang (classics only), title, author, summary, paragraphs, genre, date (ms),
+//      updated (ms), words, image, source, alternates: {lang: file}, tale, ai, authorUrl }
+function page(s) {
+  let html = TEMPLATE;
+  const url = ORIGIN + s.file;
+  const ui = s.pageLang || "ru"; // the words around the story
+  const dir = (l) => (l === "he" ? "rtl" : "ltr");
+  const text = storyHTML(s.paragraphs);
+  const minutes = s.minutes || Math.max(1, Math.round(s.words / 180));
+  const desc = s.summary.length > 300 ? s.summary.slice(0, 297) + "…" : s.summary;
+  const title = s.title + " — JoJo ING";
+  const attrs = ' lang="' + s.lang + '" dir="' + dir(s.lang) + '"';
+
+  html = html.replace('<html lang="ru" dir="ltr">', '<html lang="' + ui + '" dir="' + dir(ui) + '"' + (s.pageLang ? ' data-page-lang="' + s.pageLang + '"' : "") + ">");
+  html = html.replace('<body data-page="story">', '<body data-page="story" data-story="' + s.key + '">');
+  html = html.replace(/<title[^>]*>[^<]*<\/title>/, "<title>" + esc(title) + "</title>");
+  html = html.replace(/<meta name="claude:search"[^>]*>\n\s*/, "");
+  html = html.replace(/<meta name="description"[^>]*>/, '<meta name="description" content="' + esc(desc) + '">');
+  // addresses: this page, and the same story in the other languages
+  const links = ['<link rel="canonical" href="' + url + '">'];
+  if (s.alternates) {
+    for (const l of LANGS) links.push('<link rel="alternate" hreflang="' + l + '" href="' + ORIGIN + s.alternates[l] + '">');
+    links.push('<link rel="alternate" hreflang="x-default" href="' + ORIGIN + s.alternates.ru + '">');
+  }
+  html = html.replace(/<link rel="canonical"[^>]*>(\n\s*<link rel="alternate"[^>]*>)*/, links.join("\n  "));
+  // link previews
+  const og = {
+    "og:type": "article", "og:title": title, "og:description": desc, "og:url": url, "og:image": ORIGIN + s.image,
+    "og:image:alt": s.title, "og:locale": LOCALE[s.lang]
+  };
+  for (const [k, v] of Object.entries(og)) html = html.replace(new RegExp('<meta property="' + k + '" content="[^"]*">'), '<meta property="' + k + '" content="' + esc(v) + '">');
+  html = html.replace(/\n\s*<meta property="og:locale:alternate"[^>]*>/g, "");
+  if (s.image !== "images/og.jpg") html = html.replace(/\n\s*<meta property="og:image:(width|height)"[^>]*>/g, "");
+  // schema.org: what the page is, for search engines
+  const ld = {
+    "@context": "https://schema.org", "@type": "ShortStory", name: s.title, headline: s.title, description: desc,
+    inLanguage: s.lang, genre: word(s.lang, "genre." + s.genre), url, image: ORIGIN + s.image,
+    author: s.authorUrl ? { "@type": "Person", name: s.author, url: s.authorUrl } : { "@type": "Person", name: s.author },
+    datePublished: new Date(s.date).toISOString().slice(0, 10), wordCount: s.words, timeRequired: "PT" + minutes + "M",
+    isAccessibleForFree: true, publisher: { "@type": "Organization", name: "JoJo ING", url: ORIGIN }
+  };
+  if (s.updated) ld.dateModified = new Date(s.updated).toISOString().slice(0, 10);
+  if (s.ai) ld.creativeWorkStatus = "AI-assisted";
+  const json = JSON.stringify(ld).replace(/</g, "\\u003c");
+  html = html.replace('<link rel="icon"', '<script type="application/ld+json">' + json + "</script>\n  <link rel=\"icon\"");
+
+  // the story itself
+  html = translateChrome(html, ui);
+  html = html.replace("<h1></h1>", "<h1" + (s.tale ? attrs : "") + ">" + esc(s.title) + "</h1>");
+  html = html.replace("<div data-genre-link></div>", '<div data-genre-link><span class="card-tags"><a class="genre g-' + s.genre + '" href="stories.html#genre-' + s.genre + '">' + esc(word(ui, "genre." + s.genre)) + "</a></span></div>");
+  const author = s.authorUrl ? '<a href="' + esc(s.authorUrl.replace(ORIGIN, "")) + '">' + esc(s.author) + "</a>" : esc(s.author);
+  html = html.replace("<div data-meta></div>", '<div data-meta><div class="meta"><span class="author"' + (s.tale ? attrs : "") + ">" + author + "</span><span>" +
+    esc(s.tale ? dateText(ui, s.date) : word(ui, "meta.added", { date: dateText(ui, s.date) })) + "</span><span>" + esc(plural(ui, "meta.min", minutes)) + "</span></div></div>");
+  if (text.chapters.length >= 2) {
+    html = html.replace('<nav class="story-toc" data-toc hidden', '<nav class="story-toc" data-toc');
+    html = html.replace("<ol data-toc-list></ol>", "<ol data-toc-list" + (s.tale ? attrs : "") + ">" +
+      text.chapters.map((c, i) => '<li><button type="button" data-go-chapter="' + i + '">' + esc(c || word(ui, "reader.chapter", { n: i + 1 })) + "</button></li>").join("") + "</ol>");
+  }
+  html = html.replace('<div class="story-text" data-text></div>', '<div class="story-text" data-text' + (s.tale ? attrs : "") + ">" + text.html + "</div>");
+  if (s.source) html = html.replace('<div class="source" data-source hidden></div>', '<div class="source" data-source><p class="source-line">' +
+    (s.tale ? "<span" + attrs + ">" + esc(s.source) + "</span>" : esc(s.source)) + "</p></div>");
+  return html;
+}
+
+/* ---------- Classic stories ---------- */
+function classicFile(st, lang) { return "story-" + st.slug + (lang === "ru" ? "" : "-" + lang) + ".html"; }
+const pages = [];
+for (const st of STORIES) {
+  if (!st.slug || !/^[a-z0-9-]+$/.test(st.slug)) { console.warn("skip story " + st.id + ": no slug"); continue; }
+  const alternates = Object.fromEntries(LANGS.map((l) => [l, classicFile(st, l)]));
+  const cover = "images/covers/story-" + st.id + ".png";
+  for (const lang of LANGS) {
+    const own = st[lang] || st.ru, body = (TEXTS[st.id] || {})[lang] || [];
+    pages.push({
+      key: "story-" + st.id, file: classicFile(st, lang), lang, pageLang: lang, title: own.title, author: own.author, summary: own.text,
+      paragraphs: body, genre: st.genre, date: Date.parse(st.date + "T12:00:00Z"), words: storyWords(body.join("\n")),
+      image: fs.existsSync(path.join(SITE, cover)) ? cover : "images/og.jpg",
+      source: own.source || "", minutes: st.minutes, alternates
+    });
+  }
+}
+
+/* ---------- Readers' stories ---------- */
+function plain(v) {
+  if (!v || typeof v !== "object") return v;
+  if ("stringValue" in v) return v.stringValue;
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return v.doubleValue;
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("timestampValue" in v) return Date.parse(v.timestampValue);
+  if ("nullValue" in v) return null;
+  if ("arrayValue" in v) return (v.arrayValue.values || []).map(plain);
+  if ("mapValue" in v) return Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, plain(x)]));
+  return null;
+}
+async function readTales() {
+  const fb = CONFIG.firebase || {};
+  const emu = process.env.FIRESTORE_EMULATOR_HOST;
+  const project = emu ? process.env.GCLOUD_PROJECT || "demo-jojo" : fb.projectId;
+  if (!project) throw new Error("no Firebase projectId in js/config.js");
+  const base = (emu ? "http://" + emu : "https://firestore.googleapis.com") + "/v1/projects/" + project + "/databases/(default)/documents";
+  const key = !emu && fb.apiKey ? "?key=" + encodeURIComponent(fb.apiKey) : "";
+  const get = async (p) => {
+    const res = await fetch(base + "/" + p + key);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(p + ": HTTP " + res.status + " " + (await res.text()).slice(0, 200));
+    return plain({ mapValue: { fields: (await res.json()).fields || {} } });
+  };
+  const catalog = await get("catalog/tales");
+  const ids = Object.keys((catalog && catalog.items) || {}).filter((id) => /^[A-Za-z0-9]{20}$/.test(id));
+  const out = [];
+  for (let i = 0; i < ids.length; i += 8) {
+    const docs = await Promise.all(ids.slice(i, i + 8).map((id) => get("tales/" + id).then((d) => d && Object.assign(d, { id }))));
+    out.push(...docs.filter(Boolean));
+  }
+  return out;
+}
+const SOURCE_KEYS = ["own", "folk", "retelling", "translation"];
+if (!process.argv.includes("--no-tales")) {
+  try {
+    const tales = await readTales();
+    for (const d of tales) {
+      if (!LANGS.includes(d.lang) || typeof d.body !== "string" || typeof d.title !== "string") continue;
+      const lang = d.lang;
+      pages.push({
+        key: "tale-" + d.id, file: "tale-" + d.id + ".html", lang, tale: true, title: d.title, author: d.authorName || "",
+        summary: d.summary || "", paragraphs: d.body.replace(/\r\n?/g, "\n").split(/\n+/), genre: d.genre, date: d.publishedAt || Date.now(),
+        updated: d.updatedAt, words: storyWords(d.body), image: "images/og.jpg", ai: d.ai === true,
+        authorUrl: /^[A-Za-z0-9]{1,128}$/.test(d.uid || "") ? ORIGIN + "profile.html#" + d.uid : "",
+        source: SOURCE_KEYS.includes(d.sourceType) ? word("ru", "src.label") + " " + word("ru", "src." + d.sourceType) + (d.sourceNote ? ". " + d.sourceNote : "") : ""
+      });
+    }
+    console.log("readers' stories: " + tales.length);
+  } catch (e) {
+    console.warn("readers' stories skipped: " + e.message);
+  }
+}
+
+/* ---------- Write the pages and the sitemap ---------- */
+for (const p of pages) fs.writeFileSync(path.join(SITE, p.file), page(p));
+const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+const entries = pages.map((p) => {
+  const alt = p.alternates
+    ? LANGS.map((l) => '\n    <xhtml:link rel="alternate" hreflang="' + l + '" href="' + ORIGIN + p.alternates[l] + '"/>').join("") +
+      '\n    <xhtml:link rel="alternate" hreflang="x-default" href="' + ORIGIN + p.alternates.ru + '"/>'
+    : "";
+  return "  <url>\n    <loc>" + ORIGIN + p.file + "</loc>\n    <lastmod>" + day(p.updated || p.date) + "</lastmod>" + alt + "\n  </url>";
+});
+const sitemap = read("sitemap.xml").replace(/\n?<!-- stories -->[\s\S]*?<!-- \/stories -->/, "");
+fs.writeFileSync(path.join(SITE, "sitemap.xml"), sitemap.replace("</urlset>", "<!-- stories -->\n" + entries.join("\n") + "\n<!-- /stories -->\n</urlset>"));
+console.log("story pages: " + pages.length);

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Pages of jojoing.com. Each page exists in three languages (?lang=ru|en|he); the address without ?lang picks the visitor's language. -->
+<!-- Pages of jojoing.com. Each page exists in three languages (?lang=ru|en|he); the address without ?lang picks the visitor's language.
+     The stories' own pages are added at deploy by tools/build-pages.mjs (between the "stories" marks). -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://jojoing.com/</loc>
@@ -56,34 +57,6 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/stories.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/stories.html?lang=he"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/stories.html"/>
-  </url>
-  <url>
-    <loc>https://jojoing.com/story.html</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/story.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/story.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/story.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/story.html"/>
-  </url>
-  <url>
-    <loc>https://jojoing.com/story.html?lang=ru</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/story.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/story.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/story.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/story.html"/>
-  </url>
-  <url>
-    <loc>https://jojoing.com/story.html?lang=en</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/story.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/story.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/story.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/story.html"/>
-  </url>
-  <url>
-    <loc>https://jojoing.com/story.html?lang=he</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/story.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/story.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/story.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/story.html"/>
   </url>
   <url>
     <loc>https://jojoing.com/about.html</loc>

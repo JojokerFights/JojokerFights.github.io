@@ -24,6 +24,18 @@
     return;
   }
 
+  /* A story's own page (story-<slug>.html, tale-<id>.html) is built at deploy time. Until a new
+     reader's story gets one, GitHub Pages answers with 404.html: send the reader to the page that
+     draws any story by script. */
+  if (document.body && document.body.getAttribute("data-page") === "notfound") {
+    var miss = location.pathname.match(/\/(?:tale-([A-Za-z0-9]{20})|story-([a-z0-9-]+?)(?:-(?:en|he))?)(?:\.html)?$/);
+    var classic = miss && miss[2] && (window.JOJO_STORIES || []).filter(function (s) { return s.slug === miss[2]; })[0];
+    if (miss && (miss[1] || classic)) {
+      location.replace("story.html" + (miss[1] ? "#tale-" + miss[1] : "#story-" + classic.id));
+      return;
+    }
+  }
+
   var LANGS = ["ru", "en", "he"];
   var LANG_KEY = "jojo-lang", THEME_KEY = "jojo-theme", FONT_KEY = "jojo-font";
   var config = window.JOJO_CONFIG || {};
@@ -294,7 +306,14 @@
     }
   }
 
+  /* A classic story's own page is written in one language (story-<slug>-en.html…): it keeps it,
+     and the language buttons open the same story's page in the other language. */
+  function pinnedLang() {
+    var l = root.getAttribute("data-page-lang");
+    return l && LANGS.indexOf(l) >= 0 ? l : null;
+  }
   function initialLanguage() {
+    if (pinnedLang()) return pinnedLang();
     var fromUrl = urlLang();
     if (fromUrl) return fromUrl;
     var saved = recall(LANG_KEY);
@@ -362,6 +381,12 @@
   function field(story, name) {
     var own = story[currentLang] || {};
     return own[name] != null ? own[name] : (story.ru || {})[name];
+  }
+  /* A story's own address: its page built at deploy time (see tools/build-pages.mjs). */
+  function storyHref(story) {
+    if (story.tale) return "tale-" + story.id + ".html";
+    if (story.slug) return "story-" + story.slug + (currentLang === "ru" ? "" : "-" + currentLang) + ".html";
+    return "story.html#" + story.key;
   }
   function langAttrs(story) {
     return story.tale ? ' lang="' + story.lang + '" dir="' + (story.lang === "he" ? "rtl" : "ltr") + '"' : "";
@@ -436,7 +461,7 @@
     return story.ai ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "";
   }
   function cardHTML(story) {
-    return '<a class="card" href="story.html#' + story.key + '">' +
+    return '<a class="card" href="' + storyHref(story) + '">' +
       '<div class="card-art">' + (ART ? ART.cover(story.genre, story.seed, 400, 220) : "") + "</div>" +
       '<div class="card-body"><span class="card-tags"><span class="genre g-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</span>" + langBadge(story) + aiBadge(story) + "</span>" +
       "<h3" + langAttrs(story) + ">" + esc(field(story, "title")) + "</h3><p" + langAttrs(story) + ">" + esc(field(story, "text")) + "</p>" + metaHTML(story) + "</div></a>";
@@ -704,7 +729,10 @@
       var m = location.hash.match(/^#((?:story|tale)-[A-Za-z0-9]+)$/);
       if (m) return m[1];
       var id = new URLSearchParams(location.search).get("id");
-      return id ? "story-" + id : "";
+      if (id) return "story-" + id;
+      // a story's own page names it (story-<slug>.html, tale-<id>.html)
+      var own = document.body.getAttribute("data-story");
+      return own && /^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$/.test(own) ? own : "";
     }
     // Classics by number, then readers' stories from the oldest.
     function readingOrder() {
@@ -760,6 +788,8 @@
     function draw() {
       if (!story) return;
       document.title = field(story, "title") + " — JoJo ING";
+      var canonical = document.querySelector('link[rel="canonical"]');
+      if (canonical && !document.body.getAttribute("data-story")) canonical.href = new URL(storyHref(story), "https://jojoing.com/").href;
       box.querySelector("[data-genre-link]").innerHTML = '<span class="card-tags">' +
         '<a class="genre g-' + story.genre + '" href="stories.html#genre-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</a>" + langBadge(story) +
         (story.ai ? '<a class="ai-badge" href="stories.html#ai" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</a>" : "") +
@@ -795,8 +825,8 @@
       drawToc(rendered.chapters);
       drawShare();
       box.querySelector("[data-pager]").innerHTML =
-        '<a class="prev" href="story.html#' + prev.key + '"><span class="dir">' + esc(t("reader.prev")) + '</span><span class="t"' + langAttrs(prev) + ">" + esc(field(prev, "title")) + "</span></a>" +
-        '<a class="next" href="story.html#' + next.key + '"><span class="dir">' + esc(t("reader.next")) + '</span><span class="t"' + langAttrs(next) + ">" + esc(field(next, "title")) + "</span></a>";
+        '<a class="prev" href="' + storyHref(prev) + '"><span class="dir">' + esc(t("reader.prev")) + '</span><span class="t"' + langAttrs(prev) + ">" + esc(field(prev, "title")) + "</span></a>" +
+        '<a class="next" href="' + storyHref(next) + '"><span class="dir">' + esc(t("reader.next")) + '</span><span class="t"' + langAttrs(next) + ">" + esc(field(next, "title")) + "</span></a>";
     }
 
     var sizeVal = box.querySelector("[data-size]");
@@ -812,6 +842,8 @@
     smaller.addEventListener("click", function () { if (size > 0) { size--; applySize(); } });
     larger.addEventListener("click", function () { if (size < SIZES.length - 1) { size++; applySize(); } });
 
+    // the link to share: the story's own page, which previews well in messengers
+    function storyUrl() { return story ? new URL(storyHref(story), location.href).href : location.href; }
     var copyTimer = 0;
     function copyLink(status) {
       function done(ok) {
@@ -821,7 +853,7 @@
         copyTimer = setTimeout(function () { status.textContent = ""; }, 3000);
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(location.href).then(function () { done(true); }, function () { done(false); });
+        navigator.clipboard.writeText(storyUrl()).then(function () { done(true); }, function () { done(false); });
       } else {
         done(false);
       }
@@ -855,7 +887,7 @@
     function shareText() { return field(story, "title") + " — JoJo ING"; }
     function drawShare() {
       if (!shareBox) return;
-      var url = encodeURIComponent(location.href), text = encodeURIComponent(shareText());
+      var url = encodeURIComponent(storyUrl()), text = encodeURIComponent(shareText());
       var icon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/></svg>';
       shareBox.innerHTML = likesHTML(story, true) + bookmarkHTML(story) + (canShare
         ? '<button class="btn btn-primary" type="button" data-share>' + icon + esc(t("share.button")) + "</button>"
@@ -866,7 +898,7 @@
     if (shareBox) shareBox.addEventListener("click", function (e) {
       if (e.target.closest("[data-share-copy]")) { copyLink(shareStatus); return; }
       if (!e.target.closest("[data-share]")) return;
-      navigator.share({ title: shareText(), url: location.href }).catch(function (err) {
+      navigator.share({ title: shareText(), url: storyUrl() }).catch(function (err) {
         // Closing the sheet is not an error; anything else falls back to copying the link.
         if (!err || err.name !== "AbortError") copyLink(shareStatus);
       });
@@ -1263,7 +1295,7 @@
         shownPins().map(pinHTML).join("") + "</svg>";
     }
     function taleItem(st) {
-      return '<li><a href="story.html#' + st.key + '"' + langAttrs(st) + ">" + esc(field(st, "title")) + "</a>" +
+      return '<li><a href="' + storyHref(st) + '"' + langAttrs(st) + ">" + esc(field(st, "title")) + "</a>" +
         '<span class="by"' + langAttrs(st) + ">" + esc(field(st, "author")) + "</span>" +
         (st.tale ? ' <span class="map-tag">' + esc(t("map.readerStory")) + "</span>" : "") +
         (isNew(st) ? ' <span class="map-tag new">' + esc(t("map.new")) + "</span>" : "") + "</li>";
@@ -1546,6 +1578,7 @@
     /* the story-text markup, shared with the story form's preview (submit.js) */
     storyHTML: storyHTML,
     storyWords: storyWords,
+    storyHref: storyHref,
     /* Where a comment thread lives: { title, href }, or null while a reader's story is not loaded yet. */
     place: function (thread) {
       var club = /^club-([a-z]+)$/.exec(thread || "");
@@ -1553,7 +1586,7 @@
       if (/^topic-[A-Za-z0-9]{20}$/.test(thread || "")) return { title: t("topic.inClub"), href: "club.html#" + thread };
       if (thread === "project") return { title: t("home.recentProject"), href: "about.html#discussion" };
       var story = STORIES.filter(function (st) { return st.key === thread; })[0];
-      return story ? { title: field(story, "title"), href: "story.html#" + thread } : null;
+      return story ? { title: field(story, "title"), href: storyHref(story) } : null;
     },
     t: t,
     esc: esc,
@@ -1662,7 +1695,17 @@
   applyLanguage(initialLanguage());
 
   document.querySelectorAll(".lang-switch button").forEach(function (b) {
-    b.addEventListener("click", function () { applyLanguage(b.getAttribute("data-lang")); });
+    b.addEventListener("click", function () {
+      var lang = b.getAttribute("data-lang");
+      var other = pinnedLang() && lang !== currentLang && document.querySelector('link[rel="alternate"][hreflang="' + lang + '"]');
+      if (other) {
+        store(LANG_KEY, lang);
+        var u = new URL(other.href);
+        location.href = u.pathname + location.hash; // same site, also when it is served from elsewhere (tests)
+        return;
+      }
+      applyLanguage(lang);
+    });
   });
 
   initTheme();

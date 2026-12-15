@@ -1,7 +1,8 @@
 /*
  * Classic stories in the public domain. One entry per story, text in every site language.
  * Cards, search, sorting and the reading page are all built from this list.
- *   id:      number; the story's page is story.html#story-<id>. Never reuse an id: comments and likes are kept by it.
+ *   id:      number; story.html#story-<id> opens it too. Never reuse an id: comments and likes are kept by it.
+ *   slug:    its own page, story-<slug>.html (-en / -he for the other languages); built at deploy by tools/build-pages.mjs
  *   genre:   epic | fairy | dark | myth
  *   date:    date added to the site, YYYY-MM-DD
  *   minutes: reading time of the full story
@@ -12,6 +13,7 @@
 window.JOJO_STORIES = [
   {
     "id": 101,
+    "slug": "masque-of-the-red-death",
     "genre": "dark",
     "date": "2026-12-09",
     "ru": {
@@ -37,6 +39,7 @@ window.JOJO_STORIES = [
   },
   {
     "id": 102,
+    "slug": "the-monkeys-paw",
     "genre": "dark",
     "date": "2026-12-08",
     "ru": {
@@ -62,6 +65,7 @@ window.JOJO_STORIES = [
   },
   {
     "id": 103,
+    "slug": "vasilisa-the-beautiful",
     "genre": "fairy",
     "date": "2026-12-07",
     "ru": {
@@ -87,6 +91,7 @@ window.JOJO_STORIES = [
   },
   {
     "id": 104,
+    "slug": "the-shadow",
     "genre": "fairy",
     "date": "2026-12-06",
     "ru": {
@@ -112,6 +117,7 @@ window.JOJO_STORIES = [
   },
   {
     "id": 105,
+    "slug": "orpheus-and-eurydice",
     "genre": "myth",
     "date": "2026-12-05",
     "ru": {
@@ -137,6 +143,7 @@ window.JOJO_STORIES = [
   },
   {
     "id": 106,
+    "slug": "golem-of-prague",
     "genre": "myth",
     "date": "2026-12-04",
     "ru": {
@@ -162,6 +169,7 @@ window.JOJO_STORIES = [
   },
   {
     "id": 107,
+    "slug": "ilya-muromets",
     "genre": "epic",
     "date": "2026-12-03",
     "ru": {
@@ -187,6 +195,7 @@ window.JOJO_STORIES = [
   },
   {
     "id": 108,
+    "slug": "sword-in-the-stone",
     "genre": "epic",
     "date": "2026-12-02",
     "ru": {
