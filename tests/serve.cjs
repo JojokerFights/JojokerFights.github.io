@@ -17,9 +17,18 @@ function serve(dir, port) {
     if (p.endsWith("/")) p += "index.html";
     const file = path.join(root, path.normalize(p));
     if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403); res.end(); return; }
-    fs.readFile(file, (err, body) => {
-      if (err) { res.writeHead(404); res.end(); return; }
-      res.writeHead(200, { "Content-Type": TYPES[path.extname(file).toLowerCase()] || "application/octet-stream" });
+    // like GitHub Pages: "/page" is page.html, and a missing page gets 404.html
+    const found = !fs.existsSync(file) && !path.extname(file) && fs.existsSync(file + ".html") ? file + ".html" : file;
+    fs.readFile(found, (err, body) => {
+      if (err) {
+        fs.readFile(path.join(root, "404.html"), (e2, page) => {
+          if (e2 || !/\.html$|\/[^.]*$/.test(p)) { res.writeHead(404); res.end(); return; }
+          res.writeHead(404, { "Content-Type": TYPES[".html"] });
+          res.end(page);
+        });
+        return;
+      }
+      res.writeHead(200, { "Content-Type": TYPES[path.extname(found).toLowerCase()] || "application/octet-stream" });
       res.end(body);
     });
   });

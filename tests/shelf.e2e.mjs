@@ -176,7 +176,7 @@ try {
     const saved = await guest.evaluate(() => JSON.parse(localStorage.getItem("jojo-shelf")));
     assert(saved[0] === "story-101", "stored " + JSON.stringify(saved));
     await guest.goto(BASE + "stories.html#shelf");
-    await guest.waitForSelector("[data-catalog] .card[href='story.html#story-101']");
+    await guest.waitForSelector("[data-catalog] .card[href='story-masque-of-the-red-death.html']");
     assert(await guest.locator("[data-catalog] .card").count() === 1, "only the bookmarked story");
     await shot(guest, "shelf-01-catalog");
   });
@@ -193,7 +193,7 @@ try {
     await guest.click("[data-resume-btn]");
     await until(async () => guest.evaluate(() => window.scrollY > 600), "scrolled back to the place");
     await guest.goto(BASE + "index.html");
-    await guest.waitForSelector("[data-continue]:not([hidden]) .card[href='story.html#story-102'] .card-progress");
+    await guest.waitForSelector("[data-continue]:not([hidden]) .card[href='story-the-monkeys-paw.html'] .card-progress");
     await guest.locator("[data-continue]").scrollIntoViewIfNeeded();
     await shot(guest, "shelf-03-home");
   });
@@ -217,7 +217,7 @@ try {
     await other.click(".modal [type=submit]");
     await other.waitForSelector("[data-account] .account-btn");
     await other.goto(BASE + "stories.html#shelf");
-    await other.waitForSelector("[data-catalog] .card[href='story.html#story-103']");
+    await other.waitForSelector("[data-catalog] .card[href='story-vasilisa-the-beautiful.html']");
     await other.context().close();
   });
 
@@ -248,8 +248,8 @@ try {
     await boris.goto(BASE + "rules.html");
     await boris.waitForSelector("[data-account] .bell-badge:text('1')", { timeout: 15000 });
     await boris.click("[data-account] .bell-btn");
-    await boris.waitForSelector(`.modal .bell-item a[href='story.html#tale-${TALE2}']`);
-    assert(!(await boris.isVisible(`.modal .bell-item a[href='story.html#tale-${TALE}']`)), "the story from before the follow is not news");
+    await boris.waitForSelector(`.modal .bell-item a[href='tale-${TALE2}.html']`);
+    assert(!(await boris.isVisible(`.modal .bell-item a[href='tale-${TALE}.html']`)), "the story from before the follow is not news");
     await shot(boris, "shelf-05-bell");
     await boris.keyboard.press("Escape");
   });

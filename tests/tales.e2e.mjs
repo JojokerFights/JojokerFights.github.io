@@ -477,7 +477,7 @@ try {
     await v.waitForSelector("#thread .c-gate");
     await shot(v, "t05-reader");
     await v.goto(BASE + "story.html#story-108");
-    await v.waitForSelector("[data-pager] .next[href='story.html#tale-" + taleId + "']");
+    await v.waitForSelector("[data-pager] .next[href='tale-" + taleId + ".html']");
     await v.context().close();
   });
   await check("the author likes and comments on the story", async () => {
