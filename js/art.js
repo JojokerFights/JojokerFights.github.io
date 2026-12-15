@@ -51,6 +51,20 @@
   var sid = 0;
   function cls(c, extra) { return ' class="' + c + '"' + (extra || ""); }
 
+  /* Winter: snow on the castle and falling snow, from 1 December to 31 January.
+     ?season=winter or ?season=none in the address shows or hides it at any time. */
+  var WINTER = (function () {
+    try {
+      var q = new URLSearchParams(location.search).get("season");
+      if (q === "winter") return true;
+      if (q === "none") return false;
+    } catch (e) { /* old browser */ }
+    var m = new Date().getMonth();
+    return m === 11 || m === 0;
+  })();
+  /* A point on the roof's curve: t = 0 at the eave, 1 at the tip. */
+  function bez(a, c, b, t) { return (1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * b; }
+
   /* The castle, standing on y=600; mono = one class for its reflection. */
   function castle(mono) {
     function k(c) { return mono || c; }
@@ -60,12 +74,26 @@
         "Q" + n(cx + w * 0.28) + " " + n(y - h * 0.45) + " " + n(cx + w / 2 + 6) + " " + y + 'Z"/>';
       if (!mono) d += '<path class="s-roof-lit" d="M' + cx + " " + (y - h) + "Q" + n(cx + w * 0.28) + " " + n(y - h * 0.45) + " " + n(cx + w / 2 + 6) + " " + y +
         "H" + n(cx + w * 0.12) + "Q" + n(cx + w * 0.1) + " " + n(y - h * 0.45) + " " + cx + " " + (y - h) + 'Z"/>';
+      if (WINTER && !mono) {
+        // a cap of snow over the top of the roof, its lower edge in soft scallops
+        var t = 0.6, lx = bez(cx - w / 2 - 6, cx - w * 0.28, cx, t), ly = bez(y, y - h * 0.45, y - h, t), rx = 2 * cx - lx;
+        var step = (rx - lx) / 3, dip = Math.max(3, h * 0.05);
+        d += '<path class="s-snowcap" d="M' + cx + " " + (y - h) + "Q" + n(cx - w * 0.06) + " " + n(ly - h * 0.18) + " " + n(lx) + " " + n(ly) +
+          "q" + n(step / 2) + " " + n(dip) + " " + n(step) + " 0q" + n(step / 2) + " " + n(dip * 1.4) + " " + n(step) + " 0q" + n(step / 2) + " " + n(dip) + " " + n(step) + " 0" +
+          "Q" + n(cx + w * 0.06) + " " + n(ly - h * 0.18) + " " + cx + " " + (y - h) + 'Z"/>';
+      }
       return d;
     }
     function merlons(x0, x1, y) {
       var d = "";
       for (var x = x0; x < x1 - 4; x += 14) d += "M" + x + " " + y + "h8v-10h-8Z";
-      return '<path' + cls(k("s-body")) + ' d="' + d + '"/>';
+      var out = '<path' + cls(k("s-body")) + ' d="' + d + '"/>';
+      if (WINTER && !mono) {
+        var cap = "M" + x0 + " " + (y + 2) + "h" + (x1 - x0) + "v-4h" + (x0 - x1) + "Z";
+        for (x = x0; x < x1 - 4; x += 14) cap += "M" + (x - 1) + " " + (y - 8) + "q5 -5 10 0v1h-10Z";
+        out += '<path class="s-snowcap" d="' + cap + '"/>';
+      }
+      return out;
     }
     function tower(cx, top, w, roofH, flag) {
       var x = cx - w / 2, t = '<rect' + cls(k("s-body")) + ' x="' + x + '" y="' + top + '" width="' + w + '" height="' + (600 - top) + '"/>';
@@ -91,6 +119,7 @@
     }
     // the rock it stands on, low walls with battlements
     s += '<path' + cls(k("s-rock")) + ' d="M880 640Q900 600 950 598L1380 596Q1420 610 1440 640Z"/>';
+    if (WINTER && !mono) s += '<path class="s-snowcap" d="M890 622Q904 600 950 597L1380 595Q1412 605 1428 624Q1392 610 1300 608Q1150 614 1000 608Q930 608 890 622Z"/>';
     s += '<rect' + cls(k("s-body")) + ' x="900" y="520" width="90" height="80"/>' + merlons(900, 990, 520);
     s += '<rect' + cls(k("s-body")) + ' x="1290" y="490" width="80" height="110"/>' + merlons(1290, 1370, 490);
     // towers and the keep
@@ -113,6 +142,20 @@
       s += '<rect' + cls(k("s-dark-win")) + ' x="' + o[0] + '" y="' + o[1] + '" width="3" height="14"/>';
     });
     return s;
+  }
+
+  /* Falling snow in three layers, near ones bigger and faster. Each layer is drawn twice,
+     900 apart, and slides down by 900 (css/style.css): the loop has no seam. */
+  function snowfall(r) {
+    var s = '<g class="s-snow" aria-hidden="true">';
+    [[44, 1.3, 2.1, 0.55, 76], [30, 2.1, 3.1, 0.75, 52], [16, 3.1, 4.4, 0.9, 34]].forEach(function (L) {
+      var flakes = "";
+      for (var i = 0; i < L[0]; i++) {
+        flakes += '<circle cx="' + Math.round(r() * 1600) + '" cy="' + Math.round(r() * 900) + '" r="' + n(L[1] + r() * (L[2] - L[1])) + '"/>';
+      }
+      s += '<g class="s-snow-fall" opacity="' + L[3] + '" style="animation-duration:' + L[4] + 's"><g>' + flakes + '</g><g transform="translate(0 -900)">' + flakes + "</g></g>";
+    });
+    return s + "</g>";
   }
 
   function hero() {
@@ -144,6 +187,7 @@
     s += "</g>";
     // a soft wash behind the title
     s += '<rect class="s-wash" width="840" height="900" fill="url(#' + id + 'sh)"/>';
+    if (WINTER) s += snowfall(r);
     return s + "</svg>";
   }
 
