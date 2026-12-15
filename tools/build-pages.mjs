@@ -41,6 +41,8 @@ const { JOJO_I18N: I18N } = load("js/translations.js");
 const CONFIG = load("js/config.js").JOJO_CONFIG || {};
 const TEMPLATE = read("story.html");
 
+// a literal piece of a regular expression
+const reEsc = (v) => String(v).replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /* ---------- The story text: the same markup as storyHTML in js/main.js ---------- */
@@ -84,7 +86,7 @@ function word(lang, key, vars) {
   if (s == null) s = (I18N.ru || {})[key];
   if (s == null) {
     // Russian words that live in the HTML (data-i18n) and not in translations.js
-    const m = TEMPLATE.match(new RegExp('data-i18n="' + key.replace(/\./g, "\\.") + '"[^>]*>([^<]*)<'));
+    const m = TEMPLATE.match(new RegExp('data-i18n="' + reEsc(key) + '"[^>]*>([^<]*)<'));
     s = m ? m[1] : key;
   }
   return String(s).replace(/\{(\w+)\}/g, (_, k) => (vars && vars[k] != null ? vars[k] : ""));
@@ -108,7 +110,7 @@ function translateChrome(html, lang) {
   return html.replace(/(<[a-z0-9]+\b[^>]*\bdata-i18n-attr="([^"]+)"[^>]*>)/g, (tag, _, spec) => {
     for (const pair of spec.split(",")) {
       const [attr, key] = pair.split(":").map((x) => x.trim());
-      if (dict[key] != null) tag = tag.replace(new RegExp("(\\s" + attr + '=")[^"]*(")'), "$1" + esc(dict[key]).replace(/\$/g, "$$$$") + "$2");
+      if (dict[key] != null) tag = tag.replace(new RegExp("(\\s" + reEsc(attr) + '=")[^"]*(")'), "$1" + esc(dict[key]).replace(/\$/g, "$$$$") + "$2");
     }
     return tag;
   });
