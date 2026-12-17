@@ -160,7 +160,7 @@ export function start(ctx) {
       "<h1>" + esc(topic.title) + (topic.pinned ? ' <span class="topic-flag">' + esc(t("topic.pinned")) + "</span>" : "") + "</h1>" +
       '<div class="topic-author">' + avatarHTML(topic) + '<div><span class="author">' + author + "</span>" +
       '<span class="topic-when">' + esc(relTime(millis(topic.createdAt))) + (topic.editedAt ? " · " + esc(t("c.edited")) : "") + "</span></div></div>" +
-      '<div class="topic-text">' + paragraphs(topic.text).map((p) => "<p>" + esc(p) + "</p>").join("") + "</div>" +
+      '<div class="topic-text">' + paragraphs(topic.text).map((p) => "<p>" + site.linkHTML(p) + "</p>").join("") + "</div>" +
       confirmHTML() +
       (actions ? '<div class="c-actions topic-actions">' + actions + "</div>" : "") + modHTML();
   }
@@ -187,6 +187,9 @@ export function start(ctx) {
     if (title.length < TITLE[0] || title.length > TITLE[1]) return t("topic.errTitle");
     if (!text.trim()) return t("topic.errText");
     if (text.length > POST) return t("topic.errLong", { n: POST });
+    if (site.countLinks(text) > site.maxLinks) return t("c.tooManyLinks", { n: site.maxLinks });
+    if (site.countLinks(text) && !me.admin && me.profile && me.profile.createdAt
+      && Date.now() - millis(me.profile.createdAt) < site.linksAfter) return t("c.linksNew");
     return "";
   }
 

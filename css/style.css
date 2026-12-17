@@ -572,6 +572,15 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .c-you { padding: 1px 7px; border-radius: 999px; background: var(--mist); color: var(--muted); font-size: .75rem; font-weight: 600; }
 .c-meta time, .c-edited { color: var(--muted); font-size: .85rem; }
 .c-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: start; }
+/* readers' links: the site's name stands out, the rest of the address is quieter */
+.ugc-link { unicode-bidi: isolate; direction: ltr; }
+.ugc-host { font-weight: 600; }
+.ugc-rest { opacity: .72; }
+.ugc-out { display: inline-block; margin-inline-start: 2px; font-size: .8em; text-decoration: none; }
+.leave-host { margin: .4em 0 .2em; font-weight: 700; font-size: 1.25rem; overflow-wrap: anywhere; direction: ltr; text-align: start; }
+.leave-host small { font-weight: 400; font-size: .8rem; color: var(--muted); }
+.leave-url { margin: 0 0 1em; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; direction: ltr; text-align: start; }
+.leave-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .c-gone { color: var(--muted); font-style: italic; font-size: .95rem; padding-block: 6px; }
 .c-list > .c-item > .c-gone { padding-inline-start: 54px; }
 .c-replies .c-gone { padding-inline-start: 46px; }

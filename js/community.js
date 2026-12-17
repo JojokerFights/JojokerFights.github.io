@@ -330,9 +330,17 @@ const ERRORS = {
   "jojo/wait": "c.wait",
   "jojo/empty": "c.emptyText",
   "jojo/long": "c.tooLong",
+  "jojo/links": "c.tooManyLinks",
+  "jojo/linksNew": "c.linksNew",
   "jojo/deleteLater": "err.deleteLater"
 };
 const SILENT = ["auth/popup-closed-by-user", "auth/cancelled-popup-request"];
+
+// links wait a day after sign-up (the team is trusted); the rules check the same
+function tooNewForLinks() {
+  if (me.admin || !me.profile || !me.profile.createdAt) return false;
+  return Date.now() - millis(me.profile.createdAt) < site.linksAfter;
+}
 
 function errorText(e) {
   const key = ERRORS[e && e.code];
@@ -2289,7 +2297,7 @@ const thread = {
     if (this.edit === c.id) {
       body = this.form(this.id + ":edit:" + c.id, { label: "c.editLabel", submit: "c.save", cancel: true, rows: 3 });
     } else {
-      body = '<p class="c-text">' + esc(c.text) + "</p>";
+      body = '<p class="c-text">' + site.linkHTML(c.text) + "</p>";
     }
     let confirm = "";
     if (this.confirm && this.confirm.id === c.id) {
@@ -2565,6 +2573,8 @@ const thread = {
       if (!canWrite()) return;
       if (!text.trim()) throw { code: "jojo/empty" };
       if (text.length > MAX_LEN) throw { code: "jojo/long" };
+      if (site.countLinks(text) > site.maxLinks) throw { code: "jojo/links", n: site.maxLinks };
+      if (site.countLinks(text) && tooNewForLinks()) throw { code: "jojo/linksNew" };
       this.busy[key] = true;
       button.disabled = true;
       button.setAttribute("aria-busy", "true");

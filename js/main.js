@@ -101,9 +101,87 @@
       .replace(EM_STAR, "$1<em>$2</em>")
       .replace(EM_LINE, "$1<em>$2</em>");
   }
+  /* A reader's link to another site asks first: "You are leaving for <site>". The site's
+     name is shown as the browser will see it (xn--… for look-alike letters). "Go" is itself
+     the link, so the browser opens it from a real click. Ctrl/middle clicks are left alone. */
+  var leaveBox = null;
+  function leaveAsk(a) {
+    var host = a.getAttribute("data-leave"), shown = a.querySelector(".ugc-host");
+    var typed = shown ? shown.textContent : host;
+    if (!leaveBox) {
+      leaveBox = document.createElement("dialog");
+      leaveBox.className = "modal leave-modal";
+      leaveBox.setAttribute("aria-labelledby", "leave-title");
+      document.body.appendChild(leaveBox);
+      leaveBox.addEventListener("click", function (e) {
+        if (e.target === leaveBox || e.target.closest("[data-leave-stay]") || e.target.closest("[data-leave-go]")) leaveBox.close();
+      });
+    }
+    leaveBox.innerHTML = '<div class="modal-box"><h2 id="leave-title">' + esc(t("leave.title")) + "</h2>" +
+      '<p class="leave-host">' + esc(typed) + (typed.toLowerCase().replace(/^www\./, "") !== host.replace(/^www\./, "") ? " <small>(" + esc(host) + ")</small>" : "") + "</p>" +
+      '<p class="leave-url">' + esc(a.href) + "</p>" +
+      '<p class="modal-lede">' + esc(t("leave.note")) + "</p>" +
+      '<div class="leave-actions"><a class="btn btn-primary" data-leave-go href="' + esc(a.href) + '" target="_blank" rel="nofollow ugc noopener noreferrer">' + esc(t("leave.go")) + "</a>" +
+      '<button class="btn btn-quiet" type="button" data-leave-stay>' + esc(t("leave.stay")) + "</button></div></div>";
+    leaveBox.showModal();
+    leaveBox.querySelector("[data-leave-stay]").focus();
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a.ugc-link[data-leave]");
+    if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    leaveAsk(a);
+  });
+
   var BREAK_RE = /^(?:\*\s*){3,}$|^(?:-\s*){3,}$|^(?:—\s*){2,}$/;
   var CHAPTER_RE = /^#{1,3}\s+(\S.*)$/;
   function chapterTitle(line) { return line.replace(/\*\*|[*_]/g, "").trim(); }
+  /* ---------- Links in comments and topics ----------
+     Readers write plain text; web addresses in it (http://, https:// or www.) become links.
+     The text is escaped piece by piece and only an <a> built here is added, so markup can
+     never come from the reader. Links to other sites open in a new tab and carry
+     rel="nofollow ugc", so search engines give spam no weight. Other schemes (javascript:,
+     data:...) and addresses with a "user@" part (https://google.com@evil.example) stay text. */
+  var MAX_LINKS = 3; // per comment or topic; the same limit is in firestore.rules (linksOk)
+  var LINKS_AFTER = 24 * 3600 * 1000; // new readers post links a day after signing up (linksOk too)
+  var LINK_RE = /\b(?:https?:\/\/|www\.)[^\s<>"'«»]+/gi;
+  function countLinks(text) { return (String(text || "").match(/(?:https?:\/\/)?www\.|https?:\/\//gi) || []).length; }
+  function linkOf(raw) {
+    // trailing punctuation belongs to the sentence; a ")" stays only when the address opened one
+    var m = raw, tail = "";
+    while (/[.,:;!?…)\]}*_]$/.test(m)) {
+      if (m.slice(-1) === ")" && (m.match(/\(/g) || []).length >= (m.match(/\)/g) || []).length) break;
+      tail = m.slice(-1) + tail;
+      m = m.slice(0, -1);
+    }
+    var url;
+    try { url = new URL(/^www\./i.test(m) ? "https://" + m : m); } catch (e) { return null; }
+    if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password) return null;
+    if (url.hostname.indexOf(".") < 1) return null;
+    // what the reader sees: the site's name first and plain, then the rest of the address
+    var host = m.replace(/^https?:\/\//i, "").replace(/[\/?#].*$/, "");
+    return { href: url.href, host: host, ascii: url.hostname, rest: m.slice(m.indexOf(host) + host.length),
+      text: m, tail: tail, own: /(^|\.)jojoing\.com$/i.test(url.hostname) };
+  }
+  function linkHTML(text) {
+    text = String(text == null ? "" : text);
+    var out = "", last = 0, m;
+    LINK_RE.lastIndex = 0;
+    while ((m = LINK_RE.exec(text))) {
+      var link = linkOf(m[0]);
+      if (!link) continue;
+      var rest = link.rest.length > 40 ? link.rest.slice(0, 38) + "…" : link.rest;
+      out += esc(text.slice(last, m.index)) +
+        '<a class="ugc-link" href="' + esc(link.href) + '"' +
+        (link.own ? "" : ' target="_blank" rel="nofollow ugc noopener noreferrer" data-leave="' + esc(link.ascii) + '"') +
+        ' title="' + esc(link.href) + '"><span class="ugc-host">' + esc(link.host) + "</span>" +
+        (rest && rest !== "/" ? '<span class="ugc-rest">' + esc(rest) + "</span>" : "") +
+        (link.own ? "" : '<span class="ugc-out" aria-hidden="true">↗</span>') + "</a>" + esc(link.tail);
+      last = m.index + m[0].length;
+    }
+    return out + esc(text.slice(last));
+  }
+
   // paragraphs (lines) -> { html, chapters: [plain titles] }
   function storyHTML(paragraphs) {
     var out = [], quote = [], chapters = [];
@@ -1590,6 +1668,11 @@
     },
     t: t,
     esc: esc,
+    /* reader's text with web addresses turned into safe links (comments, topics) */
+    linkHTML: linkHTML,
+    countLinks: countLinks,
+    maxLinks: MAX_LINKS,
+    linksAfter: LINKS_AFTER,
     icons: ICONS,
     lang: function () { return currentLang; },
     /* counts: {"story-1": 12, ...}; mine: {"story-1": true, ...} for the signed-in reader */

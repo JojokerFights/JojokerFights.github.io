@@ -140,6 +140,41 @@ try {
   const ran = await page.evaluate(() => !!window.__xss);
   console.log(`site=${SITE}\n  comment shown: ${shown}\n  elements with an injected handler: ${injected}\n  attacker's script ran: ${ran}`);
   await check("no injected handler and no script", async () => { assert(!injected && !ran, "XSS"); });
+
+  // Links in a comment: only http(s) addresses become links, and they leave the site safely.
+  await put("comments", "LinksCommentAaaaaaaa", {
+    thread: { stringValue: "story-101" }, parent: { nullValue: null }, uid: { stringValue: "u2" }, name: { stringValue: "Читатель" },
+    avatar: { stringValue: "sigil-1" }, photoURL: { nullValue: null }, createdAt: ts,
+    text: { stringValue: 'Тут https://example.com/a?b=1. И javascript:window.__xss=1 и https://x.com@evil.com и "><img src=x onerror="window.__xss=1"> и www.wiki.org, и https://jojoing.com/map.html' },
+    likedBy: { arrayValue: {} }, hidden: { booleanValue: false }, deleted: { booleanValue: false }
+  });
+  await page.reload();
+  await page.waitForSelector("#thread .c-text a.ugc-link", { timeout: 15000 });
+  await page.waitForTimeout(800);
+  const links = await page.evaluate(() => Array.from(document.querySelectorAll("#thread .c-text a")).map((a) => ({ href: a.getAttribute("href"), rel: a.rel, target: a.target, text: a.textContent })));
+  const imgs = await page.evaluate(() => document.querySelectorAll("#thread .c-text img").length);
+  console.log("  links: " + JSON.stringify(links));
+  await check("comment links: only http(s), nofollow ugc, new tab", async () => {
+    assert(links.length === 3, "expected 3 links, got " + links.length);
+    assert(links[0].href === "https://example.com/a?b=1" && links[0].text === "example.com/a?b=1↗", "trailing dot kept: " + links[0].href);
+    assert(links.every((l) => /^https:\/\//.test(l.href)), "a link that is not https");
+    assert(!links.some((l) => /evil|javascript/.test(l.href)), "a dangerous link");
+    assert(links[1].href === "https://www.wiki.org/", "www link: " + links[1].href);
+    links.slice(0, 2).forEach((l) => assert(/nofollow/.test(l.rel) && /ugc/.test(l.rel) && /noopener/.test(l.rel) && l.target === "_blank", "rel/target: " + JSON.stringify(l)));
+    assert(links[2].target === "" && !/nofollow/.test(links[2].rel), "own site link opens in the same tab");
+    assert(!imgs && !(await page.evaluate(() => !!window.__xss)), "XSS through a link");
+  });
+  await check("a link to another site asks first, then opens it", async () => {
+    await page.click("#thread .c-text a.ugc-link >> nth=0");
+    await page.waitForSelector("dialog.leave-modal[open]");
+    const host = await page.textContent("dialog.leave-modal .leave-host");
+    const go = await page.getAttribute("dialog.leave-modal [data-leave-go]", "href");
+    assert(host.trim() === "example.com", "host shown: " + host);
+    assert(go === "https://example.com/a?b=1", "go link: " + go);
+    assert(page.url().includes("story.html"), "left the page at once");
+    await page.click("dialog.leave-modal [data-leave-stay]");
+    assert(!(await page.$("dialog.leave-modal[open]")), "dialog stays open");
+  });
 } finally {
   await browser.close();
   server.close();
