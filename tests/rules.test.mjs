@@ -14,12 +14,13 @@ let pass = 0, fail = 0;
 async function t(name, fn) { try { await fn(); pass++; } catch (e) { fail++; console.log("FAIL:", name, "-", e.message.split("\n")[0]); } }
 
 const longAgo = Timestamp.fromMillis(Date.now() - 3600e3);
+const daysAgo = Timestamp.fromMillis(Date.now() - 2 * 86400e3); // readers who may post links
 async function seed() {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (c) => {
     const s = c.firestore();
     for (const [uid, name] of [["alice", "Алиса"], ["bob", "Боб"], ["mod", "Модератор"], ["evil", "Злодей"], ["fresh", "Новичок"]])
-      await setDoc(doc(s, "users", uid), { name, avatar: "sigil-1", photoURL: null, createdAt: longAgo, lastCommentAt: longAgo });
+      await setDoc(doc(s, "users", uid), { name, avatar: "sigil-1", photoURL: null, createdAt: daysAgo, lastCommentAt: longAgo });
     await setDoc(doc(s, "admins", "mod"), { role: "owner" });
     await setDoc(doc(s, "bans", "evil"), { by: "mod", at: longAgo });
     await setDoc(doc(s, "comments", "CommentOneAaaaaaaaaa"), { thread: "story-1", parent: null, uid: "alice", name: "Алиса", avatar: "sigil-1", photoURL: null, text: "Первый", createdAt: longAgo, likedBy: [], hidden: false, deleted: false });
@@ -65,6 +66,8 @@ await t("reader cannot read modlog", () => assertFails(getDoc(doc(db("alice"), "
 await t("reader cannot read others' bans", () => assertFails(getDoc(doc(db("alice"), "bans", "evil"))));
 // profiles
 await t("new profile ok", () => assertSucceeds(makeProfile(db("zed"), "zed", { name: "Зед", avatar: "sigil-3", photoURL: null, createdAt: serverTimestamp() })));
+await t("a reader of under a day cannot post links", () => assertFails(post(db("zed"), "zed", comment("zed", "Зед", { avatar: "sigil-3", text: "Смотрите www.spam.example" }))));
+await t("a reader of under a day posts without links", () => assertSucceeds(post(db("zed"), "zed", comment("zed", "Зед", { avatar: "sigil-3", text: "Смотрите spam.example" }))));
 await t("profile for someone else denied", () => assertFails(setDoc(doc(db("zed"), "users", "yan"), { name: "Ян", avatar: "sigil-3", photoURL: null, createdAt: serverTimestamp() })));
 await t("bad avatar denied", () => assertFails(setDoc(doc(db("q1"), "users", "q1"), { name: "Кью", avatar: "evil", photoURL: null, createdAt: serverTimestamp() })));
 await t("non-google photo denied", () => assertFails(setDoc(doc(db("q2"), "users", "q2"), { name: "Кью", avatar: "photo", photoURL: "https://evil.example/x.png", createdAt: serverTimestamp() })));
@@ -83,12 +86,13 @@ await t("spoofed uid denied", () => assertFails(post(db("bob"), "bob", comment("
 await t("wrong name denied", () => assertFails(post(db("bob"), "bob", comment("bob", "Администрация"))));
 await t("empty text denied", () => assertFails(post(db("bob"), "bob", comment("bob", "Боб", { text: "   " }))));
 await t("2001 chars denied", () => assertFails(post(db("bob"), "bob", comment("bob", "Боб", { text: "x".repeat(2001) }))));
+await t("four links denied", () => assertFails(post(db("bob"), "bob", comment("bob", "Боб", { text: "http://a.com https://b.com www.c.com HTTPS://d.com" }))));
 await t("pre-liked denied", () => assertFails(post(db("bob"), "bob", comment("bob", "Боб", { likedBy: ["bob"] }))));
 await t("bad thread denied", () => assertFails(post(db("bob"), "bob", comment("bob", "Боб", { thread: "admin" }))));
 await t("reply to reply denied", () => assertFails(post(db("bob"), "bob", comment("bob", "Боб", { parent: "ReplyOneBbbbbbbbbbbb" }))));
 await t("reply across threads denied", () => assertFails(post(db("bob"), "bob", comment("bob", "Боб", { parent: "CommentOneAaaaaaaaaa", thread: "story-2" }))));
 await t("reply to missing denied", () => assertFails(post(db("bob"), "bob", comment("bob", "Боб", { parent: "nope" }))));
-await t("reply ok", () => assertSucceeds(post(db("bob"), "bob", comment("bob", "Боб", { parent: "CommentOneAaaaaaaaaa" }))));
+await t("reply with three links ok", () => assertSucceeds(post(db("bob"), "bob", comment("bob", "Боб", { parent: "CommentOneAaaaaaaaaa", text: "См. https://www.a.com, http://b.com и www.c.com" }))));
 await t("banned cannot comment", () => assertFails(post(db("evil"), "evil", comment("evil", "Злодей"))));
 await t("project thread ok", () => assertSucceeds(post(db("fresh"), "fresh", comment("fresh", "Новичок", { thread: "project" }))));
 await seed();
@@ -849,6 +853,7 @@ await seed();
     return b.commit();
   }
   await t("anyone reads topics", () => assertSucceeds(getDocs(query(collection(anon, "topics"), where("club", "==", "epic")))));
+  await t("a topic with four links denied", () => assertFails(open(db("bob"), "bob", topic("bob", "Боб", { text: "https://a.com https://b.com https://c.com https://d.com" }))));
   await t("verified reader opens a topic", () => assertSucceeds(open(db("bob"), "bob", topic("bob", "Боб"))));
   await t("a second topic within a minute denied", () => assertFails(open(db("bob"), "bob", topic("bob", "Боб"))));
   await t("a topic without the profile stamp denied", () => assertFails(setDoc(doc(db("fresh"), "topics", autoId()), topic("fresh", "Новичок"))));

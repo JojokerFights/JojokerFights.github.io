@@ -103,7 +103,14 @@ service cloud.firestore {
     }
     function validAvatar(a) { return a in ['sigil-0', 'sigil-1', 'sigil-2', 'sigil-3', 'sigil-4', 'sigil-5', 'sigil-6', 'sigil-7', 'photo']; }
     function validPhoto(p) { return p == null || (p is string && p.matches('^https://lh[0-9]\\.googleusercontent\\.com/.{1,500}$')); }
-    function validText(t) { return t is string && t.trim().size() >= 1 && t.size() <= 2000; }
+    // Web addresses in a comment or topic (anti-spam, the same as js/main.js): at most 3
+    // (MAX_LINKS), and only from readers who signed up a day ago or more (LINKS_AFTER), or the team.
+    function linkCount(t) { return t.lower().split('(https?://)?www[.]|https?://').size() - 1; }
+    function linksOk(t) {
+      return linkCount(t) <= 3 && (linkCount(t) == 0 || isAdmin()
+        || get(userPath(me())).data.createdAt < request.time - duration.value(24, 'h'));
+    }
+    function validText(t) { return t is string && t.trim().size() >= 1 && t.size() <= 2000 && linksOk(t); }
     // Sample stories are story-1, story-2…; readers' published stories are tale-<20-character id>.
     function storyKey(k) { return k is string && k.matches('^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$'); }
     // Interest clubs (clubs.html) each have a thread "club-<id>"; the list matches CLUBS in js/main.js.
@@ -314,7 +321,7 @@ service cloud.firestore {
     // is stamped in the same batch). Replies are comments of the thread "topic-<id>"; each new
     // reply moves lastAt and adds one to count in the same batch as the comment.
     function validTitle(t) { return t is string && t.trim() == t && t.size() >= 3 && t.size() <= 120; }
-    function validPost(t) { return t is string && t.trim().size() >= 1 && t.size() <= 4000; }
+    function validPost(t) { return t is string && t.trim().size() >= 1 && t.size() <= 4000 && linksOk(t); }
     match /topics/{id} {
       allow read: if true;
       allow create: if verified() && !banned() && !muted() && id.matches('^[A-Za-z0-9]{20}$')

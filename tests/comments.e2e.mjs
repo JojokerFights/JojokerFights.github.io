@@ -188,6 +188,14 @@ try {
   });
 
   /* ---------- Comments ---------- */
+  await check("a new reader is told links come a day after sign-up", async () => {
+    await alice.fill("#thread .c-composer textarea", "Смотрите https://example.com");
+    await alice.click("#thread .c-composer [type=submit]");
+    await alice.waitForSelector("#thread .c-composer .c-hint.c-error:text('через сутки')");
+    await alice.screenshot({ path: `${SHOTS}/links-new-reader.png` });
+    assert(!(await alice.$("#thread .c-list .c-text")), "the comment went out");
+    await alice.fill("#thread .c-composer textarea", "");
+  });
   await check("post a comment", async () => {
     await alice.fill("#thread .c-composer textarea", "Первый комментарий!\nВторая строка.");
     await alice.click("#thread .c-composer [type=submit]");
