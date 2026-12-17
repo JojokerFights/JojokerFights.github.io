@@ -127,7 +127,7 @@ export function start(ctx) {
 
   /* ---------- Preview: the story as the reading page will show it ---------- */
 
-  const LANG_LABEL = { ru: "RU", en: "EN", he: "עב" };
+  const LANG_LABEL = { ru: "RU", en: "EN", he: "עב", uk: "UA" };
   let previewCover = "";
 
   function renderPreview() {

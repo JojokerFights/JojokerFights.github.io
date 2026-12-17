@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Pages of jojoing.com. Each page exists in three languages (?lang=ru|en|he); the address without ?lang picks the visitor's language.
+<!-- Pages of jojoing.com. Each page exists in four languages (?lang=ru|en|he|uk); the address without ?lang picks the visitor's language.
      The stories' own pages are added at deploy by tools/build-pages.mjs (between the "stories" marks). -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
@@ -7,6 +7,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/"/>
   </url>
   <url>
@@ -14,6 +15,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/"/>
   </url>
   <url>
@@ -21,6 +23,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/"/>
   </url>
   <url>
@@ -28,6 +31,15 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/?lang=uk"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/?lang=uk</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/"/>
   </url>
   <url>
@@ -35,6 +47,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/stories.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/stories.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/stories.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/stories.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/stories.html"/>
   </url>
   <url>
@@ -42,6 +55,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/stories.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/stories.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/stories.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/stories.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/stories.html"/>
   </url>
   <url>
@@ -49,6 +63,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/stories.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/stories.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/stories.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/stories.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/stories.html"/>
   </url>
   <url>
@@ -56,6 +71,15 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/stories.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/stories.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/stories.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/stories.html?lang=uk"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/stories.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/stories.html?lang=uk</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/stories.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/stories.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/stories.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/stories.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/stories.html"/>
   </url>
   <url>
@@ -63,6 +87,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/about.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/about.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/about.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/about.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/about.html"/>
   </url>
   <url>
@@ -70,6 +95,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/about.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/about.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/about.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/about.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/about.html"/>
   </url>
   <url>
@@ -77,6 +103,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/about.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/about.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/about.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/about.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/about.html"/>
   </url>
   <url>
@@ -84,6 +111,15 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/about.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/about.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/about.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/about.html?lang=uk"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/about.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/about.html?lang=uk</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/about.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/about.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/about.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/about.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/about.html"/>
   </url>
   <url>
@@ -91,6 +127,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/write.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/write.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/write.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/write.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/write.html"/>
   </url>
   <url>
@@ -98,6 +135,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/write.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/write.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/write.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/write.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/write.html"/>
   </url>
   <url>
@@ -105,6 +143,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/write.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/write.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/write.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/write.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/write.html"/>
   </url>
   <url>
@@ -112,6 +151,15 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/write.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/write.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/write.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/write.html?lang=uk"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/write.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/write.html?lang=uk</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/write.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/write.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/write.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/write.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/write.html"/>
   </url>
   <url>
@@ -119,6 +167,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/rules.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/rules.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/rules.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/rules.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/rules.html"/>
   </url>
   <url>
@@ -126,6 +175,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/rules.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/rules.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/rules.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/rules.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/rules.html"/>
   </url>
   <url>
@@ -133,6 +183,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/rules.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/rules.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/rules.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/rules.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/rules.html"/>
   </url>
   <url>
@@ -140,6 +191,15 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/rules.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/rules.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/rules.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/rules.html?lang=uk"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/rules.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/rules.html?lang=uk</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/rules.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/rules.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/rules.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/rules.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/rules.html"/>
   </url>
   <url>
@@ -147,6 +207,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/faq.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/faq.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/faq.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/faq.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/faq.html"/>
   </url>
   <url>
@@ -154,6 +215,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/faq.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/faq.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/faq.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/faq.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/faq.html"/>
   </url>
   <url>
@@ -161,6 +223,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/faq.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/faq.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/faq.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/faq.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/faq.html"/>
   </url>
   <url>
@@ -168,6 +231,15 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/faq.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/faq.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/faq.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/faq.html?lang=uk"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/faq.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/faq.html?lang=uk</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/faq.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/faq.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/faq.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/faq.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/faq.html"/>
   </url>
   <url>
@@ -175,6 +247,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/privacy.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/privacy.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/privacy.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/privacy.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/privacy.html"/>
   </url>
   <url>
@@ -182,6 +255,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/privacy.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/privacy.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/privacy.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/privacy.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/privacy.html"/>
   </url>
   <url>
@@ -189,6 +263,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/privacy.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/privacy.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/privacy.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/privacy.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/privacy.html"/>
   </url>
   <url>
@@ -196,6 +271,15 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/privacy.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/privacy.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/privacy.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/privacy.html?lang=uk"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/privacy.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/privacy.html?lang=uk</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/privacy.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/privacy.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/privacy.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/privacy.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/privacy.html"/>
   </url>
   <url>
@@ -203,6 +287,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/clubs.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/clubs.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/clubs.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/clubs.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/clubs.html"/>
   </url>
   <url>
@@ -210,6 +295,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/clubs.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/clubs.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/clubs.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/clubs.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/clubs.html"/>
   </url>
   <url>
@@ -217,6 +303,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/clubs.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/clubs.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/clubs.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/clubs.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/clubs.html"/>
   </url>
   <url>
@@ -224,6 +311,15 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/clubs.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/clubs.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/clubs.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/clubs.html?lang=uk"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/clubs.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/clubs.html?lang=uk</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/clubs.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/clubs.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/clubs.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/clubs.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/clubs.html"/>
   </url>
   <url>
@@ -231,6 +327,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/map.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/map.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/map.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/map.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/map.html"/>
   </url>
   <url>
@@ -238,6 +335,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/map.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/map.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/map.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/map.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/map.html"/>
   </url>
   <url>
@@ -245,6 +343,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/map.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/map.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/map.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/map.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/map.html"/>
   </url>
   <url>
@@ -252,6 +351,15 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/map.html?lang=ru"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/map.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/map.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/map.html?lang=uk"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/map.html"/>
+  </url>
+  <url>
+    <loc>https://jojoing.com/map.html?lang=uk</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/map.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/map.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/map.html?lang=he"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/map.html?lang=uk"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/map.html"/>
   </url>
 </urlset>

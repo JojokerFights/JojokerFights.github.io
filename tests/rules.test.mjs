@@ -300,7 +300,8 @@ await t("submit short text denied", () => assertFails(send(db("bob"), "bob", ID2
 await t("submit bad genre denied", () => assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { genre: "horror" }))));
 await t("submit folk without source denied", () => assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { sourceNote: " " }))));
 await t("submit bad id denied", () => assertFails(send(db("bob"), "bob", "short", sub("bob", "Боб"))));
-await t("submit own without note ok", () => assertSucceeds(send(db("bob"), "bob", ID2, sub("bob", "Боб", { sourceType: "own", sourceNote: "" }))));
+await t("submit unknown language denied", () => assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { lang: "de" }))));
+await t("submit own without note, in Ukrainian, ok", () => assertSucceeds(send(db("bob"), "bob", ID2, sub("bob", "Боб", { lang: "uk", sourceType: "own", sourceNote: "" }))));
 await t("submit with the AI mark ok; a non-boolean mark denied", async () => {
   let before;
   await env.withSecurityRulesDisabled(async (c) => { before = (await getDoc(doc(c.firestore(), "users", "bob"))).data(); });
@@ -744,6 +745,8 @@ await seed();
   await t("the new place is valid for stamps", () => assertSucceeds(setDoc(doc(db("bob"), "passport", "bob"), stampsDoc(["harbour", "abbey"]))));
   await t("a submission may take the new place", () => assertSucceeds(send(db("bob"), "bob", "WoRlDwOrLdWoRlDwOr01", sub("bob", "Боб", { place: "harbour" }))));
   await t("a moderator edits one place", () => assertSucceeds(world("alice", { ...builtIn, harbour: place({ x: 700, hidden: true }) }, "harbour")));
+  await t("a place with a Ukrainian name", () => assertSucceeds(world("alice", { ...builtIn, harbour: place({ x: 700, hidden: true, uk: txt("Тиха гавань", "Кораблі") }) }, "harbour")));
+  await t("a bad Ukrainian name denied", () => assertFails(world("alice", { ...builtIn, harbour: place({ x: 700, hidden: true, uk: { name: 5, text: "" } }) }, "harbour")));
   await t("changing two places at once denied", () => assertFails(world("alice", { ...builtIn, abbey: place({ x: 30 }), harbour: place({ x: 710 }) }, "harbour")));
   await t("a change not named in last denied", () => assertFails(world("alice", { ...builtIn, abbey: place({ x: 30 }), harbour: place({ x: 700, hidden: true }) }, "harbour")));
   await t("a place without a Russian name denied", () => assertFails(world("alice", { ...builtIn, cove: place({ ru: txt(" ") }) }, "cove")));
