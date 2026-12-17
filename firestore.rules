@@ -149,7 +149,7 @@ service cloud.firestore {
 
     // A story's content, the same for a submission and a published tale.
     function validContent(d) {
-      return d.lang in ['ru', 'en', 'he'] && d.genre in ['epic', 'fairy', 'dark', 'myth']
+      return d.lang in ['ru', 'en', 'he', 'uk'] && d.genre in ['epic', 'fairy', 'dark', 'myth']
         && d.title is string && d.title.trim().size() >= 3 && d.title.size() <= 120
         && d.summary is string && d.summary.trim().size() >= 20 && d.summary.size() <= 400
         && d.body is string && d.body.trim().size() >= 300 && d.body.size() <= 100000
@@ -423,7 +423,8 @@ service cloud.firestore {
     }
 
     // ---------- The world map's places, edited by the team ----------
-    // One document: places.{id} = { region, x, y, ru|en|he: { name, text }, hidden }.
+    // One document: places.{id} = { region, x, y, ru|en|he|uk: { name, text }, hidden }.
+    // "uk" is optional: places saved before Ukrainian was added have none.
     // Every write changes one place, named in "last": any team member adds, edits or
     // hides one; only an owner removes one for good (the site allows that only for a
     // place without stories). The first write also copies in the built-in list.
@@ -441,12 +442,13 @@ service cloud.firestore {
           : isOwner());
     }
     function validPlace(p) {
-      return p is map && p.keys().hasOnly(['region', 'x', 'y', 'ru', 'en', 'he', 'hidden'])
+      return p is map && p.keys().hasOnly(['region', 'x', 'y', 'ru', 'en', 'he', 'uk', 'hidden'])
         && p.keys().hasAll(['region', 'x', 'y', 'ru', 'en', 'he', 'hidden'])
         && p.region in ['forest', 'marsh', 'north', 'isles', 'middle']
         && p.x is number && p.x >= 20 && p.x <= 980 && p.y is number && p.y >= 20 && p.y <= 640
         && p.hidden is bool
-        && placeText(p.ru, 2) && placeText(p.en, 0) && placeText(p.he, 0);
+        && placeText(p.ru, 2) && placeText(p.en, 0) && placeText(p.he, 0)
+        && (!('uk' in p) || placeText(p.uk, 0));
     }
     function placeText(l, least) {
       return l is map && l.keys().hasOnly(['name', 'text']) && l.keys().hasAll(['name', 'text'])

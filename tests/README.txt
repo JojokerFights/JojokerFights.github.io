@@ -26,7 +26,7 @@
                       не может выполнить чужой скрипт.
                       Ссылки в комментариях: только http/https,
                       rel="nofollow ugc", чужие сайты в новой вкладке.
-  checks/i18n-check.cjs   переводы на всех страницах (ru/en/he).
+  checks/i18n-check.cjs   переводы на всех страницах (ru/en/he/uk).
   checks/theme-check.cjs  тема сохраняется, CSP ничего не блокирует.
   checks/appcheck-check.cjs  App Check: токен уходит с запросами к базе,
                       в подвале и на странице конфиденциальности есть

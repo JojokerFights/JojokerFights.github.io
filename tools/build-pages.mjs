@@ -3,7 +3,7 @@
  * Builds a page of its own for every story, so that search engines and link previews
  * (Telegram, WhatsApp, Facebook…) see the story itself and not an empty reading page.
  *
- *   story-<slug>.html, story-<slug>-en.html, story-<slug>-he.html   classic stories (js/stories.js)
+ *   story-<slug>.html, story-<slug>-en/-he/-uk.html            classic stories (js/stories.js)
  *   tale-<id>.html                                                    readers' stories (Firestore)
  *
  * Each page is story.html with the story already written in: title, description, canonical
@@ -25,8 +25,8 @@ import vm from "node:vm";
 
 const SITE = path.resolve(process.argv.find((a) => a.startsWith("--site="))?.slice(7) || ".");
 const ORIGIN = "https://jojoing.com/";
-const LANGS = ["ru", "en", "he"];
-const LOCALE = { ru: "ru_RU", en: "en_US", he: "he_IL" };
+const LANGS = ["ru", "en", "he", "uk"];
+const LOCALE = { ru: "ru_RU", en: "en_US", he: "he_IL", uk: "uk_UA" };
 const read = (f) => fs.readFileSync(path.join(SITE, f), "utf8");
 
 // the site's data files set window.* globals
@@ -98,7 +98,7 @@ function plural(lang, base, n) {
   return word(lang, dict[key] != null || (I18N.ru || {})[key] != null ? key : base, { n });
 }
 function dateText(lang, ms) {
-  return new Intl.DateTimeFormat(lang === "he" ? "he-IL" : lang === "en" ? "en-GB" : "ru-RU", { day: "numeric", month: "long" }).format(new Date(ms));
+  return new Intl.DateTimeFormat({ he: "he-IL", en: "en-GB", uk: "uk-UA" }[lang] || "ru-RU", { day: "numeric", month: "long" }).format(new Date(ms));
 }
 
 // The page's own words (data-i18n) in its language, for readers and crawlers without scripts.

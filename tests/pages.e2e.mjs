@@ -184,8 +184,8 @@ try {
 
   await check("the build writes a page for every classic in each language and for the reader's story", async () => {
     const out = execFileSync("node", [path.join(SITE, "tools/build-pages.mjs"), "--site=" + SERVED], { env: { ...process.env, FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080", GCLOUD_PROJECT: PROJECT }, encoding: "utf8" });
-    assert(/readers' stories: 1/.test(out) && /story pages: 25/.test(out), out);
-    for (const f of ["story-the-monkeys-paw.html", "story-the-monkeys-paw-en.html", "story-the-monkeys-paw-he.html", "tale-" + TALE + ".html"]) assert(fs.existsSync(path.join(SERVED, f)), f);
+    assert(/readers' stories: 1/.test(out) && /story pages: 33/.test(out), out);
+    for (const f of ["story-the-monkeys-paw.html", "story-the-monkeys-paw-en.html", "story-the-monkeys-paw-he.html", "story-the-monkeys-paw-uk.html", "tale-" + TALE + ".html"]) assert(fs.existsSync(path.join(SERVED, f)), f);
     const sitemap = fs.readFileSync(path.join(SERVED, "sitemap.xml"), "utf8");
     assert(sitemap.includes("<loc>https://jojoing.com/story-golem-of-prague-he.html</loc>"), "classic in the sitemap");
     assert(sitemap.includes("<loc>https://jojoing.com/tale-" + TALE + ".html</loc>"), "tale in the sitemap");
@@ -206,6 +206,10 @@ try {
     assert(meta(html, "og:image") === "https://jojoing.com/images/covers/story-102.png", "og image " + meta(html, "og:image"));
     assert(html.includes('<link rel="canonical" href="https://jojoing.com/story-the-monkeys-paw-en.html">'), "canonical");
     assert(html.includes('hreflang="he" href="https://jojoing.com/story-the-monkeys-paw-he.html"'), "hreflang");
+    assert(html.includes('hreflang="uk" href="https://jojoing.com/story-the-monkeys-paw-uk.html"'), "hreflang uk");
+    const uk = await rawPage("story-the-monkeys-paw-uk.html");
+    assert(/<html lang="uk" dir="ltr" data-page-lang="uk">/.test(uk.html) && uk.html.includes("<title>Мавпяча лапа — JoJo ING</title>"), "Ukrainian page");
+    assert(uk.html.includes('data-i18n="reader.back">Усі історії<'), "page words in Ukrainian");
     const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]*)<\/script>/)[1]);
     assert(ld["@type"] === "ShortStory" && ld.inLanguage === "en" && ld.author.name === "W. W. Jacobs" && ld.wordCount > 1000, JSON.stringify(ld).slice(0, 300));
     const page = await newPage(NOJS);

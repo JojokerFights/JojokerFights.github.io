@@ -28,7 +28,7 @@
      reader's story gets one, GitHub Pages answers with 404.html: send the reader to the page that
      draws any story by script. */
   if (document.body && document.body.getAttribute("data-page") === "notfound") {
-    var miss = location.pathname.match(/\/(?:tale-([A-Za-z0-9]{20})|story-([a-z0-9-]+?)(?:-(?:en|he))?)(?:\.html)?$/);
+    var miss = location.pathname.match(/\/(?:tale-([A-Za-z0-9]{20})|story-([a-z0-9-]+?)(?:-(?:en|he|uk))?)(?:\.html)?$/);
     var classic = miss && miss[2] && (window.JOJO_STORIES || []).filter(function (s) { return s.slug === miss[2]; })[0];
     if (miss && (miss[1] || classic)) {
       location.replace("story.html" + (miss[1] ? "#tale-" + miss[1] : "#story-" + classic.id));
@@ -36,7 +36,7 @@
     }
   }
 
-  var LANGS = ["ru", "en", "he"];
+  var LANGS = ["ru", "en", "he", "uk"];
   var LANG_KEY = "jojo-lang", THEME_KEY = "jojo-theme", FONT_KEY = "jojo-font";
   var config = window.JOJO_CONFIG || {};
   /* The newsletter is offered only once its MailerLite form is filled in (js/config.js). */
@@ -241,6 +241,7 @@
       '<button type="button" data-lang="ru" lang="ru">RU</button>' +
       '<button type="button" data-lang="en" lang="en">EN</button>' +
       '<button type="button" data-lang="he" lang="he">עב</button>' +
+      '<button type="button" data-lang="uk" lang="uk">UA</button>' +
       "</div>" +
       '<div class="account" data-account></div>' +
       '<button class="icon-btn theme-toggle" type="button" data-i18n-attr="aria-label:a11y.theme,title:a11y.theme" aria-label="Сменить тему" title="Сменить тему">' + ICONS.moon + ICONS.sun + "</button>" +
@@ -469,13 +470,13 @@
   function langAttrs(story) {
     return story.tale ? ' lang="' + story.lang + '" dir="' + (story.lang === "he" ? "rtl" : "ltr") + '"' : "";
   }
-  var LANG_LABEL = { ru: "RU", en: "EN", he: "עב" };
+  var LANG_LABEL = { ru: "RU", en: "EN", he: "עב", uk: "UA" };
   function localDate(iso) {
     var p = iso.split("-");
     return new Date(+p[0], +p[1] - 1, +p[2]);
   }
   function dateText(iso) {
-    var locale = { ru: "ru-RU", en: "en-GB", he: "he-IL" }[currentLang];
+    var locale = { ru: "ru-RU", en: "en-GB", he: "he-IL", uk: "uk-UA" }[currentLang];
     return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" }).format(localDate(iso));
   }
   function countText(nStories) {
@@ -1406,7 +1407,7 @@
        there, a click on a pin opens its form. Saving goes through community.js
        (JOJO_SITE.saveWorld), one place at a time; the rules check the rest. */
     var editing = false, draft = null, moving = false, editError = "", editBusy = false;
-    var LANGS = ["ru", "en", "he"];
+    var LANGS = ["ru", "en", "he", "uk"];
     function shownPins() {
       var list = editing ? ALL_PLACES.slice() : PLACES.slice();
       if (editing && draft) {
@@ -1433,7 +1434,7 @@
       moving = false;
       draft = place ? JSON.parse(JSON.stringify(place)) : {
         id: newId(), isNew: true, region: nearestRegion(x, y), x: x, y: y, hidden: false,
-        ru: { name: "", text: "" }, en: { name: "", text: "" }, he: { name: "", text: "" }
+        ru: { name: "", text: "" }, en: { name: "", text: "" }, he: { name: "", text: "" }, uk: { name: "", text: "" }
       };
       delete draft.draft;
       selected = draft.id;
@@ -1499,7 +1500,7 @@
       var d = draft;
       if (!remove && d.ru.name.length < 2) { editError = t("map.edNeedName"); drawCard(); return; }
       var entry = remove ? null : { region: d.region, x: d.x, y: d.y, hidden: !!d.hidden,
-        ru: d.ru, en: d.en, he: d.he };
+        ru: d.ru, en: d.en, he: d.he, uk: d.uk };
       editBusy = true; editError = ""; drawCard();
       saveWorld(d.id, entry, worldMap()).then(function () {
         finishEdit(remove ? null : d.id);
@@ -1620,12 +1621,16 @@
     var x = +d.x, y = +d.y;
     if (!isFinite(x) || !isFinite(y)) return null;
     var p = { id: id, region: d.region, x: Math.min(980, Math.max(20, x)), y: Math.min(640, Math.max(20, y)), hidden: d.hidden === true };
-    ["ru", "en", "he"].forEach(function (l) {
+    ["ru", "en", "he", "uk"].forEach(function (l) {
       var src = d[l] || {};
       p[l] = { name: cleanText(src.name, 40), text: cleanText(src.text, 300) };
     });
     if (!p.ru.name) return null;
-    ["en", "he"].forEach(function (l) { if (!p[l].name) p[l] = { name: p.ru.name, text: p[l].text || p.ru.text }; });
+    // Places saved before Ukrainian was added have no "uk": a built-in place whose Russian
+    // is unchanged keeps the Ukrainian from js/world.js.
+    var builtIn = BUILT_IN.filter(function (b) { return b.id === id; })[0];
+    if (!p.uk.name && builtIn && builtIn.uk && builtIn.ru.name === p.ru.name) p.uk = { name: builtIn.uk.name, text: p.uk.text || (builtIn.ru.text === p.ru.text ? builtIn.uk.text : "") };
+    ["en", "he", "uk"].forEach(function (l) { if (!p[l].name) p[l] = { name: p.ru.name, text: p[l].text || p.ru.text }; });
     return p;
   }
   // the order: built-in places as in js/world.js, then new ones by region and name
@@ -1646,7 +1651,7 @@
   function worldMap() {
     var map = {};
     ALL_PLACES.forEach(function (p) {
-      map[p.id] = { region: p.region, x: p.x, y: p.y, hidden: !!p.hidden, ru: p.ru, en: p.en, he: p.he };
+      map[p.id] = { region: p.region, x: p.x, y: p.y, hidden: !!p.hidden, ru: p.ru, en: p.en, he: p.he, uk: p.uk };
     });
     return map;
   }
