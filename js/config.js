@@ -20,11 +20,19 @@
  *   While siteKey is empty, App Check is off. Turn on enforcement for
  *   Cloud Firestore in the console only after its metrics show that almost
  *   all requests are verified.
+ *
+ * Ko-fi (one-time support and monthly subscriptions, support.html):
+ *   the address of the Ko-fi page, e.g. "https://ko-fi.com/yourname". Its
+ *   subscriptions open at the same address with /tiers. While it is empty the
+ *   buttons read "Opening soon", and the footer and stories do not link there.
  */
 window.JOJO_CONFIG = {
   mailerlite: {
     accountId: "",
     formId: ""
+  },
+  support: {
+    kofi: "https://ko-fi.com/jojoing"
   },
   firebase: {
     apiKey: "AIzaSyDj3xFpp2GeVDFnJ53i5VW1zzp1EWVVGi4",

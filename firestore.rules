@@ -20,6 +20,9 @@ rules_version = '2';
 //                       only when the reader shows it on their profile page (users/{uid}.showStamps)
 //   roles/team          members.{uid} = 'owner' | 'moderator': the team's marks by names,
 //                       read by everyone; kept equal to admins/ (the rules compare them)
+//   supporters/list     members.{uid} = { since, until }: readers who support the site monthly
+//                       and carry the mark for it, read by everyone; the owner gives it until
+//                       a date or for good (until null)
 //   seen/{uid}          which decisions on their stories the author has already seen
 //                       (news marked as read) and until when they read the replies to them
 //                       (replies, ms); only they read and write it
@@ -491,6 +494,31 @@ service cloud.firestore {
       return existsAfter(adminPath(uid))
         ? members.get(uid, '') == (getAfter(adminPath(uid)).data.get('role', '') == 'owner' ? 'owner' : 'moderator')
         : !(uid in members);
+    }
+
+    // ---------- Supporters: the mark for monthly support ----------
+    // Payments live on Ko-fi; here is only who carries the mark and until when. Each write
+    // changes one member, named in "last": the owner gives, prolongs or ends a mark; a reader
+    // may take their own off (it goes when they delete their account).
+    match /supporters/{name} {
+      allow read: if true;
+      allow create, update: if signedIn() && name == 'list'
+        && request.resource.data.keys().hasOnly(['members', 'last'])
+        && request.resource.data.keys().hasAll(['members', 'last'])
+        && request.resource.data.members is map && request.resource.data.members.size() <= 2000
+        && request.resource.data.last is string && request.resource.data.last.matches('^[A-Za-z0-9]{1,128}$')
+        && (resource == null
+          ? request.resource.data.members.keys().hasOnly([request.resource.data.last])
+          : request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.resource.data.last]))
+        && (request.resource.data.last in request.resource.data.members
+          ? isOwner() && supporterMark(request.resource.data.last, request.resource.data.members[request.resource.data.last])
+          : isOwner() || (resource != null && request.resource.data.last == me()));
+    }
+    function supporterMark(uid, m) {
+      return exists(userPath(uid)) && m is map
+        && m.keys().hasOnly(['since', 'until']) && m.keys().hasAll(['since', 'until'])
+        && m.since is timestamp && m.since <= request.time
+        && (m.until == null || (m.until is timestamp && m.until > request.time));
     }
 
     // ---------- Author's news marked as read ----------

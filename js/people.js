@@ -16,13 +16,13 @@ const COMMENTS_SHOWN = 20;
 const t = (k, v) => C.t(k, v);
 const esc = (s) => C.esc(s == null ? "" : String(s));
 
+// a whole date reads right in every language ("с 10 декабря 2026 г.", "since December 10, 2026")
+function longDate(ms) {
+  try { return new Intl.DateTimeFormat(C.site.lang(), { dateStyle: "long" }).format(new Date(ms)); } catch (e) { return new Date(ms).toISOString().slice(0, 10); }
+}
 function sinceText(ts) {
   const ms = C.millis(ts);
-  if (!ms) return "";
-  let when;
-  // a whole date reads right in every language ("с 10 декабря 2026 г.", "since December 10, 2026")
-  try { when = new Intl.DateTimeFormat(C.site.lang(), { dateStyle: "long" }).format(new Date(ms)); } catch (e) { when = new Date(ms).toISOString().slice(0, 10); }
-  return t("profile.since", { when });
+  return ms ? t("profile.since", { when: longDate(ms) }) : "";
 }
 
 /* ---------- The profile page ---------- */
@@ -183,7 +183,7 @@ const profile = {
       tools = '<p class="profile-tools">' + notes.map((n) => '<span class="user-flag">' + esc(n) + "</span>").join("") +
         '<a class="btn btn-quiet btn-sm" href="add.html?user=' + encodeURIComponent(this.uid) + '#users">' + esc(t("profile.manage")) + "</a></p>";
     }
-    this.head.innerHTML = '<div class="profile-head">' + C.avatarHTML(Object.assign({ uid: this.uid }, u)).replace('class="avatar"', 'class="avatar avatar-lg"') +
+    this.head.innerHTML = '<div class="profile-head' + (C.isSupporter(this.uid) ? " is-supporter" : "") + '">' + C.avatarHTML(Object.assign({ uid: this.uid }, u)).replace('class="avatar', 'class="avatar avatar-lg') +
       '<div><h1>' + esc(u.name || "—") + (mine ? ' <span class="c-you">' + esc(t("c.you")) + "</span>" : "") + "</h1>" +
       '<p class="profile-meta">' + C.roleMark(this.uid) + (u.createdAt ? "<span>" + esc(sinceText(u.createdAt)) + "</span>" : "") +
       "<span>" + esc(counts.join(" · ")) + "</span></p>" +
@@ -237,7 +237,8 @@ const profile = {
 /* ---------- The team's "Readers" panel (add.html#users) ---------- */
 
 const PAGE = 50;
-const FILTERS = ["all", "team", "writers", "sanctioned", "dupes"];
+const FILTERS = ["all", "team", "writers", "supporters", "sanctioned", "dupes"];
+const SUPPORT_TERMS = [1, 3, 12, 0]; // months of the supporter mark, 0 = for good
 
 const panel = {
   filter: "all",
@@ -364,6 +365,8 @@ const panel = {
         rows = await this.byIds(Object.keys(C.team() || C.roles.team || {}));
       } else if (this.filter === "writers") {
         rows = await this.byIds([...(C.roles.writers || [])]);
+      } else if (this.filter === "supporters") {
+        rows = await this.byIds(Object.keys(C.supporters));
       } else if (this.filter === "dupes") {
         // readers sharing a name (from before names/): the holder first, then the others
         const all = await this.everyone();
@@ -433,7 +436,7 @@ const panel = {
     if (act === "more") { this.load(true); return; }
     if (!row) return;
     if (act === "cancel") { this.open = null; this.render(); return; }
-    if (act === "mute" || act === "ban" || act === "makemod" || act === "removemod") {
+    if (act === "mute" || act === "ban" || act === "makemod" || act === "removemod" || act === "support" || act === "unsupport") {
       this.open = { uid, act };
       this.render();
       const first = this.box.querySelector(".user-form select, .user-form input, .user-form button");
@@ -455,6 +458,8 @@ const panel = {
     const btn = form.querySelector("[type=submit]");
     if (act === "makemod") { await this.run(btn, () => C.addModerator(uid), "team.added"); return; }
     if (act === "removemod") { await this.run(btn, () => C.removeModerator(uid), "team.removed"); return; }
+    if (act === "support") { await this.run(btn, () => C.giveSupport(uid, +form.elements.term.value), "support.given"); return; }
+    if (act === "unsupport") { await this.run(btn, () => C.endSupport(uid), "support.ended"); return; }
     const reason = String(form.elements.reason.value || "").trim();
     if (reason.length < 3) { C.toast(t("ban.reasonNeeded")); form.elements.reason.focus(); return; }
     const hours = +form.elements.term.value;
@@ -468,7 +473,7 @@ const panel = {
       await job();
       this.open = null;
       C.toast(t(done));
-      if (this.filter === "team" || this.filter === "sanctioned") setTimeout(() => this.load(), 300);
+      if (this.filter === "team" || this.filter === "sanctioned" || this.filter === "supporters") setTimeout(() => this.load(), 300);
     } catch (err) { C.toast(C.errorText(err)); }
     btn.disabled = false;
     this.render();
@@ -485,11 +490,19 @@ const panel = {
         '<label class="check">' + esc(t("ban.term")) + ' <select name="term" data-draft="' + esc(key) + ':term">' +
         terms.map((h) => '<option value="' + h + '"' + (String(h) === term ? " selected" : "") + ">" + esc(C.termText(h)) + "</option>").join("") + "</select></label>" +
         '<label class="user-reason">' + esc(t("ban.reasonLabel")) + ' <input name="reason" maxlength="300" autocomplete="off" data-draft="' + esc(key) + ':reason" value="' + esc(this.drafts[key + ":reason"] || "") + '"></label>';
+    } else if (act === "support") {
+      const term = this.drafts[key + ":term"] || String(SUPPORT_TERMS[0]);
+      inner = '<legend>' + esc(t(C.isSupporter(r.uid) ? "support.prolongAsk" : "support.giveAsk", { name: r.name || "" })) + "</legend>" +
+        '<p class="c-hint">' + esc(t("support.giveWhat")) + "</p>" +
+        '<label class="check">' + esc(t("ban.term")) + ' <select name="term" data-draft="' + esc(key) + ':term">' +
+        SUPPORT_TERMS.map((m) => '<option value="' + m + '"' + (String(m) === term ? " selected" : "") + ">" + esc(m ? C.plural("support.months", m) : t("support.forever")) + "</option>").join("") + "</select></label>";
+    } else if (act === "unsupport") {
+      inner = '<legend>' + esc(t("support.endAsk", { name: r.name || "" })) + "</legend>";
     } else {
       inner = '<legend>' + esc(t(act === "makemod" ? "team.makeAsk" : "team.removeAsk", { name: r.name || "" })) + "</legend>";
     }
     return '<form class="user-form c-report" data-user-form data-uid="' + esc(r.uid) + '" data-act-kind="' + act + '"><fieldset>' + inner + "</fieldset>" +
-      '<div class="c-form-row"><button class="btn ' + (act === "ban" ? "btn-danger" : "btn-primary") + ' btn-sm" type="submit">' + esc(t("users.do." + act)) + "</button>" +
+      '<div class="c-form-row"><button class="btn ' + (act === "ban" ? "btn-danger" : "btn-primary") + ' btn-sm" type="submit">' + esc(t(act === "support" && C.isSupporter(r.uid) ? "support.prolong" : "users.do." + act)) + "</button>" +
       '<button class="btn btn-quiet btn-sm" type="button" data-u="cancel" data-uid="' + esc(r.uid) + '">' + esc(t("auth.cancel")) + "</button></div></form>";
   },
 
@@ -501,6 +514,8 @@ const panel = {
     const sub = [];
     if (r.createdAt) sub.push(sinceText(r.createdAt));
     sub.push(C.plural("profile.storiesN", stories));
+    const gift = C.supporters[r.uid];
+    if (gift) sub.push(gift.until == null ? t("support.markForever") : t(C.isSupporter(r.uid) ? "support.markUntil" : "support.markOver", { date: longDate(C.millis(gift.until)) }));
     const flags = [];
     const holder = this.filter === "dupes" && this.claims ? this.claims[C.nameKey(r.name || "")] : undefined;
     if (holder && holder !== r.uid) flags.push(t("users.nameElse"));
@@ -516,6 +531,12 @@ const panel = {
         if (C.me.owner && !C.isBanned(r.uid)) acts += b("makemod", "team.make");
       } else if (C.me.owner && (team[r.uid] || {}).role !== "owner" && (C.roles.team || {})[r.uid] !== "owner") {
         acts += b("removemod", "team.remove");
+      }
+      // the supporter mark is the owner's to give, also to the team
+      if (C.me.owner) {
+        const on = C.isSupporter(r.uid);
+        if (!on || gift.until != null) acts += b("support", on ? "support.prolong" : "support.give");
+        if (gift) acts += b("unsupport", "support.end");
       }
     }
     return '<li class="user-row">' + C.avatarHTML(r) +

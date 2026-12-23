@@ -913,7 +913,14 @@ a.place-tag:hover { border-color: var(--forest); }
 .role-moderator { color: var(--forest); border-color: color-mix(in srgb, var(--forest) 40%, transparent); }
 .role-writer { color: var(--ink); }
 .role-reader { border-color: transparent; padding-inline: 2px; opacity: .85; }
+.role-supporter { color: var(--glow-ink); border-color: transparent; background: color-mix(in srgb, var(--glow) 18%, transparent); }
+.role-supporter::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-inline-end: 4px; vertical-align: -.06em; background: currentColor; clip-path: polygon(50% 0, 78% 42%, 74% 78%, 50% 100%, 26% 78%, 22% 42%); }
+.role-mark + .role-supporter { margin-inline-start: 6px; }
+.profile-meta .role-mark + .role-supporter { margin-inline-start: 0; }
 .meta .author .role-mark, .recent-top .role-mark, .team-item .role-mark { margin-inline-start: 6px; }
+/* a supporter's avatar has a lantern-amber ring, their profile page a wider one */
+.avatar.is-supporter { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--glow); }
+.avatar-pick .avatar.is-supporter { box-shadow: none; }
 .meta .author a { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 .team-name { font-weight: 700; color: var(--ink); }
 
@@ -922,6 +929,9 @@ a.place-tag:hover { border-color: var(--forest); }
 .profile-head h1 { margin: 0 0 6px; overflow-wrap: anywhere; }
 .profile-head .c-you { vertical-align: middle; font-size: .8rem; }
 .avatar.avatar-lg { width: 88px; height: 88px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--bg) 70%, transparent); }
+.avatar.avatar-lg.is-supporter { box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px var(--glow), 0 0 26px 8px color-mix(in srgb, var(--glow) 45%, transparent); }
+.profile-head.is-supporter { padding: 18px 22px; border: 1px solid color-mix(in srgb, var(--glow) 60%, transparent); border-radius: var(--r); background: color-mix(in srgb, var(--surface) 72%, transparent); }
+.profile-head.is-supporter .avatar { margin: 7px; }
 .profile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; color: var(--muted); }
 .profile-meta .role-mark { font-size: .78rem; }
 .profile-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
@@ -1025,3 +1035,21 @@ a.place-tag:hover { border-color: var(--forest); }
 .follow-btn { min-height: 32px; padding: 0 12px; font-size: .85rem; }
 .follow-btn.is-on { color: var(--glow-ink); border-color: var(--glow); }
 .profile-follow { margin: 10px 0 0; }
+
+/* ---------- Support (support.html) ---------- */
+.support-line { margin-top: 14px !important; font-size: .92rem; }
+.support-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.support-card:hover { transform: none; border-color: var(--line); }
+.support-card.is-main, .support-card.is-main:hover { border-color: color-mix(in srgb, var(--glow) 60%, var(--line)); }
+.support-card .btn { align-self: flex-start; }
+.btn[aria-disabled="true"] { cursor: default; opacity: .75; }
+.support-gifts { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.support-gifts li { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 16px; }
+.support-gifts .show { display: grid; place-items: center; min-height: 48px; }
+.support-gifts .role-mark { font-size: .78rem; margin: 0; }
+.support-gifts .avatar-demo { width: 38px; height: 38px; border-radius: 50%; background: var(--forest); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--glow); }
+.support-gifts .name-demo { font: 700 1.15rem/1.2 var(--display); }
+.supporters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 12px; margin: 18px 0 0; padding: 0; list-style: none; }
+.supporters a { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.supporters a:hover { border-color: var(--glow); }
+.supporters[hidden] { display: none; }

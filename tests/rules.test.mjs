@@ -807,6 +807,30 @@ await seed();
   });
   await t("a removed moderator's mark cannot stay", () => assertFails(mark("mod", "alice", "moderator")));
   await t("nobody deletes the marks", () => assertFails(deleteDoc(doc(db("mod"), "roles", "team"))));
+  // the mark for monthly support (supporters/list)
+  const gift = (who, uid, m) => setDoc(doc(db(who), "supporters", "list"), { members: { [uid]: m === null ? deleteField() : m }, last: uid }, { merge: true });
+  const month = (extra = {}) => ({ since: serverTimestamp(), until: later(24 * 30), ...extra });
+  await t("a reader cannot take the supporter mark", () => assertFails(gift("bob", "bob", month())));
+  await t("the owner gives the supporter mark", () => assertSucceeds(gift("mod", "bob", month())));
+  await t("anyone reads the supporters", () => assertSucceeds(getDoc(doc(anon, "supporters", "list"))));
+  await t("the owner prolongs it for good", () => assertSucceeds(gift("mod", "bob", { until: null })));
+  await t("a reader cannot prolong their own", () => assertFails(gift("bob", "bob", { until: later(24 * 900) })));
+  await t("a moderator cannot give it or take it off", async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "admins", "fresh"), { role: "moderator" }));
+    await assertFails(gift("fresh", "alice", month()));
+    await assertFails(gift("fresh", "bob", null));
+    await env.withSecurityRulesDisabled((c) => deleteDoc(doc(c.firestore(), "admins", "fresh")));
+  });
+  await t("a supporter mark that is already over denied", () => assertFails(gift("mod", "alice", month({ until: longAgo }))));
+  await t("a supporter mark for nobody denied", () => assertFails(gift("mod", "ghost", month())));
+  await t("extra fields in the supporter mark denied", () => assertFails(gift("mod", "alice", month({ sum: 5 }))));
+  await t("a supporter mark without an end denied", () => assertFails(gift("mod", "alice", { since: serverTimestamp() })));
+  await t("two supporters at once denied", () => assertFails(setDoc(doc(db("mod"), "supporters", "list"), { members: { alice: month(), fresh: month() }, last: "alice" }, { merge: true })));
+  await t("only supporters/list", () => assertFails(setDoc(doc(db("mod"), "supporters", "other"), { members: { bob: month() }, last: "bob" })));
+  await t("a reader cannot take off someone else's mark", () => assertFails(gift("alice", "bob", null)));
+  await t("a signed-out visitor cannot write supporters", () => assertFails(setDoc(doc(anon, "supporters", "list"), { members: {}, last: "bob" })));
+  await t("a reader takes off their own mark", () => assertSucceeds(gift("bob", "bob", null)));
+  await t("nobody deletes the supporters", () => assertFails(deleteDoc(doc(db("mod"), "supporters", "list"))));
   await t("the team lists readers", () => assertSucceeds(getDocs(query(collection(db("mod"), "users"), where("name", ">=", "А")))));
 
   await t("a passport is hidden by default", async () => {

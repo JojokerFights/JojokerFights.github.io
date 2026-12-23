@@ -81,27 +81,28 @@ function hash(s) {
   return h;
 }
 
-function sigilSVG(index) {
+function sigilSVG(index, cls) {
   const s = SIGILS[((index % 8) + 8) % 8];
   const ink = s.fill ? 'fill="#f6efdd"' : 'fill="none" stroke="#f6efdd" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"';
-  return '<svg class="avatar" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="' + s.c + '"/>' +
+  return '<svg class="' + (cls || "avatar") + '" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="' + s.c + '"/>' +
     '<g transform="translate(5.5 5.5) scale(.875)" ' + ink + ' fill-rule="evenodd"><path d="' + s.d + '"/></g></svg>';
 }
 
 /* person: { avatar: "sigil-3" | "photo", photoURL, uid } */
 function avatarHTML(person) {
+  const cls = "avatar" + (person && isSupporter(person.uid) ? " is-supporter" : ""); // supporters have a ring
   if (person && person.avatar === "photo" && PHOTO_RE.test(person.photoURL || "")) {
-    return '<img class="avatar" src="' + esc(person.photoURL) + '" alt="" referrerpolicy="no-referrer" loading="lazy" data-sigil="' +
+    return '<img class="' + cls + '" src="' + esc(person.photoURL) + '" alt="" referrerpolicy="no-referrer" loading="lazy" data-sigil="' +
       (hash(person.uid || "") % 8) + '">';
   }
   const m = /^sigil-(\d)$/.exec((person && person.avatar) || "");
-  return sigilSVG(m ? +m[1] : hash((person && person.uid) || "") % 8);
+  return sigilSVG(m ? +m[1] : hash((person && person.uid) || "") % 8, cls);
 }
 
 // A Google photo that fails to load turns into a sigil.
 document.addEventListener("error", (e) => {
   const img = e.target;
-  if (img && img.matches && img.matches("img.avatar[data-sigil]")) img.outerHTML = sigilSVG(+img.getAttribute("data-sigil"));
+  if (img && img.matches && img.matches("img.avatar[data-sigil]")) img.outerHTML = sigilSVG(+img.getAttribute("data-sigil"), img.getAttribute("class"));
 }, true);
 
 /* ---------- Home: what people are discussing now ---------- */
@@ -146,14 +147,70 @@ const recent = {
 const roles = { team: null, writers: null, stories: null };
 const ROLE_ORDER = ["owner", "moderator", "writer", "reader"];
 const UID_RE = /^[A-Za-z0-9]{1,128}$/;
-const NAME_PAGES = "#thread, [data-recent], [data-reader], [data-profile], [data-users], [data-team]";
+const NAME_PAGES = "#thread, [data-recent], [data-reader], [data-profile], [data-users], [data-team], [data-supporters]";
 function roleOf(uid) {
   if (!uid || !roles.team || !roles.writers) return null;
   return roles.team[uid] || (roles.writers.has(uid) ? "writer" : "reader");
 }
 function roleMark(uid) {
   const role = roleOf(uid);
-  return role ? '<span class="role-mark role-' + role + '" title="' + esc(t("role." + role + "Hint")) + '">' + esc(t("role." + role)) + "</span>" : "";
+  return (role ? '<span class="role-mark role-' + role + '" title="' + esc(t("role." + role + "Hint")) + '">' + esc(t("role." + role)) + "</span>" : "") +
+    (isSupporter(uid) ? '<span class="role-mark role-supporter" title="' + esc(t("role.supporterHint")) + '">' + esc(t("role.supporter")) + "</span>" : "");
+}
+
+/* ---------- Supporters ----------
+   supporters/list (read by everyone): readers who support the site monthly on Ko-fi and
+   asked for the mark. The owner gives it on the "Readers" panel until a date (or for
+   good, until null); past that date the mark goes out by itself. */
+const supporters = {}; // uid → { since, until }
+function isSupporter(uid) {
+  return !!uid && Object.prototype.hasOwnProperty.call(supporters, uid) && inForce(supporters[uid]);
+}
+function watchSupporters() {
+  watch(F.doc(db, "supporters", "list"), (snap) => {
+    const m = (snap.exists() && snap.data({ serverTimestamps: "estimate" }).members) || {};
+    Object.keys(supporters).forEach((uid) => { delete supporters[uid]; });
+    Object.keys(m).forEach((uid) => { if (UID_RE.test(uid) && m[uid]) supporters[uid] = m[uid]; });
+    rolesChanged();
+    renderSupporters();
+  }, (e) => { console.warn("[community] supporters", e); renderSupporters(); });
+}
+/* months: 0 = for good. A mark still in force is prolonged from its end. */
+function giveSupport(uid, months) {
+  const had = isSupporter(uid) ? supporters[uid] : null;
+  let until = null;
+  if (months) {
+    const d = new Date(had && had.until ? millis(had.until) : Date.now());
+    const day = d.getDate();
+    d.setMonth(d.getMonth() + months);
+    if (d.getDate() !== day) d.setDate(0); // January 31 + a month = the last day of February
+    until = F.Timestamp.fromMillis(d.getTime());
+  }
+  const entry = { since: had ? had.since : F.serverTimestamp(), until };
+  return F.setDoc(F.doc(db, "supporters", "list"), { members: { [uid]: entry }, last: uid }, { merge: true })
+    .then(() => refresh());
+}
+function endSupport(uid) {
+  return F.setDoc(F.doc(db, "supporters", "list"), { members: { [uid]: F.deleteField() }, last: uid }, { merge: true })
+    .then(() => refresh());
+}
+/* The "thank you" list on support.html, with the names and avatars the readers have now. */
+const SUPPORTERS_SHOWN = 100;
+let supporterGen = 0;
+async function renderSupporters() {
+  const box = document.querySelector("[data-supporters]");
+  if (!box) return;
+  const gen = ++supporterGen;
+  const ids = Object.keys(supporters).filter(isSupporter)
+    .sort((a, b) => millis(supporters[a].since) - millis(supporters[b].since)).slice(0, SUPPORTERS_SHOWN);
+  const people = (await Promise.all(ids.map(async (uid) => {
+    try { const u = await F.getDoc(F.doc(db, "users", uid)); return u.exists() ? Object.assign({ uid }, u.data()) : null; } catch (e) { return null; }
+  }))).filter(Boolean);
+  if (gen !== supporterGen) return;
+  box.hidden = people.length === 0;
+  box.innerHTML = people.map((p) => '<li><a href="' + profileHref(p.uid) + '">' + avatarHTML(p) + "<span>" + esc(p.name || "—") + "</span></a></li>").join("");
+  const none = document.querySelector("[data-supporters-none]");
+  if (none) none.hidden = people.length > 0;
 }
 function profileHref(uid) { return "profile.html#" + (UID_RE.test(uid || "") ? uid : ""); }
 let rolesQueued = false;
@@ -206,10 +263,11 @@ function roleEntry(batch, uid, role) {
 /* A team member's visit brings roles/team in line with admins/ (an owner set in the
    console, or a team from before the marks). */
 let rolesSyncing = false;
+let rolesRefused = false; // a refused write is not tried again until the next visit or sign-in
 const rolesTouched = {}; // uid → when this page changed their role: the lists may lag behind a little
 async function syncRoles() {
   // only from what the server says: a cached list may be missing members
-  if (!me.admin || !team || !teamFresh || !roles.team || !roles.fresh || rolesSyncing) return;
+  if (!me.admin || !team || !teamFresh || !roles.team || !roles.fresh || rolesSyncing || rolesRefused) return;
   const want = {};
   Object.keys(team).forEach((uid) => { want[uid] = team[uid].role; });
   const stale = [...new Set(Object.keys(want).concat(Object.keys(roles.team)))]
@@ -223,7 +281,11 @@ async function syncRoles() {
       await batch.commit();
       if (want[uid]) roles.team[uid] = want[uid]; else delete roles.team[uid];
     }
-  } catch (e) { console.warn("[community] role marks", e); }
+  } catch (e) {
+    console.warn("[community] role marks", e);
+    rolesRefused = true;
+    checkStillTeam();
+  }
   rolesSyncing = false;
   rolesChanged();
 }
@@ -420,6 +482,8 @@ async function onUser(user) {
   clashChecked = "";
   Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, owner: false, ban: null, mute: null, known: true });
   team = null;
+  teamFresh = false;
+  rolesRefused = false;
   bans = {};
   mutes = {};
   sanctionLog = null;
@@ -894,7 +958,29 @@ function watchTeam() {
     teamFresh = !(snap.metadata && snap.metadata.fromCache);
     changed();
     syncRoles();
-  }, (e) => console.warn("[community] team", e), SERVER_TOO);
+  }, (e) => { console.warn("[community] team", e); checkStillTeam(); }, SERVER_TOO);
+}
+
+/* A moderator removed while their page is open: the lists stop coming (the rules refuse
+   them), so the page asks once more and, if they are off the team, puts its tools away. */
+async function checkStillTeam() {
+  if (!me.admin || !me.user) return;
+  const gen = generation;
+  let still = true;
+  try { still = (await F.getDoc(F.doc(db, "admins", me.user.uid))).exists(); } catch (e) { return; }
+  if (still || gen !== generation) return;
+  me.admin = false;
+  me.owner = false;
+  team = null;
+  teamFresh = false;
+  bans = {};
+  mutes = {};
+  sanctionLog = null;
+  reports = [];
+  taleReports = [];
+  pendingSubs = null;
+  taleLog = null;
+  changed();
 }
 
 // The public role mark changes in the same batch (roles/team).
@@ -1718,6 +1804,10 @@ async function deleteAccount(password) {
   } catch (e) { console.warn("[community] story likes", e); }
   try { await F.deleteDoc(F.doc(db, "seen", uid)); } catch (e) { console.warn("[community] seen", e); }
   try { await F.deleteDoc(F.doc(db, "passport", uid)); } catch (e) { console.warn("[community] passport", e); }
+  try {
+    const list = await F.getDoc(F.doc(db, "supporters", "list"));
+    if (list.exists() && (list.data().members || {})[uid]) await endSupport(uid);
+  } catch (e) { console.warn("[community] supporters", e); }
   for (const coll of ["shelf", "follows"]) {
     try { await F.deleteDoc(F.doc(db, coll, uid)); } catch (e) { console.warn("[community] " + coll, e); }
   }
@@ -2807,6 +2897,7 @@ async function main() {
   // role marks only where names are shown; other pages read nothing for them
   if (document.querySelector(NAME_PAGES)) {
     watchRoles();
+    watchSupporters();
     if (!document.querySelector(TALE_PAGES)) loadWriters();
   }
   watchStoryLikes();
@@ -2842,6 +2933,7 @@ async function main() {
       onChange: (fn) => changeHooks.push(fn),
       team: () => team, bans: () => bans, mutes: () => mutes, isBanned, isMuted,
       TERMS, termText, untilText, applySanction, liftSanction, addModerator, removeModerator,
+      supporters, isSupporter, giveSupport, endSupport,
       openProfile: () => dialog.open("profile"),
       catalogItems: () => (catalog.exists ? catalog.items : talesFallback && talesFallback.list) || null
     });

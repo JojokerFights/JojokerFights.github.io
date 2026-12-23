@@ -318,6 +318,96 @@ try {
     const r = await getDoc("roles/team");
     assert(!r.members.mapValue.fields[veraUid], JSON.stringify(r));
   });
+  await check("the removed moderator's open page loses the team's tools and stops writing the marks", async () => {
+    await vera.waitForSelector("#thread .c-body:has-text('Добро пожаловать') [data-c=hide]", { state: "detached" });
+    let tries = 0;
+    const count = (m) => { if (/role marks/.test(m.text())) tries++; };
+    vera.on("console", count);
+    await vera.waitForTimeout(3000);
+    vera.off("console", count);
+    assert(tries === 0, "refused writes in 3 seconds: " + tries);
+    await vera.waitForSelector("#thread .c-composer textarea"); // still a reader, may write
+  });
+
+  /* ---------- Supporters ---------- */
+  await check("without a Ko-fi page the support page waits and nothing links to it", async () => {
+    const p = await newPage();
+    const off = config.replace(/kofi: "[^"]*"/, 'kofi: ""');
+    await p.context().route(/\/js\/config\.js(\?.*)?$/, (r) => r.fulfill({ contentType: "text/javascript", body: off }));
+    await p.goto(BASE + "support.html");
+    await p.waitForSelector("[data-kofi=monthly][aria-disabled=true]:text('Скоро откроется')");
+    assert(!(await p.$("[data-kofi][href]")), "no payment links");
+    assert(!(await p.$("footer a[href='support.html']")), "no footer link");
+    await p.waitForSelector("[data-supporters-none]:not([hidden])");
+    await p.goto(BASE + "story.html#story-101");
+    await p.waitForSelector("[data-support-line]", { state: "attached" });
+    assert(!(await p.isVisible("[data-support-line]")), "no line under stories");
+  });
+  await check("with a Ko-fi page the buttons, footer and stories lead there", async () => {
+    const p = await newPage();
+    const on = config.replace(/kofi: "[^"]*"/, 'kofi: "https://ko-fi.com/jojotest/"');
+    await p.context().route(/\/js\/config\.js(\?.*)?$/, (r) => r.fulfill({ contentType: "text/javascript", body: on }));
+    await p.goto(BASE + "support.html");
+    await p.waitForSelector("footer a[href='support.html']");
+    assert(await p.getAttribute("[data-kofi=monthly]", "href") === "https://ko-fi.com/jojotest/tiers", "monthly");
+    assert(await p.getAttribute("[data-kofi=once]", "href") === "https://ko-fi.com/jojotest", "once");
+    await shot(p, "support-01-page");
+    await p.click(".lang-switch [data-lang=he]");
+    await p.waitForSelector("[data-kofi=monthly]:text('לתמיכה חודשית')");
+    await shot(p, "support-04-he");
+    await p.click(".lang-switch [data-lang=ru]");
+    await p.goto(BASE + "story.html#story-101");
+    await p.waitForSelector("[data-support-line] a:text('Поддержать сайт')");
+  });
+  await check("the owner gives the mark for a month, then prolongs it", async () => {
+    const end = async () => new Date((await getDoc("supporters/list")).members.mapValue.fields[veraUid].mapValue.fields.until.timestampValue);
+    await owner.reload(); // the page is already add.html#users, on the Team filter
+    await owner.click("#users .user-row:has-text('Вера') [data-u=support]", { timeout: 15000 });
+    await owner.click("#users .user-form [type=submit]");
+    await owner.waitForSelector("#users .user-row:has-text('Вера') .role-supporter:text('Хранитель')");
+    const days = (await end() - Date.now()) / 86400e3;
+    assert(days > 27 && days < 32, "about a month: " + days);
+    await owner.click("#users .user-row:has-text('Вера') [data-u=support]:text('Продлить')");
+    await owner.selectOption("#users .user-form select", "3");
+    await owner.locator("#users").screenshot({ path: `${SHOTS}/support-03-panel.png` });
+    await owner.click("#users .user-form [type=submit]");
+    await until(async () => (await end() - Date.now()) / 86400e3 > 115, "four months");
+    await owner.click("#users [data-filter=supporters]");
+    await until(async () => (await owner.$$("#users .user-row")).length === 1, "one keeper");
+  });
+  await check("the mark, the ring and the thank-you list are seen by everyone", async () => {
+    const p = await newPage();
+    await p.goto(BASE + "support.html");
+    await p.waitForSelector(`[data-supporters] a[href='profile.html#${veraUid}']:has-text('Вера') .is-supporter`, { timeout: 15000 });
+    assert(!(await p.isVisible("[data-supporters-none]")), "the empty line is gone");
+    await p.locator("#thanks").screenshot({ path: `${SHOTS}/support-06-thanks.png` });
+    await p.goto(BASE + "profile.html#" + veraUid);
+    await p.waitForSelector(".profile-head.is-supporter .avatar-lg.is-supporter", { timeout: 15000 });
+    await p.waitForSelector(".profile-meta .role-supporter");
+    await shot(p, "support-02-profile");
+    await p.goto(BASE + "about.html");
+    await p.waitForSelector("#thread .c-body:has-text('Привет от Веры') .role-supporter", { timeout: 15000 });
+    assert(!(await p.$("#thread .c-body:has-text('Добро пожаловать') .role-supporter")), "only the keeper");
+    await p.locator("#discussion").screenshot({ path: `${SHOTS}/support-05-comments.png` });
+  });
+  await check("the mark goes out by itself when its term is over", async () => {
+    const f = (await getDoc("supporters/list")).members.mapValue.fields[veraUid].mapValue.fields;
+    await put("supporters/list", { last: veraUid, members: { [veraUid]: { since: new Date(f.since.timestampValue), until: new Date(Date.now() - 60e3) } } });
+    const p = await newPage();
+    await p.goto(BASE + "profile.html#" + veraUid);
+    await p.waitForSelector(".profile-meta .role-writer", { timeout: 15000 });
+    await p.waitForTimeout(500);
+    assert(!(await p.$(".role-supporter, .is-supporter")), "no mark");
+    await owner.reload();
+    await owner.click("#users [data-filter=supporters]");
+    await owner.waitForSelector("#users .user-row:has-text('Вера') .user-sub:has-text('значок погас')");
+  });
+  await check("the owner takes the mark off", async () => {
+    await owner.click("#users .user-row:has-text('Вера') [data-u=unsupport]");
+    await owner.click("#users .user-form [type=submit]");
+    await until(async () => !((await getDoc("supporters/list")).members.mapValue.fields || {})[veraUid], "mark removed");
+    await owner.waitForSelector("#users .lede:text('Здесь пока никого нет.')");
+  });
 
   /* ---------- One name, one reader ---------- */
   await check("a taken name in other letters is refused at sign-up", async () => {
