@@ -40,6 +40,12 @@
   var LANG_KEY = "jojo-lang", THEME_KEY = "jojo-theme", FONT_KEY = "jojo-font";
   var config = window.JOJO_CONFIG || {};
   /* The newsletter is offered only once its MailerLite form is filled in (js/config.js). */
+  // The Ko-fi page from config.js, "" while there is none.
+  function kofiPage() {
+    var url = String(((window.JOJO_CONFIG || {}).support || {}).kofi || "").trim().replace(/\/+$/, "");
+    return /^https:\/\/ko-fi\.com\/[A-Za-z0-9_]+$/.test(url) ? url : "";
+  }
+
   function newsletterReady() {
     var ml = config.mailerlite || {};
     return !!(ml.accountId && ml.formId);
@@ -262,6 +268,7 @@
       '<li><a href="clubs.html" data-i18n="nav.clubs">Клубы</a></li>' +
       '<li><a href="about.html" data-i18n="nav.about">О проекте</a></li>' +
       '<li><a href="faq.html" data-i18n="footer.faq">Частые вопросы</a></li>' +
+      (kofiPage() ? '<li><a href="support.html" data-i18n="footer.support">Поддержать сайт</a></li>' : "") +
       '<li><a href="rules.html" data-i18n="footer.rules">Правила сообщества</a></li>' +
       '<li><a href="privacy.html" data-i18n="footer.privacy">Конфиденциальность</a></li>' +
       (newsletterReady() ? '<li><a href="index.html#subscribe" data-i18n="footer.subscribe">Подписка</a></li>' : "") +
@@ -1657,6 +1664,26 @@
   }
   var saveWorld = null; // set by community.js for the team
 
+  /* ---------- Support (support.html) ---------- */
+  // Without a Ko-fi page the buttons say "opening soon" and lead nowhere.
+  function initSupport() {
+    var url = kofiPage();
+    document.querySelectorAll("[data-support-line]").forEach(function (el) { el.hidden = !url; });
+    document.querySelectorAll("[data-kofi]").forEach(function (a) {
+      if (url) {
+        a.href = url + (a.getAttribute("data-kofi") === "monthly" ? "/tiers" : "");
+        a.target = "_blank";
+        a.rel = "noopener";
+        return;
+      }
+      a.removeAttribute("href");
+      a.setAttribute("aria-disabled", "true");
+      a.className = "btn btn-quiet";
+      a.setAttribute("data-i18n", "support.soon");
+      a.textContent = t("support.soon");
+    });
+  }
+
   window.JOJO_SITE = {
     /* the story-text markup, shared with the story form's preview (submit.js) */
     storyHTML: storyHTML,
@@ -1805,6 +1832,7 @@
   initReader();
   initClubs();
   initClub();
+  initSupport();
   initSubscribe();
   initPlaceSelect();
   initMap();
