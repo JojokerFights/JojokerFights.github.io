@@ -259,6 +259,38 @@ try {
     await bob.click("#thread .c-reply-form [type=submit]");
     await bob.waitForSelector("#thread .c-replies .c-text:text('Отличное начало!')");
   });
+  await check("a comment sent before the new profile is ready waits for it", async () => {
+    const vera = await newPage();
+    // A slow connection: every write to the database leaves the browser 0.7 s late.
+    await vera.route(/Firestore\/Write\/channel/, async (r) => { await new Promise((ok) => setTimeout(ok, 700)); await r.continue().catch(() => {}); });
+    await vera.goto(BASE + "story.html#story-103");
+    await vera.waitForSelector("[data-account] [data-act=signin]", { timeout: 15000 });
+    await signUp(vera, "Вера", "vera@example.com", "secret789");
+    await verifyEmail("vera@example.com");
+    await vera.click(".modal [type=submit]", { timeout: 4000 }).catch(() => {});
+    await vera.waitForSelector(".modal", { state: "hidden" });
+    await vera.fill("#thread .c-composer textarea", "Сразу после регистрации");
+    await vera.click("#thread .c-composer [type=submit]");
+    await vera.waitForSelector("#thread .c-list .c-text:text('Сразу после регистрации')");
+    // the comment shows at once and is saved a little later
+    await vera.waitForFunction(() => document.querySelector("#thread .c-composer textarea").value === "");
+    assert((await vera.textContent("#thread .c-list .c-name")) === "Вера", "the name she chose");
+    assert(await uidOf("Вера"), "profile saved under the chosen name");
+    await vera.context().close();
+  });
+  await check("a reload right after signing up keeps the chosen name", async () => {
+    const gleb = await newPage();
+    await gleb.goto(BASE + "add.html");
+    await gleb.waitForSelector("[data-account] [data-act=signin]", { timeout: 15000 });
+    // the page never gets to save the profile before the reload
+    await gleb.route(/documents:commit/, (r) => r.abort());
+    await signUp(gleb, "Глеб", "g.surname@example.com", "secret789");
+    await gleb.unroute(/documents:commit/);
+    await gleb.reload();
+    await gleb.waitForSelector("[data-account] .account-btn[title='Глеб']");
+    assert(await uidOf("Глеб"), "profile saved under the chosen name");
+    await gleb.context().close();
+  });
   await check("the reply appears live for the first reader", async () => {
     await alice.waitForSelector("#thread .c-replies .c-text:text('Отличное начало!')");
     assert((await alice.textContent("#thread .c-count")) === "2 комментария", "count 2");
@@ -514,7 +546,8 @@ try {
     await bob.goto(BASE + "rules.html");
     await bob.click("[data-account] .account-btn");
     await bob.waitForSelector(".modal h2:text('Профиль')");
-    assert((await bob.inputValue("#f-name")) === "Боб", "name loaded");
+    // the dialog may open a moment before the profile arrives, and fills in when it does
+    await bob.waitForFunction(() => document.querySelector("#f-name").value === "Боб");
     await bob.fill("#f-name", "Боб Лесник");
     await bob.click(".modal [type=submit]");
     await bob.waitForSelector(".modal [data-note]:text('Сохранено.')");

@@ -374,6 +374,23 @@ Object.defineProperty(me, "muted", { get() { return !!this.mute && this.mute.unt
 let watches = [];
 let generation = 0;
 let pendingName = ""; // the name typed on the sign-up form, used when the profile is created
+/* The same name kept for this tab until the profile is saved: a reload right after signing up
+   would otherwise name the reader after their email address. */
+const PENDING_KEY = "jojo-signup-name";
+function keepPendingName(email, name) {
+  pendingName = name;
+  try {
+    if (name) sessionStorage.setItem(PENDING_KEY, JSON.stringify([email.toLowerCase(), name]));
+    else sessionStorage.removeItem(PENDING_KEY);
+  } catch (e) { /* storage off */ }
+}
+function keptName(user) {
+  if (pendingName) return pendingName;
+  try {
+    const [email, name] = JSON.parse(sessionStorage.getItem(PENDING_KEY)) || [];
+    return email === (user.email || "").toLowerCase() ? name : "";
+  } catch (e) { return ""; }
+}
 let bans = {};              // for moderators: uid -> the block (bans/{uid})
 let mutes = {};             // for moderators: uid -> the silence in the comments (mutes/{uid})
 let sanctionLog = null;     // for moderators: the latest blocks and silences, null while loading
@@ -544,11 +561,11 @@ function ensureProfile(user) {
 
 async function createProfile(user) {
   const ref = F.doc(db, "users", user.uid);
-  if ((await F.getDoc(ref)).exists()) return;
+  if ((await F.getDoc(ref)).exists()) { keepPendingName("", ""); return; }
   const photo = googlePhoto(user);
   // The name is taken in the same batch; a name already in use gets a number
   // (a Google name or the default "Reader" often is).
-  const base = cleanName(pendingName || user.displayName || (user.email || "").split("@")[0]);
+  const base = cleanName(keptName(user) || user.displayName || (user.email || "").split("@")[0]);
   let lastError;
   for (let i = 0; i < 6; i++) {
     const name = i === 0 ? base : (base.slice(0, 34) + " " + (100 + Math.floor(Math.random() * 9900)));
@@ -557,9 +574,20 @@ async function createProfile(user) {
     const batch = F.writeBatch(db);
     batch.set(ref, { name, avatar: photo ? "photo" : "sigil-" + (hash(user.uid) % 8), photoURL: photo, createdAt: F.serverTimestamp() });
     if (!owner) batch.set(nameRef(name), { uid: user.uid });
-    try { await batch.commit(); pendingName = ""; return; } catch (e) { lastError = e; } // taken a moment ago: the next number
+    try { await batch.commit(); keepPendingName("", ""); return; } catch (e) { lastError = e; }
+    // Confirming the email (a new token) or a short disconnect can cut off the answer to a write
+    // that went through; Firestore then sends it again and is refused, as the profile is there.
+    if (await F.getDoc(ref).then((snap) => snap.exists(), () => false)) { keepPendingName("", ""); return; }
+    // otherwise the name was taken a moment ago: the next number
   }
   throw lastError || new Error("no free name");
+}
+
+/* The reader's profile; right after signing up it may still be on its way. Null if it does not come. */
+async function profileSoon() {
+  const uid = me.user && me.user.uid;
+  for (let i = 0; i < 100 && !me.profile; i++) await new Promise((r) => setTimeout(r, 100));
+  return me.user && me.user.uid === uid ? me.profile : null;
 }
 
 /* Reloads the account and, once the email is confirmed, gets a token that says so
@@ -1501,7 +1529,7 @@ const dialog = {
       if (v("password").length < 8) fail("err.weakPassword");
       if (!v("agree")) fail("err.agree");
       if (await nameOwner(name)) fail("err.nameTaken");
-      pendingName = name;
+      keepPendingName(email, name);
       const cred = await A.createUserWithEmailAndPassword(auth, email, v("password"));
       try { await sendVerification(cred.user); } catch (e) { console.warn("[community] verification email", e); }
       this.show("verify");
@@ -2182,7 +2210,7 @@ const thread = {
     return '<form class="c-form" data-key="' + esc(key) + '">' +
       '<textarea data-draft="' + esc(key) + '" rows="' + (opts.rows || 3) + '" maxlength="' + MAX_LEN + '" aria-label="' + esc(t(opts.label)) +
       '" placeholder="' + esc(t(opts.placeholder || opts.label)) + '"></textarea>' +
-      '<div class="c-form-row"><span class="c-hint" role="status">' + esc(note) + "</span>" +
+      '<div class="c-form-row"><span class="c-hint' + (note ? " c-error" : "") + '" role="status">' + esc(note) + "</span>" +
       (opts.cancel ? '<button class="btn btn-quiet btn-sm" type="button" data-c="cancel">' + esc(t("auth.cancel")) + "</button>" : "") +
       '<button class="btn btn-primary btn-sm" type="submit">' + esc(t(opts.submit)) + "</button></div></form>";
   },
@@ -2574,11 +2602,12 @@ const thread = {
       if (!text.trim()) throw { code: "jojo/empty" };
       if (text.length > MAX_LEN) throw { code: "jojo/long" };
       if (site.countLinks(text) > site.maxLinks) throw { code: "jojo/links", n: site.maxLinks };
-      if (site.countLinks(text) && tooNewForLinks()) throw { code: "jojo/linksNew" };
       this.busy[key] = true;
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
       say("");
+      if (site.countLinks(text) && !me.profile) await profileSoon(); // it says when they signed up
+      if (site.countLinks(text) && tooNewForLinks()) throw { code: "jojo/linksNew" };
       if (kind === "edit") {
         await F.updateDoc(F.doc(db, "comments", target), { text, editedAt: F.serverTimestamp() });
         this.edit = null;
@@ -2600,8 +2629,8 @@ const thread = {
   },
 
   async post(text, parent) {
-    const p = me.profile;
-    if (!p) throw { code: "permission-denied" };
+    const p = await profileSoon();
+    if (!p) throw { code: "jojo/no-profile" }; // "Something went wrong. Please try again."
     const wait = Math.ceil((millis(p.lastCommentAt) + WAIT_MS - Date.now()) / 1000);
     if (wait > 0) throw { code: "jojo/wait", n: wait };
     const uid = me.user.uid;
