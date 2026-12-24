@@ -44,8 +44,12 @@ jobs:
           grep -c "?v=$v" *.html js/community.js
 
       # A page of its own for every story (story-<slug>.html, tale-<id>.html) and their sitemap
-      # entries; see tools/build-pages.mjs. Readers' stories are read from Firestore's public API.
+      # entries; see tools/build-pages.mjs. Readers' stories are read from Firestore's public API;
+      # the secret (an App Check debug token) lets the build in once App Check is enforced.
+      # If they cannot be read the job fails and the published site stays as it is.
       - name: Build the story pages
+        env:
+          APPCHECK_DEBUG_TOKEN: ${{ secrets.APPCHECK_DEBUG_TOKEN }}
         run: node tools/build-pages.mjs
 
       # tests/ and cloudflare/ are for development only; archive/ holds old versions of

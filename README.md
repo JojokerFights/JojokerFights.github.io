@@ -60,6 +60,11 @@ python3 -m http.server 8000        # или: npx http-server -p 8000
 (Enforce), ничего делать не нужно; после — добавьте этот токен в Firebase
 Console → App Check → Apps → Manage debug tokens.
 
+Сборка страниц историй (`tools/build-pages.mjs`) тоже читает базу и проходит
+App Check по отдельному debug token из секрета GitHub `APPCHECK_DEBUG_TOKEN`
+(Settings → Secrets and variables → Actions). Без него при включённом Enforce
+публикация сайта остановится с ошибкой, а прежняя версия останется на месте.
+
 ## Тесты и эмуляторы
 
 Тесты запускают эмуляторы Firebase у вас на компьютере (проект `demo-jojo`) и
@@ -70,7 +75,7 @@ cd tests
 npm ci
 npx playwright install chromium
 npm test          # правила базы и браузерные тесты
-npm run checks    # переводы, тема, App Check, шрифты
+npm run checks    # переводы, тема, App Check, шрифты, сборка страниц
 ```
 
 Подробности и решение проблем — в `tests/README.txt`. На GitHub те же тесты
