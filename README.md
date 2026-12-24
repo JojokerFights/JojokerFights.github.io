@@ -68,7 +68,7 @@ App Check по отдельному debug token из секрета GitHub `APPC
 ## Тесты и эмуляторы
 
 Тесты запускают эмуляторы Firebase у вас на компьютере (проект `demo-jojo`) и
-не трогают настоящую базу. Нужны Node.js 20+, Java 21+ и Chromium от Playwright:
+не трогают настоящую базу. Нужны Node.js 20+, Java 25+ и Chromium от Playwright:
 
 ```sh
 cd tests

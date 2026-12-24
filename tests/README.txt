@@ -71,7 +71,7 @@ firestore.rules):
 Что нужно установить (один раз)
 -------------------------------
   1. Node.js 20 или новее: https://nodejs.org
-  2. Java 21 или новее (для эмулятора Firestore), например Temurin:
+  2. Java 25 или новее (для эмулятора Firestore), например Temurin:
      https://adoptium.net
   3. В папке tests выполнить:
        npm install
@@ -131,7 +131,7 @@ npm install и затем ещё раз: npx playwright install chromium
   - «port taken» / «Port 8080 is not open»: остался запущенный эмулятор
     или другая программа заняла порт 8080, 9099 или 8765. Закройте её
     или перезагрузите компьютер.
-  - «Could not spawn java» / ошибка про версию Java: установите Java 21+.
+  - «Could not spawn java» / ошибка про версию Java: установите Java 25+.
   - «Executable doesn't exist ... chromium»: выполните
     npx playwright install chromium
   - Если сайт поменялся (новые тексты кнопок и т. п.), браузерные тесты
