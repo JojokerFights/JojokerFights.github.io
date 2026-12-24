@@ -23,6 +23,8 @@ globalThis.fetch = async (url, o = {}) => {
   const token = (o.headers || {})["X-Firebase-AppCheck"] || "";
   calls.push({ url: String(url).split("?")[0], token, body: o.body || "" });
   fs.writeFileSync(process.env.CALLS, JSON.stringify(calls));
+  // as Google does: the site's key is refused without the site's address, whatever the token
+  if (/exchangeDebugToken/.test(url) && (o.headers || {}).Referer !== "https://jojoing.com/") return json(403, { error: "Permission denied on the service." });
   if (/exchangeDebugToken/.test(url)) return JSON.parse(o.body).debugToken === "good-debug" ? json(200, { token: "app-check-jwt", ttl: "3600s" }) : json(403, { error: "bad debug token" });
   if (failures-- > 0) return json(503, {});
   if (mode === "down") throw new TypeError("fetch failed");
