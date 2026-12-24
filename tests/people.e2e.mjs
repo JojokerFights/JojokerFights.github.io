@@ -342,6 +342,9 @@ try {
     await p.goto(BASE + "story.html#story-101");
     await p.waitForSelector("[data-support-line]", { state: "attached" });
     assert(!(await p.isVisible("[data-support-line]")), "no line under stories");
+    await p.goto(BASE + "index.html");
+    await p.waitForSelector(".support-band", { state: "attached" });
+    assert(!(await p.isVisible(".support-band")), "no block on the home page");
   });
   await check("with a Ko-fi page the buttons, footer and stories lead there", async () => {
     const p = await newPage();
@@ -358,6 +361,9 @@ try {
     await p.click(".lang-switch [data-lang=ru]");
     await p.goto(BASE + "story.html#story-101");
     await p.waitForSelector("[data-support-line] a:text('Поддержать сайт')");
+    await p.goto(BASE + "index.html");
+    await p.click(".support-band a[href='support.html']:text('Поддержать сайт')");
+    await p.waitForURL(/support\.html/);
   });
   await check("the owner gives the mark for a month, then prolongs it", async () => {
     const end = async () => new Date((await getDoc("supporters/list")).members.mapValue.fields[veraUid].mapValue.fields.until.timestampValue);
