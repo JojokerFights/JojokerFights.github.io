@@ -1038,6 +1038,12 @@ a.place-tag:hover { border-color: var(--forest); }
 
 /* ---------- Support (support.html) ---------- */
 .support-line { margin-top: 14px !important; font-size: .92rem; }
+/* the home page's block, hidden like .support-line while there is no Ko-fi page */
+.support-band { padding-top: 0; }
+.support-home { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 40px; padding: clamp(20px, 3vw, 32px); border: 1px solid color-mix(in srgb, var(--glow) 60%, var(--line)); border-radius: var(--r); background: var(--surface); }
+.support-home > div { flex: 1 1 320px; max-width: 700px; }
+.support-home h2 { margin-bottom: .25em; font-size: clamp(1.4rem, 2.6vw, 1.75rem); }
+.support-home p { margin: 0; color: var(--muted); }
 .support-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 .support-card:hover { transform: none; border-color: var(--line); }
 .support-card.is-main, .support-card.is-main:hover { border-color: color-mix(in srgb, var(--glow) 60%, var(--line)); }
