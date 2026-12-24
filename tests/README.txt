@@ -33,6 +33,9 @@
                       в подвале и на странице конфиденциальности есть
                       строка о reCAPTCHA, сайт работает, если reCAPTCHA
                       заблокирована. Google при этом не вызывается.
+  checks/build-check.cjs  сборка страниц историй: проходит App Check по
+                      токену, а если истории не прочитались —
+                      останавливается, чтобы их страницы не пропали.
   checks/fonts-check.cjs  шрифты: все страницы (ru и he) берут шрифты
                       из папки fonts/ сайта, к Google Fonts запросов нет,
                       CSP ничего не блокирует.
@@ -91,7 +94,8 @@ npm install.
   npm run check:theme    тема и CSP
   npm run check:appcheck App Check
   npm run check:fonts    шрифты со своего домена
-  npm run checks         все четыре проверки выше
+  npm run check:build    сборка страниц историй
+  npm run checks         все пять проверок выше
   npm run check:headers  заголовки безопасности на jojoing.com (вручную)
 
 В конце каждого набора печатается строка вида «36 passed, 0 failed».

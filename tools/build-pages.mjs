@@ -16,7 +16,10 @@
  *   node tools/build-pages.mjs            classics and readers' stories
  *   node tools/build-pages.mjs --no-tales classics only
  * Readers' stories are read with Firestore's public REST API (catalog/tales and tales/{id},
- * which the rules let anyone read). If that fails, the classic pages are still built.
+ * which the rules let anyone read). If that fails, the build stops with an error: publishing
+ * without them would take their pages off the site, so the last published version stays.
+ * APPCHECK_DEBUG_TOKEN (a GitHub Actions secret) proves the build to App Check, which refuses
+ * other requests once it is enforced; without it the stories are read as an unverified client.
  * FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 reads them from the local emulator (tests).
  */
 import fs from "node:fs";
@@ -212,6 +215,26 @@ function plain(v) {
   if ("mapValue" in v) return Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, plain(x)]));
   return null;
 }
+/* A failed connection, a busy or a broken server: two more tries before giving up. */
+async function request(url, options) {
+  for (let attempt = 1; ; attempt++) {
+    let res = null, error = null;
+    try { res = await fetch(url, { ...options, signal: AbortSignal.timeout(20000) }); } catch (e) { error = e; }
+    if (res && res.status < 500 && res.status !== 429) return res;
+    if (attempt === 3) { if (res) return res; throw error; }
+    await new Promise((r) => setTimeout(r, attempt * 2000));
+  }
+}
+/* The debug token (Firebase console → App Check → Manage debug tokens) buys a short-lived App Check token. */
+async function appCheckToken(fb, debugToken) {
+  const url = "https://firebaseappcheck.googleapis.com/v1/projects/" + fb.projectId + "/apps/" + encodeURIComponent(fb.appId) +
+    ":exchangeDebugToken?key=" + encodeURIComponent(fb.apiKey);
+  const res = await request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ debugToken }) });
+  if (!res.ok) throw new Error("App Check did not accept APPCHECK_DEBUG_TOKEN: HTTP " + res.status + " " + (await res.text()).slice(0, 200));
+  const { token } = await res.json();
+  if (!token) throw new Error("App Check returned no token");
+  return token;
+}
 async function readTales() {
   const fb = CONFIG.firebase || {};
   const emu = process.env.FIRESTORE_EMULATOR_HOST;
@@ -219,8 +242,11 @@ async function readTales() {
   if (!project) throw new Error("no Firebase projectId in js/config.js");
   const base = (emu ? "http://" + emu : "https://firestore.googleapis.com") + "/v1/projects/" + project + "/databases/(default)/documents";
   const key = !emu && fb.apiKey ? "?key=" + encodeURIComponent(fb.apiKey) : "";
+  const debugToken = emu ? "" : (process.env.APPCHECK_DEBUG_TOKEN || "").trim();
+  const headers = debugToken ? { "X-Firebase-AppCheck": await appCheckToken(fb, debugToken) } : {};
+  if (!emu) console.log("App Check: " + (debugToken ? "verified with the debug token" : "no APPCHECK_DEBUG_TOKEN, reading as an unverified client"));
   const get = async (p) => {
-    const res = await fetch(base + "/" + p + key);
+    const res = await request(base + "/" + p + key, { headers });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(p + ": HTTP " + res.status + " " + (await res.text()).slice(0, 200));
     return plain({ mapValue: { fields: (await res.json()).fields || {} } });
@@ -251,7 +277,8 @@ if (!process.argv.includes("--no-tales")) {
     }
     console.log("readers' stories: " + tales.length);
   } catch (e) {
-    console.warn("readers' stories skipped: " + e.message);
+    console.error("::error::Readers' stories could not be read, nothing is published: " + e.message.replace(/\s+/g, " "));
+    process.exit(1);
   }
 }
 
