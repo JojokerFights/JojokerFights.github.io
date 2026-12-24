@@ -225,12 +225,13 @@ async function request(url, options) {
     await new Promise((r) => setTimeout(r, attempt * 2000));
   }
 }
-/* The debug token (Firebase console → App Check → Manage debug tokens) buys a short-lived App Check token. */
+/* The debug token (Firebase console → App Check → Manage debug tokens) buys a short-lived App Check token.
+   Google refuses the site's API key here without the site's address (Referer), before it looks at the token. */
 async function appCheckToken(fb, debugToken) {
   const url = "https://firebaseappcheck.googleapis.com/v1/projects/" + fb.projectId + "/apps/" + encodeURIComponent(fb.appId) +
     ":exchangeDebugToken?key=" + encodeURIComponent(fb.apiKey);
-  const res = await request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ debugToken }) });
-  if (!res.ok) throw new Error("App Check did not accept APPCHECK_DEBUG_TOKEN: HTTP " + res.status + " " + (await res.text()).slice(0, 200));
+  const res = await request(url, { method: "POST", headers: { "Content-Type": "application/json", Referer: ORIGIN }, body: JSON.stringify({ debugToken }) });
+  if (!res.ok) throw new Error("App Check did not accept APPCHECK_DEBUG_TOKEN: HTTP " + res.status + " " + (await res.text()).slice(0, 600));
   const { token } = await res.json();
   if (!token) throw new Error("App Check returned no token");
   return token;
@@ -243,7 +244,7 @@ async function readTales() {
   const base = (emu ? "http://" + emu : "https://firestore.googleapis.com") + "/v1/projects/" + project + "/databases/(default)/documents";
   const key = !emu && fb.apiKey ? "?key=" + encodeURIComponent(fb.apiKey) : "";
   const debugToken = emu ? "" : (process.env.APPCHECK_DEBUG_TOKEN || "").trim();
-  const headers = debugToken ? { "X-Firebase-AppCheck": await appCheckToken(fb, debugToken) } : {};
+  const headers = debugToken ? { "X-Firebase-AppCheck": await appCheckToken(fb, debugToken), Referer: ORIGIN } : {};
   if (!emu) console.log("App Check: " + (debugToken ? "verified with the debug token" : "no APPCHECK_DEBUG_TOKEN, reading as an unverified client"));
   const get = async (p) => {
     const res = await request(base + "/" + p + key, { headers });
