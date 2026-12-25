@@ -1862,7 +1862,7 @@ function watchStoryLikes() {
     window.addEventListener("hashchange", watchReadingLikes);
     return;
   }
-  if (!document.querySelector("[data-latest], [data-catalog]")) return;
+  if (!document.querySelector("[data-latest], [data-catalog], [data-contest-entries]")) return;
   watch(F.collection(db, "stories"), (snap) => {
     storyLikes = {};
     snap.forEach((d) => { storyLikes[d.id] = likeCount(d.data()); });
@@ -2078,7 +2078,7 @@ function taleRow(id, x) {
 }
 
 /* Published stories for the home page, the catalog, the reading page and the club pages. */
-const TALE_PAGES = "[data-latest], [data-catalog], [data-reader], [data-club], [data-map], [data-profile]";
+const TALE_PAGES = "[data-latest], [data-catalog], [data-contest-entries], [data-reader], [data-club], [data-map], [data-profile]";
 function watchTales() {
   if (!document.querySelector(TALE_PAGES)) return;
   watch(catalogRef(), (snap) => {

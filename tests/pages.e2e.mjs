@@ -314,6 +314,39 @@ try {
     await shot(phone, "pages-03-phone-he");
   });
 
+  await check("the contest lists readers' stories from the Northern Pass and follows its dates", async () => {
+    const item = (title, more) => ({ lang: "ru", genre: "myth", title, summary: "История с перевала для проверки конкурса.", uid: "AuthorUidAuthorUid01", authorName: "Мара", words: 200, publishedAt: new Date("2027-01-10T10:00:00Z"), updatedAt: new Date("2027-01-10T10:00:00Z"), ai: false, place: "pass", ...more });
+    await put("catalog/tales", { last: "ContestTaleAAAAAAA01", items: {
+      ContestTaleAAAAAAA01: item("Снег помнит"), ContestTaleAAAAAAA02: item("Нейроснег", { ai: true }), ContestTaleAAAAAAA03: item("Другое место", { place: "hut" }),
+      ContestTaleAAAAAAA04: item("Старая история", { publishedAt: new Date("2026-12-12T10:00:00Z") }), ContestTaleAAAAAAA05: item("Опоздавшая", { publishedAt: new Date("2027-02-20T10:00:00Z") })
+    } });
+    const at = async (time) => {
+      const page = await newPage();
+      await page.clock.setFixedTime(new Date(time));
+      return page;
+    };
+    const open = await at("2027-01-31T21:58:00Z"); // 23:58 in Jerusalem
+    await open.goto(BASE + "contest.html");
+    await open.waitForSelector("[data-contest-entries] .card", { timeout: 15000 });
+    assert((await open.locator("[data-contest-entries] .card h3").allInnerTexts()).join() === "Снег помнит", "entries: " + (await open.locator("[data-contest-entries] .card h3").allInnerTexts()));
+    assert(await open.isHidden("[data-contest-none]") && await open.isHidden("[data-contest-failed]"), "no empty note");
+    await shot(open, "pages-05-contest");
+    await open.click(".contest-actions .btn-primary");
+    await open.waitForURL(/write\.html\?place=pass$/);
+    await open.waitForSelector("#tale-form:not([hidden])");
+    assert((await open.inputValue("#tf-place")) === "pass", "the place is chosen");
+    await open.goto(BASE);
+    assert(await open.isVisible("a.status[href='contest.html']") && await open.isHidden("a.status[href='map.html']"), "home badge");
+    const vote = await at("2027-01-31T22:01:00Z");
+    await vote.goto(BASE + "contest.html");
+    await vote.waitForSelector("[data-contest-entries] .card", { timeout: 15000 });
+    assert(await vote.isHidden(".contest-actions .btn-primary") && await vote.isVisible(".status[data-contest-phase=vote]"), "voting: no more stories");
+    const done = await at("2027-02-07T22:01:00Z");
+    await done.goto(BASE);
+    assert(await done.isHidden("a.status[href='contest.html']") && await done.isVisible("a.status[href='map.html']"), "after the contest the map is back");
+    assert(await done.locator(".site-footer a[href='contest.html']").count() === 0, "no footer link");
+  });
+
   console.log(consoleErrors.length ? "console errors:\n  " + [...new Set(consoleErrors)].join("\n  ") : "no console errors");
   if (consoleErrors.length) failed++;
 } finally {

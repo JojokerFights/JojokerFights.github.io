@@ -76,6 +76,7 @@
   function anyPlace(id) { return ALL_PLACES.filter(function (p) { return p.id === id; })[0] || null; }
   if (WORLD) STORIES.forEach(function (st) { st.place = WORLD.classics[st.id] || ""; });
   var talesReady = !((config.firebase || {}).apiKey && (config.firebase || {}).projectId); // nothing to wait for without Firebase
+  var talesFailed = false;
   var viewer = { uid: null, admin: false, owner: false, reported: {} };
   var ART = window.JOJO_ART || null;
   // Russian taken from the page. Text is only ever written back as text; the Russian
@@ -230,6 +231,42 @@
     heart: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.3C1 8.4 3 5 6.4 5c2 0 3.5 1.1 4.3 2.6h2.6C14.1 6.1 15.6 5 17.6 5 21 5 23 8.4 21.6 11.7 19.5 16.4 12 21 12 21z"/></svg>'
   };
 
+  /* The contest (contest.html). A story enters it through its place on the world map, so nothing
+     in the database is special about it: readers' stories without the AI mark, set in this place
+     and published while the contest runs. Elements with data-contest-phase show only in the
+     phases they name: "open" (stories are accepted), "vote", "done". Times are Jerusalem's. */
+  var CONTEST = {
+    place: "pass",
+    from: Date.parse("2026-12-25T00:00:00+02:00"),
+    until: Date.parse("2027-02-01T00:00:00+02:00"),
+    voteUntil: Date.parse("2027-02-08T00:00:00+02:00")
+  };
+  function contestPhase() {
+    var now = Date.now();
+    return now < CONTEST.until ? "open" : now < CONTEST.voteUntil ? "vote" : "done";
+  }
+  function initContest() {
+    var phase = contestPhase();
+    document.querySelectorAll("[data-contest-phase]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-contest-phase").split(" ").indexOf(phase) < 0;
+    });
+    var box = document.querySelector("[data-contest-entries]");
+    if (!box) return;
+    function draw() {
+      var list = STORIES.filter(function (st) {
+        return st.tale && st.place === CONTEST.place && !st.ai && st.time >= CONTEST.from && st.time < CONTEST.voteUntil;
+      }).sort(newestFirst);
+      box.innerHTML = list.map(cardHTML).join("");
+      box.hidden = !list.length;
+      document.querySelector("[data-contest-like]").hidden = !list.length || phase === "done";
+      document.querySelector("[data-contest-failed]").hidden = !talesFailed;
+      document.querySelector("[data-contest-none]").hidden = !!list.length || !talesReady || talesFailed || phase !== "open";
+    }
+    document.addEventListener("jojo:lang", draw);
+    document.addEventListener("jojo:data", draw);
+    draw();
+  }
+
   function renderHeader() {
     var slot = document.querySelector("[data-site-header]");
     if (!slot) return;
@@ -267,6 +304,7 @@
       '<li><a href="write.html" data-i18n="footer.add">Добавить историю</a></li>' +
       '<li><a href="map.html" data-i18n="nav.map">Карта мира</a></li>' +
       '<li><a href="clubs.html" data-i18n="nav.clubs">Клубы</a></li>' +
+      (contestPhase() !== "done" ? '<li><a href="contest.html" data-i18n="footer.contest">Конкурс «Зимняя легенда»</a></li>' : "") +
       '<li><a href="about.html" data-i18n="nav.about">О проекте</a></li>' +
       '<li><a href="faq.html" data-i18n="footer.faq">Частые вопросы</a></li>' +
       (kofiPage() ? '<li><a href="support.html" data-i18n="footer.support">Поддержать сайт</a></li>' : "") +
@@ -1738,6 +1776,7 @@
        [{ id, lang, genre, title, summary, body, sourceType, sourceNote, uid, authorName, published (ms) }] */
     setTales: function (list) {
       talesReady = true;
+      talesFailed = !list;
       STORIES.length = 0;
       SAMPLES.forEach(function (st) { STORIES.push(st); });
       (list || []).filter(wellFormed).forEach(function (d) { STORIES.push(taleStory(d)); });
@@ -1843,6 +1882,7 @@
   initClubs();
   initClub();
   initSupport();
+  initContest();
   initSubscribe();
   initPlaceSelect();
   initMap();

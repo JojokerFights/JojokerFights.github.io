@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/ https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/ https://assets.mailerlite.com; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <title data-i18n="contest.pageTitle">Конкурс «Зимняя легенда» — JoJo ING</title>
+  <meta name="claude:search" content="Страница конкурса фэнтези-историй «Зимняя легенда» на JoJo ING: зимняя сцена с замком, как участвовать, список присланных историй о Северном перевале, победители, даты (приём до 31 января 2027) и условия.">
+  <meta name="description" data-i18n-attr="content:contest.metaDesc" content="Конкурс фэнтези-историй «Зимняя легенда»: пришлите свою историю о Северном перевале до 31 января 2027 года. Участие бесплатное, пишите на русском, английском, иврите или украинском.">
+  <link rel="canonical" href="https://jojoing.com/contest.html">
+  <link rel="alternate" hreflang="ru" href="https://jojoing.com/contest.html?lang=ru">
+  <link rel="alternate" hreflang="en" href="https://jojoing.com/contest.html?lang=en">
+  <link rel="alternate" hreflang="he" href="https://jojoing.com/contest.html?lang=he">
+  <link rel="alternate" hreflang="uk" href="https://jojoing.com/contest.html?lang=uk">
+  <link rel="alternate" hreflang="x-default" href="https://jojoing.com/contest.html">
+  <!-- Link previews (Telegram, WhatsApp, Facebook, X…): crawlers read this HTML as is, without scripts. -->
+  <meta property="og:site_name" content="JoJo ING">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Конкурс «Зимняя легенда» — JoJo ING">
+  <meta property="og:description" content="Конкурс фэнтези-историй «Зимняя легенда»: пришлите свою историю о Северном перевале до 31 января 2027 года. Участие бесплатное, пишите на русском, английском, иврите или украинском.">
+  <meta property="og:url" content="https://jojoing.com/contest.html">
+  <meta property="og:image" content="https://jojoing.com/images/contest.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Замок в снегу зимней ночью">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="he_IL">
+  <meta property="og:locale:alternate" content="uk_UA">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.ico">
+  <!-- The Content-Security-Policy above allows this script by its sha256 hash: if it changes, update the hash. -->
+  <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <link rel="stylesheet" href="css/fonts.css?v=dev">
+  <!-- The first screen's fonts (Russian is the default language): fetched at once instead of after the CSS -->
+  <link rel="preload" href="fonts/alegreya-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/alegreya-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css?v=dev">
+  <script src="js/config.js?v=dev" defer></script>
+  <script src="js/translations.js?v=dev" defer></script>
+  <script src="js/stories.js?v=dev" defer></script>
+  <script src="js/art.js?v=dev" defer></script>
+  <script src="js/main.js?v=dev" defer></script>
+  <script src="js/community.js?v=dev" type="module"></script>
+</head>
+<body data-page="contest">
+  <div data-site-header></div>
+
+  <main id="main">
+    <section class="hero night contest-hero">
+      <div class="hero-scene" data-art="hero"></div>
+      <div class="wrap hero-text">
+        <p class="status" data-contest-phase="open" data-i18n="contest.open">Приём историй до 31 января</p>
+        <p class="status" data-contest-phase="vote" hidden data-i18n="contest.vote">Идёт голосование до 7 февраля</p>
+        <p class="status" data-contest-phase="done" hidden data-i18n="contest.done">Конкурс завершён</p>
+        <h1 data-i18n="contest.title">Зимняя легенда</h1>
+        <p class="hero-lead" data-i18n="contest.lead">Узкая тропа между снежных вершин. Кто прошёл её, назад уже не вернулся прежним. Расскажите, что случилось на Северном перевале.</p>
+        <p class="contest-actions"><a class="btn btn-primary" href="write.html?place=pass" data-contest-phase="open" data-i18n="contest.write">Написать историю</a><a class="btn btn-quiet" href="#entries" data-i18n="contest.toEntries">Читать истории конкурса</a></p>
+      </div>
+    </section>
+
+    <section class="band" data-contest-phase="open">
+      <div class="wrap narrow prose">
+        <h2 style="margin-top:0" data-i18n="contest.howTitle">Как участвовать</h2>
+        <ol>
+          <li data-i18n="contest.how1">Напишите свою историю о Северном перевале: сказку, миф, тёмное или эпическое фэнтези. Объём — от 1 000 до 15 000 знаков с пробелами.</li>
+          <li data-i18n="contest.how2">Нажмите «Написать историю»: место «Северный перевал» уже будет выбрано. По нему история и попадает на конкурс, поэтому не меняйте его. Источник отметьте «Своя история».</li>
+          <li data-i18n="contest.how3">Модератор прочитает историю и опубликует её или подскажет, что поправить. После публикации она появится здесь и на карте мира.</li>
+          <li data-i18n="contest.how4">Пришлите ссылку друзьям. Лайки читателей решают, какая история станет выбором читателей.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="band band-mist" id="entries">
+      <div class="wrap">
+        <h2 data-i18n="contest.entriesTitle">Истории конкурса</h2>
+        <div class="cards" data-contest-entries hidden></div>
+        <p class="lede" data-contest-like hidden data-i18n="contest.likeHint">Понравилась история? Откройте её и поставьте лайк: это ваш голос. Для этого нужен аккаунт с подтверждённым email.</p>
+        <p class="lede" data-contest-none data-i18n="contest.none">На перевале пока тихо. Первая история может быть вашей.</p>
+        <p class="lede" data-contest-failed hidden data-i18n="contest.failed">Не получилось загрузить истории. Обновите страницу или загляните позже.</p>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap narrow prose">
+        <h2 style="margin-top:0" data-i18n="contest.winTitle">Победители и даты</h2>
+        <ul>
+          <li data-i18n-html="contest.win1"><strong>Выбор читателей:</strong> история, у которой больше всего лайков к концу голосования.</li>
+          <li data-i18n-html="contest.win2"><strong>Выбор редакции:</strong> история, которую выберет команда сайта.</li>
+          <li data-i18n-html="contest.prize"><strong>Награда:</strong> обе истории месяц стоят на видном месте главной страницы. Денежных призов нет, участие бесплатное.</li>
+        </ul>
+        <ul>
+          <li data-i18n-html="contest.date1"><strong>31 января 2027, 23:59</strong> по Иерусалиму — последний срок отправки. Модератор может опубликовать историю чуть позже.</li>
+          <li data-i18n-html="contest.date2"><strong>7 февраля 2027</strong> — последний день голосования.</li>
+          <li data-i18n-html="contest.date3"><strong>10 февраля 2027</strong> — итоги на этой странице.</li>
+        </ul>
+        <h2 data-i18n="contest.rulesTitle">Условия</h2>
+        <ul>
+          <li data-i18n="contest.rule1">Участвуют только ваши собственные тексты. Если история уже выходила в другом месте, это не помеха, лишь бы права были у вас.</li>
+          <li data-i18n="contest.rule2">Истории с меткой «ИИ» в конкурсе не участвуют, хотя опубликовать их на сайте можно.</li>
+          <li data-i18n="contest.rule3">От одного автора — не больше двух историй. Писать можно на русском, английском, иврите или украинском.</li>
+          <li data-i18n="contest.rule4">Лайки с поддельных аккаунтов не считаются.</li>
+          <li data-i18n-html="contest.rule5">Вы остаётесь автором своей истории. Действуют общие <a href="rules.html">правила сообщества</a>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band band-mist">
+      <div class="wrap cta-row">
+        <div>
+          <h2 data-i18n="contest.askTitle">Остались вопросы?</h2>
+          <p data-i18n="contest.askText">Спросите в клубе «Мастерская авторов»: там же можно показать черновик и найти первых читателей.</p>
+        </div>
+        <a class="btn btn-primary" href="club.html#club-writers" data-i18n="contest.askBtn">Открыть клуб</a>
+      </div>
+    </section>
+  </main>
+
+  <div data-site-footer></div>
+</body>
+</html>
