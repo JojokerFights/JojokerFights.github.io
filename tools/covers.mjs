@@ -44,4 +44,17 @@ for (const p of pictures) {
   await page.screenshot({ path: file });
   console.log(path.relative(SITE, file), Math.round(fs.statSync(file).size / 1024) + " KB");
 }
+// images/contest.jpg, the link preview of contest.html: the castle in snow on a winter evening
+const scene = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+await scene.route("http://scene.test/**", (r) => r.fulfill({ contentType: "text/html", body: "<!DOCTYPE html><html data-theme=dark><body></body></html>" }));
+await scene.route("http://scene.test/fonts/*", (r) => r.fulfill({ path: path.join(SITE, new URL(r.request().url()).pathname) }));
+await scene.goto("http://scene.test/?season=winter");
+await scene.addStyleTag({ path: path.join(SITE, "css/style.css") });
+await scene.addStyleTag({ content: css.replaceAll("file://" + path.join(SITE, "fonts"), "http://scene.test/fonts") + "body{margin:0;overflow:hidden}.hero{width:1200px;height:630px}*{animation:none!important}" +
+  "#brand{position:absolute;left:44px;bottom:36px;font:700 44px/1 Alegreya,serif;color:#fff;text-shadow:0 2px 18px rgba(0,0,0,.55)}#brand b{color:#f0b36a}" });
+await scene.addScriptTag({ path: path.join(SITE, "js/art.js") });
+await scene.evaluate(() => { document.body.innerHTML = '<div class="hero night"><div class="hero-scene">' + window.JOJO_ART.hero() + "</div></div><div id=brand>JoJo <b>ING</b></div>"; });
+await scene.evaluate(() => document.fonts.ready);
+await scene.screenshot({ path: path.join(SITE, "images/contest.jpg"), type: "jpeg", quality: 86 });
+console.log("images/contest.jpg");
 await browser.close();

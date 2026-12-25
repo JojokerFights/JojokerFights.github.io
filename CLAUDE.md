@@ -39,6 +39,9 @@
 - Список клубов есть и в `js/main.js` (`CLUBS`), и в `firestore.rules`
   (`validThread`); места карты в `js/world.js` и в `firestore.rules` (`placeIds`).
 - Разметка текста истории повторена в `js/main.js` и `tools/build-pages.mjs` (`storyHTML`).
+- Конкурс (`contest.html`) не хранится в базе отдельно: в нём истории читателей без
+  метки «ИИ» с местом `pass`. Даты и место в `CONTEST` в `js/main.js`; надписи
+  «до 31 января» написаны в HTML и `js/translations.js`, менять их вместе.
 
 ## Поиск и превью
 
