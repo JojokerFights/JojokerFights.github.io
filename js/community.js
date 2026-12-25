@@ -33,6 +33,7 @@ let A, F, auth, db; // Firebase Auth and Firestore modules, then their instances
 /* Pages with a comment thread load the full Firestore (live updates, ~190 KB);
    the rest load Firestore Lite (~45 KB), which reads once instead of listening. */
 const LIVE = !!document.querySelector("#thread");
+const FULL = LIVE || !!document.querySelector("[data-dm]"); // pages that need live updates
 const refreshers = new Set();
 
 /* Live listener on full pages; on lite pages one read now and again after refresh(). */
@@ -147,7 +148,7 @@ const recent = {
 const roles = { team: null, writers: null, stories: null };
 const ROLE_ORDER = ["owner", "moderator", "writer", "reader"];
 const UID_RE = /^[A-Za-z0-9]{1,128}$/;
-const NAME_PAGES = "#thread, [data-recent], [data-reader], [data-profile], [data-users], [data-team], [data-supporters]";
+const NAME_PAGES = "#thread, [data-recent], [data-reader], [data-profile], [data-users], [data-team], [data-supporters], [data-dm]";
 function roleOf(uid) {
   if (!uid || !roles.team || !roles.writers) return null;
   return roles.team[uid] || (roles.writers.has(uid) ? "writer" : "reader");
@@ -466,6 +467,8 @@ let reportedTales = {};     // for moderators: the reported stories, by id (null
 let myTaleReports = {};     // story ids this reader has reported
 const TALE_REASONS = ["source", "abuse", "warning", "spam", "other"];
 let pendingSubs = null;     // for moderators: stories waiting for a check
+let dmChats = null;         // the reader's private conversations (dms), null while loading
+let dmFlags = [];           // for moderators: open flags on private messages (dmFlags)
 const changeHooks = [];     // submit.js redraws on every change too
 const REASONS = ["spam", "abuse", "spoiler", "other"];
 const FOCUS_KEY = "jojo-focus"; // a comment to scroll to after opening its page
@@ -492,6 +495,8 @@ async function onUser(user) {
   taleReports = [];
   myTaleReports = {};
   pendingSubs = null;
+  dmChats = null;
+  dmFlags = [];
   mine = { subs: null, tales: null };
   news = [];
   myLiked = null;
@@ -531,6 +536,16 @@ async function onUser(user) {
   watches.push(watch(F.doc(db, "mutes", user.uid), (snap) => { me.mute = snap.exists() ? snap.data() : null; changed(); }, () => {}));
   loadSeen(user.uid, gen);
   watches.push(watchReplies(user.uid));
+  watches.push(watch(F.query(F.collection(db, "dms"), F.where("members", "array-contains", user.uid)), (snap) => {
+    dmChats = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
+    toastMessages();
+    changed();
+  }, (e) => { console.warn("[community] messages", e); dmChats = []; changed(); }));
+  // pages without live updates look for new messages once a minute while the tab is open
+  if (!FULL) {
+    const timer = setInterval(() => { if (document.visibilityState === "visible") refresh(); }, DM_POLL_MS);
+    watches.push(() => clearInterval(timer));
+  }
   loadShelf(user.uid, gen);
   watches.push(watch(F.doc(db, "follows", user.uid), (snap) => {
     const a = snap.exists() && snap.data().authors;
@@ -582,6 +597,11 @@ async function onUser(user) {
       loadReportedComments();
       changed();
     }, () => {}));
+    watches.push(watch(F.collection(db, "dmFlags"), (snap) => {
+      dmFlags = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" }))).filter((f) => ID_RE.test(f.msg || ""));
+      loadDmNames();
+      changed();
+    }, (e) => console.warn("[community] message flags", e)));
     watches.push(watch(F.collection(db, "taleReports"), (snap) => {
       taleReports = snap.docs.map((d) => Object.assign({ id: d.id }, d.data())).filter((r) => ID_RE.test(r.tale || ""));
       loadReportedTales();
@@ -1136,8 +1156,9 @@ function taleReportHTML(id) {
 function reportsListHTML() {
   const ids = reportedIds();
   const tales = reportedTaleIds();
-  if (!ids.length && !tales.length) return '<p class="modal-lede">' + esc(t("auth.reportsNone")) + "</p>";
-  return '<ul class="report-list">' + tales.map(taleReportHTML).join("") + ids.map((id) => {
+  const dms = dmFlaggedIds().sort((a, b) => dmRank(dmFlags.filter((f) => f.msg === a)) - dmRank(dmFlags.filter((f) => f.msg === b)));
+  if (!ids.length && !tales.length && !dms.length) return '<p class="modal-lede">' + esc(t("auth.reportsNone")) + "</p>";
+  return '<ul class="report-list">' + dms.map(dmFlagHTML).join("") + tales.map(taleReportHTML).join("") + ids.map((id) => {
     const list = reportsFor(id);
     const c = reportedComments[id];
     const link = threadLink(list[0].thread);
@@ -1343,6 +1364,87 @@ function bellHTML() {
 
 const BELL = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>';
 
+const MAIL = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/></svg>';
+
+/* ---------- Private messages: the header's count and the team's flags ---------- */
+
+const DM_POLL_MS = 60000;
+/* A pop-up for a message that came since the last one told about (kept in this browser),
+   on every page but messages.html, which shows it by itself. */
+function toastMessages() {
+  if (!me.user || !dmChats || document.querySelector("[data-dm]")) return;
+  const key = "jojo-dm-told-" + me.user.uid;
+  let told = 0;
+  try { told = Number(localStorage.getItem(key) || 0); } catch (e) { /* storage off */ }
+  const fresh = dmChats.filter((c) => c.lastFrom !== me.user.uid && millis(c.lastAt) > Math.max(told, millis((c.read || {})[me.user.uid])));
+  if (!fresh.length) return;
+  try { localStorage.setItem(key, String(Math.max(...fresh.map((c) => millis(c.lastAt))))); } catch (e) { /* storage off */ }
+  if (fresh.length > 1) { toast(t("dm.toastMany", { n: fresh.length })); return; }
+  const from = fresh[0].lastFrom;
+  if (!UID_RE.test(from || "")) return;
+  F.getDoc(F.doc(db, "users", from)).then((snap) => {
+    toast(t("dm.toastOne", { name: snap.exists() ? snap.data().name : t("topic.someone") }));
+  }, () => toast(t("dm.toastMany", { n: 1 })));
+}
+
+/* Conversations with a message from the other reader after the time this one last read it. */
+function dmUnread() {
+  if (!me.user || !dmChats) return 0;
+  return dmChats.filter((c) => c.lastFrom !== me.user.uid && millis(c.lastAt) > millis((c.read || {})[me.user.uid])).length;
+}
+// The automatic check finds the worst first: these go to the top of the team's list.
+const DM_ORDER = ["threat", "selfharm", "sexual", "swear", "insult", "personal", "spam"];
+function dmFlaggedIds() { return [...new Set(dmFlags.map((f) => f.msg))]; }
+const dmNames = {}; // uid → name, for the flags (the team reads profiles)
+function loadDmNames() {
+  dmFlags.forEach((f) => [f.uid, f.to].forEach((uid) => {
+    if (!UID_RE.test(uid || "") || uid in dmNames) return;
+    dmNames[uid] = "…";
+    F.getDoc(F.doc(db, "users", uid)).then((s) => { dmNames[uid] = s.exists() ? s.data().name : t("dm.gone"); changed(); }, () => {});
+  }));
+}
+function dmRank(list) {
+  const cats = new Set(list.flatMap((f) => f.cats || []));
+  const i = DM_ORDER.findIndex((k) => cats.has(k));
+  return i < 0 ? DM_ORDER.length : i;
+}
+function dmFlagHTML(msgId) {
+  const list = dmFlags.filter((f) => f.msg === msgId);
+  const f = list[0];
+  const cats = DM_ORDER.filter((k) => list.some((x) => (x.cats || []).indexOf(k) >= 0));
+  const how = list.map((x) => x.source === "report"
+    ? t("dm.byReport") + (x.reason ? ": " + reasonText(x.reason) : "")
+    : t(x.by === x.uid ? "dm.bySender" : "dm.byReader"));
+  const text = String(f.text || "").replace(/\s+/g, " ");
+  return '<li class="report-item report-dm' + (cats[0] === "threat" || cats[0] === "selfharm" ? " is-urgent" : "") + '"><p class="report-where"><span class="report-kind">' + esc(t("dm.kind")) + "</span> " +
+    esc(t("dm.fromTo", { from: dmNames[f.uid] || "…", to: dmNames[f.to] || "…" })) + " · " + esc(relTime(millis(f.at))) + "</p>" +
+    '<p class="report-text">' + esc(text.length > 200 ? text.slice(0, 197) + "…" : text) + "</p>" +
+    '<p class="report-why">' + cats.map((k) => '<span class="dm-cat dm-cat-' + esc(k) + '">' + esc(t("dm.cat." + k)) + "</span>").join("") +
+    " " + esc([...new Set(how)].join("; ")) + "</p>" +
+    (cats.indexOf("selfharm") >= 0 ? '<p class="report-notes">' + esc(t("dm.selfharmHint")) + "</p>" : "") +
+    '<p class="report-actions"><a class="btn btn-quiet btn-sm" href="messages.html#case-' + esc(f.chat) + '">' + esc(t("dm.openCase")) + "</a>" +
+    '<button class="btn btn-quiet btn-sm" type="button" data-act="dmFine" data-chat="' + esc(f.chat) + '" data-id="' + esc(msgId) + '">' + esc(t("dm.fine")) + "</button></p></li>";
+}
+function reasonText(r) {
+  const m = /^([a-z]+)(?::\s?(.*))?$/.exec(String(r));
+  if (!m) return String(r);
+  return t("dm.reason." + m[1]) + (m[2] ? " — «" + m[2] + "»" : "");
+}
+/* The team is done with one flagged message: its flags go, and the case with the last of them. */
+function dmDismiss(chatId, msgId, batch, msgGone) {
+  batch = batch || F.writeBatch(db);
+  dmFlags.filter((f) => f.msg === msgId).forEach((f) => batch.delete(F.doc(db, "dmFlags", f.id)));
+  if (!dmFlags.some((f) => f.chat === chatId && f.msg !== msgId)) batch.delete(F.doc(db, "dmCases", chatId));
+  if (!msgGone) batch.update(F.doc(db, "dms", chatId, "msgs", msgId), { cleared: true });
+  return batch.commit();
+}
+function dmCloseCase(chatId) {
+  const batch = F.writeBatch(db);
+  dmFlags.filter((f) => f.chat === chatId).forEach((f) => batch.delete(F.doc(db, "dmFlags", f.id)));
+  batch.delete(F.doc(db, "dmCases", chatId));
+  return batch.commit();
+}
+
 /* ---------- Header: sign-in button or avatar ---------- */
 
 function renderAccount() {
@@ -1354,7 +1456,7 @@ function renderAccount() {
     return;
   }
   const name = (me.profile && me.profile.name) || "";
-  const flagged = me.admin ? reportedIds().length + reportedTaleIds().length : 0;
+  const flagged = me.admin ? reportedIds().length + reportedTaleIds().length + dmFlaggedIds().length : 0;
   const waiting = me.admin && pendingSubs ? pendingSubs.length : 0;
   const open = flagged + waiting + news.length;
   const label = t("auth.profileOf", { name }) + (flagged ? ", " + t("auth.reportsBadge", { n: flagged }) : "") +
@@ -1363,7 +1465,11 @@ function renderAccount() {
   const bell = '<button class="icon-btn bell-btn" type="button" data-act="bell" aria-label="' +
     esc(t("bell.title") + (unread ? ", " + t("bell.unread", { n: unread }) : "")) + '" title="' + esc(t("bell.title")) + '">' + BELL +
     (unread ? '<span class="bell-badge" aria-hidden="true">' + (unread > 99 ? "99+" : unread) + "</span>" : "") + "</button>";
-  slot.innerHTML = bell + '<button class="account-btn" type="button" data-act="profile" aria-label="' + esc(label) +
+  const dmNew = dmUnread();
+  const mail = '<a class="icon-btn dm-btn" href="messages.html" aria-label="' +
+    esc(t("dm.title") + (dmNew ? ", " + t("bell.unread", { n: dmNew }) : "")) + '" title="' + esc(t("dm.title")) + '">' + MAIL +
+    (dmNew ? '<span class="bell-badge" aria-hidden="true">' + (dmNew > 99 ? "99+" : dmNew) + "</span>" : "") + "</a>";
+  slot.innerHTML = mail + bell + '<button class="account-btn" type="button" data-act="profile" aria-label="' + esc(label) +
     '" title="' + esc(name) + '">' + avatarHTML(Object.assign({ uid: me.user.uid }, me.profile)) +
     (open ? '<span class="account-badge" aria-hidden="true">' + (open > 99 ? "99+" : open) + "</span>"
       : me.verified ? "" : '<span class="account-dot" aria-hidden="true"></span>') + "</button>";
@@ -2790,6 +2896,12 @@ document.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-act]");
   if (!btn) return;
   const act = btn.getAttribute("data-act");
+  if (act === "dmFine") {
+    btn.disabled = true;
+    dmDismiss(btn.getAttribute("data-chat"), btn.getAttribute("data-id"))
+      .then(() => toast(t("dm.fineDone")), (err) => { btn.disabled = false; toast(errorText(err)); });
+    return;
+  }
   if (act === "bell") {
     bellSince = repliesSeen();
     dialog.open("bell");
@@ -2871,7 +2983,7 @@ async function main() {
   const [app, authMod, storeMod, checkMod, checkReady] = await Promise.all([
     import(SDK + "firebase-app.js"),
     import(SDK + "firebase-auth.js"),
-    import(SDK + (LIVE ? "firebase-firestore.js" : "firebase-firestore-lite.js")),
+    import(SDK + (FULL ? "firebase-firestore.js" : "firebase-firestore-lite.js")),
     // A failed load must not stop the site: requests then go without a token.
     appCheckOn ? import(SDK + "firebase-app-check.js").catch((e) => { console.warn("[community] App Check did not load", e); return null; }) : null,
     appCheckOn && !appCheckDebug ? loadRecaptcha() : appCheckOn
@@ -2922,6 +3034,15 @@ async function main() {
       F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, plural,
       avatarHTML, roleMark, profileHref, thread,
       onChange: (fn) => changeHooks.push(fn)
+    });
+  }
+  if (document.querySelector("[data-dm]")) {
+    const dm = await import("./messages.js?v=dev");
+    dm.start({
+      F, db, me, t, esc, toast, errorText, relTime, millis, fullTime, site, watch,
+      avatarHTML, roleMark, profileHref,
+      onChange: (fn) => changeHooks.push(fn),
+      dmChats: () => dmChats, dmFlags: () => dmFlags, dmDismiss, dmCloseCase
     });
   }
   if (document.querySelector("[data-profile], [data-users]")) {

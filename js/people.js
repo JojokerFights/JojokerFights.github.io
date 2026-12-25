@@ -187,7 +187,8 @@ const profile = {
       '<div><h1>' + esc(u.name || "—") + (mine ? ' <span class="c-you">' + esc(t("c.you")) + "</span>" : "") + "</h1>" +
       '<p class="profile-meta">' + C.roleMark(this.uid) + (u.createdAt ? "<span>" + esc(sinceText(u.createdAt)) + "</span>" : "") +
       "<span>" + esc(counts.join(" · ")) + "</span></p>" +
-      (mine ? "" : '<p class="profile-follow" data-follow-slot="' + esc(this.uid) + '"></p>') + tools + "</div></div>";
+      (mine ? "" : '<p class="profile-follow"><span data-follow-slot="' + esc(this.uid) + '"></span>' +
+        '<a class="btn btn-quiet btn-sm dm-write" href="messages.html#with-' + esc(this.uid) + '">' + esc(t("dm.writeTo")) + "</a></p>") + tools + "</div></div>";
     document.dispatchEvent(new CustomEvent("jojo:follow-slots"));
 
     // stories

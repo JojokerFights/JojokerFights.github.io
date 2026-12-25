@@ -1007,6 +1007,159 @@ await seed();
   await t("anon has no bookmarks", () => assertFails(getDoc(doc(anon, "shelf", "alice"))));
 }
 
+// ---------- private messages ----------
+{
+  await seed();
+  const CHAT = "alice_bob";
+  const now = serverTimestamp;
+  const exp = () => Timestamp.fromMillis(Date.now() + 30 * 86400e3);
+  // the first message creates the conversation, as js/messages.js does
+  function firstMsg(d, uid, other, text = "Привет!", flags = [], id = autoId(), extra = (b) => b) {
+    const b = writeBatch(d);
+    const members = [uid, other].sort();
+    b.set(doc(d, "dms", members.join("_")), { members, lastAt: now(), lastFrom: uid, last: text.slice(0, 120), read: { [uid]: now() }, expireAt: exp() });
+    b.set(doc(d, "dms", members.join("_"), "msgs", id), { uid, text, createdAt: now(), flags, expireAt: exp() });
+    b.update(doc(d, "users", uid), { lastDmAt: now(), lastChatAt: now() });
+    extra(b, id, d);
+    return b.commit();
+  }
+  function msg(d, uid, chat, text = "Ещё", flags = [], id = autoId(), extra = (b) => b) {
+    const b = writeBatch(d);
+    b.update(doc(d, "dms", chat), { lastAt: now(), lastFrom: uid, last: text.slice(0, 120), ["read." + uid]: now(), expireAt: exp() });
+    b.set(doc(d, "dms", chat, "msgs", id), { uid, text, createdAt: now(), flags, expireAt: exp() });
+    b.update(doc(d, "users", uid), { lastDmAt: now() });
+    extra(b, id, d);
+    return b.commit();
+  }
+  const unpaceDm = (uid) => env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", uid), { lastDmAt: longAgo, lastChatAt: longAgo }));
+  const flag = (chat, msgId, uid, to, text, by, extra = {}) => ({ chat, msg: msgId, uid, to, text, cats: ["insult"], source: "auto", reason: "", by, at: now(), ...extra });
+  await env.withSecurityRulesDisabled(async (c) => {
+    await setDoc(doc(c.firestore(), "users", "fresh"), { name: "Новичок", avatar: "sigil-1", photoURL: null, createdAt: serverTimestamp() });
+  });
+
+  await t("a reader starts a conversation", () => assertSucceeds(firstMsg(db("alice"), "alice", "bob", "Привет!", [], "MsgOneAaaaaaaaaaaaaa")));
+  await t("both read it", async () => { await assertSucceeds(getDoc(doc(db("bob"), "dms", CHAT))); await assertSucceeds(getDocs(collection(db("bob"), "dms", CHAT, "msgs"))); });
+  await t("the list of one's conversations", () => assertSucceeds(getDocs(query(collection(db("bob"), "dms"), where("members", "array-contains", "bob")))));
+  await t("a third reader cannot read it", async () => { await assertFails(getDoc(doc(db("zed"), "dms", CHAT))); await assertFails(getDocs(collection(db("zed"), "dms", CHAT, "msgs"))); });
+  await t("the team cannot read it without a flag", () => assertFails(getDocs(collection(db("mod"), "dms", CHAT, "msgs"))));
+  await t("nobody lists everyone's conversations", () => assertFails(getDocs(collection(db("mod"), "dms"))));
+  await t("too fast: a message every 2 s", () => assertFails(msg(db("alice"), "alice", CHAT)));
+  await unpaceDm("alice");
+  await t("the other answers", () => assertSucceeds(msg(db("bob"), "bob", CHAT, "Здравствуй", [], "MsgTwoBbbbbbbbbbbbbb")));
+  await t("bob marks it read", () => assertSucceeds(updateDoc(doc(db("bob"), "dms", CHAT), { "read.bob": serverTimestamp() })));
+  await t("nobody marks it read for the other", () => assertFails(updateDoc(doc(db("bob"), "dms", CHAT), { "read.alice": serverTimestamp() })));
+  await t("a message as someone else denied", async () => { await unpaceDm("alice"); await assertFails(msg(db("alice"), "bob", CHAT)); });
+  await t("a message of over 1000 characters denied", () => assertFails(msg(db("alice"), "alice", CHAT, "я".repeat(1001))));
+  await t("unknown flags denied", () => assertFails(msg(db("alice"), "alice", CHAT, "Текст", ["evil"])));
+  await t("a message without the conversation's stamp denied", () => assertFails((() => {
+    const d = db("alice"), b = writeBatch(d);
+    b.set(doc(d, "dms", CHAT, "msgs", autoId()), { uid: "alice", text: "Тайком", createdAt: now(), flags: [], expireAt: exp() });
+    b.update(doc(d, "users", "alice"), { lastDmAt: now() });
+    return b.commit();
+  })()));
+  await t("nobody edits a message", () => assertFails(updateDoc(doc(db("alice"), "dms", CHAT, "msgs", "MsgOneAaaaaaaaaaaaaa"), { text: "Другое" })));
+  await t("a conversation of others cannot be made", () => assertFails(firstMsg(db("alice"), "bob", "zed")));
+  await t("the id must be the two members", async () => { await unpaceDm("alice"); await assertFails((() => {
+    const d = db("alice"), b = writeBatch(d);
+    b.set(doc(d, "dms", "x_y"), { members: ["alice", "zed"], lastAt: now(), lastFrom: "alice", last: "", read: { alice: now() }, expireAt: exp() });
+    b.update(doc(d, "users", "alice"), { lastDmAt: now(), lastChatAt: now() });
+    return b.commit();
+  })()); });
+  await t("not to a reader that does not exist", () => assertFails(firstMsg(db("alice"), "alice", "ghost")));
+  await t("a new reader cannot start a conversation in the first day", () => assertFails(firstMsg(db("fresh"), "fresh", "alice")));
+  await t("but answers in one that exists", async () => {
+    await unpaceDm("alice");
+    await assertSucceeds(firstMsg(db("alice"), "alice", "fresh", "Добро пожаловать"));
+    await assertSucceeds(msg(db("fresh"), "fresh", "alice_fresh", "Спасибо"));
+  });
+  await t("a new conversation at most once a minute", () => assertFails(firstMsg(db("alice"), "alice", "zed")));
+  await t("a blocked reader cannot write", async () => { await unpaceDm("evil"); await assertFails(firstMsg(db("evil"), "evil", "alice")); });
+  await t("unverified cannot write", async () => { await unpaceDm("alice"); await assertFails(msg(db("alice", false), "alice", CHAT)); });
+  // blocks
+  await t("bob blocks alice", () => assertSucceeds(setDoc(doc(db("bob"), "dmBlocks", "bob"), { uids: { alice: true } })));
+  await t("blocks are private", () => assertFails(getDoc(doc(db("alice"), "dmBlocks", "bob"))));
+  await t("a blocked sender cannot write", async () => { await unpaceDm("alice"); await assertFails(msg(db("alice"), "alice", CHAT)); });
+  await t("the blocker still writes", async () => { await unpaceDm("bob"); await assertSucceeds(msg(db("bob"), "bob", CHAT, "Пока")); });
+  await t("bob unblocks", () => assertSucceeds(setDoc(doc(db("bob"), "dmBlocks", "bob"), { uids: {} })));
+  // messages only from followed authors
+  await t("bob takes messages only from those he follows", () => assertSucceeds(updateDoc(doc(db("bob"), "users", "bob"), { dmFollowsOnly: true })));
+  await t("the setting is true or false", () => assertFails(updateDoc(doc(db("bob"), "users", "bob"), { dmFollowsOnly: "yes" })));
+  await t("then alice cannot write to him", async () => { await unpaceDm("alice"); await assertFails(msg(db("alice"), "alice", CHAT)); });
+  await t("the team still can", async () => { await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "dms", "bob_mod"), { members: ["bob", "mod"], lastAt: longAgo, lastFrom: "bob", last: "", read: {}, expireAt: longAgo })); await unpaceDm("mod"); await assertSucceeds(msg(db("mod"), "mod", "bob_mod", "Здравствуйте, это модератор")); });
+  await t("once he follows her, she can", async () => {
+    await setDoc(doc(db("bob"), "follows", "bob"), { authors: { alice: Date.now() } });
+    await unpaceDm("alice");
+    await assertSucceeds(msg(db("alice"), "alice", CHAT));
+  });
+  await t("bob takes messages from everyone again", () => assertSucceeds(updateDoc(doc(db("bob"), "users", "bob"), { dmFollowsOnly: false })));
+  // flags
+  await unpaceDm("alice");
+  await t("the sender's flag goes with the message", () => assertSucceeds(msg(db("alice"), "alice", CHAT, "Ты дебил", ["insult"], "MsgRudeCcccccccccccc", (b, id, d) => {
+    b.set(doc(d, "dmFlags", id + "_alice"), flag(CHAT, id, "alice", "bob", "Ты дебил", "alice"));
+    b.set(doc(d, "dmCases", CHAT), { at: now() });
+  })));
+  await t("the flag's text must be the message's", () => assertFails((() => {
+    const d = db("bob"), b = writeBatch(d);
+    b.set(doc(d, "dmFlags", "MsgOneAaaaaaaaaaaaaa_bob"), flag(CHAT, "MsgOneAaaaaaaaaaaaaa", "alice", "bob", "Выдуманный текст", "bob"));
+    b.set(doc(d, "dmCases", CHAT), { at: now() });
+    return b.commit();
+  })()));
+  await t("the receiver reports a message", () => assertSucceeds((() => {
+    const d = db("bob"), b = writeBatch(d);
+    b.set(doc(d, "dmFlags", "MsgOneAaaaaaaaaaaaaa_bob"), flag(CHAT, "MsgOneAaaaaaaaaaaaaa", "alice", "bob", "Привет!", "bob", { cats: [], source: "report", reason: "spam" }));
+    b.set(doc(d, "dmCases", CHAT), { at: now() });
+    return b.commit();
+  })()));
+  await t("one report per reader per message", () => assertFails(setDoc(doc(db("bob"), "dmFlags", "MsgOneAaaaaaaaaaaaaa_bob"), flag(CHAT, "MsgOneAaaaaaaaaaaaaa", "alice", "bob", "Привет!", "bob", { cats: [], source: "report" }))));
+  await t("a stranger cannot flag", () => assertFails((() => {
+    const d = db("zed"), b = writeBatch(d);
+    b.set(doc(d, "dmFlags", "MsgOneAaaaaaaaaaaaaa_zed"), flag(CHAT, "MsgOneAaaaaaaaaaaaaa", "alice", "bob", "Привет!", "zed"));
+    b.set(doc(d, "dmCases", CHAT), { at: now() });
+    return b.commit();
+  })()));
+  await t("readers do not read flags", () => assertFails(getDocs(collection(db("bob"), "dmFlags"))));
+  await t("the team reads flags", () => assertSucceeds(getDocs(collection(db("mod"), "dmFlags"))));
+  await t("with a flag open the team reads the conversation", async () => { await assertSucceeds(getDoc(doc(db("mod"), "dms", CHAT))); await assertSucceeds(getDocs(collection(db("mod"), "dms", CHAT, "msgs"))); });
+  await t("the team still cannot read another conversation", () => assertFails(getDocs(collection(db("mod"), "dms", "alice_fresh", "msgs"))));
+  await t("a reader cannot clear a message", () => assertFails(updateDoc(doc(db("bob"), "dms", CHAT, "msgs", "MsgRudeCcccccccccccc"), { cleared: true })));
+  await t("the team clears a message and closes the case", () => assertSucceeds((() => {
+    const d = db("mod"), b = writeBatch(d);
+    b.update(doc(d, "dms", CHAT, "msgs", "MsgRudeCcccccccccccc"), { cleared: true });
+    b.delete(doc(d, "dmFlags", "MsgRudeCcccccccccccc_alice"));
+    b.delete(doc(d, "dmFlags", "MsgOneAaaaaaaaaaaaaa_bob"));
+    b.delete(doc(d, "dmCases", CHAT));
+    return b.commit();
+  })()));
+  await t("once closed the team cannot read it again", () => assertFails(getDocs(collection(db("mod"), "dms", CHAT, "msgs"))));
+  await t("nor delete a message", () => assertFails(deleteDoc(doc(db("mod"), "dms", CHAT, "msgs", "MsgOneAaaaaaaaaaaaaa"))));
+  // kept 30 days
+  await t("a message without expireAt denied", async () => { await unpaceDm("alice"); await assertFails((() => {
+    const d = db("alice"), b = writeBatch(d);
+    b.update(doc(d, "dms", CHAT), { lastAt: now(), lastFrom: "alice", last: "x", expireAt: exp() });
+    b.set(doc(d, "dms", CHAT, "msgs", autoId()), { uid: "alice", text: "x", createdAt: now(), flags: [] });
+    b.update(doc(d, "users", "alice"), { lastDmAt: now() });
+    return b.commit();
+  })()); });
+  await t("expireAt must be 30 days ahead", () => assertFails((() => {
+    const d = db("alice"), b = writeBatch(d);
+    const far = Timestamp.fromMillis(Date.now() + 365 * 86400e3);
+    b.update(doc(d, "dms", CHAT), { lastAt: now(), lastFrom: "alice", last: "x", expireAt: far });
+    b.set(doc(d, "dms", CHAT, "msgs", autoId()), { uid: "alice", text: "x", createdAt: now(), flags: [], expireAt: far });
+    b.update(doc(d, "users", "alice"), { lastDmAt: now() });
+    return b.commit();
+  })()));
+  await env.withSecurityRulesDisabled(async (c) => {
+    const old = Timestamp.fromMillis(Date.now() - 31 * 86400e3);
+    await setDoc(doc(c.firestore(), "dms", CHAT, "msgs", "OldMsgAaaaaaaaaaaaaa"), { uid: "bob", text: "Давнее", createdAt: old, flags: [], expireAt: old });
+    await setDoc(doc(c.firestore(), "dms", "bob_zed"), { members: ["bob", "zed"], lastAt: old, lastFrom: "zed", last: "", read: {}, expireAt: old });
+  });
+  await t("a reader deletes a message older than 30 days", () => assertSucceeds(deleteDoc(doc(db("alice"), "dms", CHAT, "msgs", "OldMsgAaaaaaaaaaaaaa"))));
+  await t("but not a newer one", () => assertFails(deleteDoc(doc(db("alice"), "dms", CHAT, "msgs", "MsgTwoBbbbbbbbbbbbbb"))));
+  await t("a conversation silent for 30 days goes", () => assertSucceeds(deleteDoc(doc(db("bob"), "dms", "bob_zed"))));
+  await t("an active one stays", () => assertFails(deleteDoc(doc(db("bob"), "dms", CHAT))));
+  await t("a stranger deletes nothing", () => assertFails(deleteDoc(doc(db("zed"), "dms", CHAT, "msgs", "MsgOneAaaaaaaaaaaaaa"))));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);
