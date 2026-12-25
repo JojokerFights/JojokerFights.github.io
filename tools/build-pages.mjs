@@ -10,7 +10,9 @@
  * address, link-preview tags, schema.org data, the text with its chapters, and
  * <body data-story="…"> so that main.js reads that story without a #hash. The site's scripts
  * then work there as on story.html (comments, likes, bookmarks).
- * The stories are also added to sitemap.xml.
+ * The stories are also added to sitemap.xml, and as cards to index.html (the newest) and
+ * stories.html (all), so that crawlers without scripts can follow links to them; main.js draws
+ * the same cards again in the reader's language.
  *
  * Run from the site folder; the deploy (.github/workflows/static.yml) runs it on every publish:
  *   node tools/build-pages.mjs            classics and readers' stories
@@ -42,6 +44,7 @@ const { JOJO_STORIES: STORIES } = load("js/stories.js");
 const { JOJO_TEXTS: TEXTS } = load("js/story-texts.js");
 const { JOJO_I18N: I18N } = load("js/translations.js");
 const CONFIG = load("js/config.js").JOJO_CONFIG || {};
+const { JOJO_ART: ART } = load("js/art.js");
 const TEMPLATE = read("story.html");
 
 // a literal piece of a regular expression
@@ -138,6 +141,8 @@ function page(s) {
   html = html.replace(/<title[^>]*>[^<]*<\/title>/, "<title>" + esc(title) + "</title>");
   html = html.replace(/<meta name="claude:search"[^>]*>\n\s*/, "");
   html = html.replace(/<meta name="description"[^>]*>/, '<meta name="description" content="' + esc(desc) + '">');
+  // the text is in the page: js/story-texts.js (every classic in every language) is not needed
+  html = html.replace(/\n\s*<script src="js\/story-texts\.js[^>]*><\/script>/, "");
   // addresses: this page, and the same story in the other languages
   const links = ['<link rel="canonical" href="' + url + '">'];
   if (s.alternates) {
@@ -181,6 +186,10 @@ function page(s) {
   html = html.replace('<div class="story-text" data-text></div>', '<div class="story-text" data-text' + (s.tale ? attrs : "") + ">" + text.html + "</div>");
   if (s.source) html = html.replace('<div class="source" data-source hidden></div>', '<div class="source" data-source><p class="source-line">' +
     (s.tale ? "<span" + attrs + ">" + esc(s.source) + "</span>" : esc(s.source)) + "</p></div>");
+  // links to the stories before and after it, in the order of readingOrder in js/main.js
+  const link = (n, cls, key) => '<a class="' + cls + '" href="' + n.file + '"><span class="dir">' + esc(word(ui, key)) + '</span><span class="t"' +
+    (n.tale ? ' lang="' + n.lang + '" dir="' + dir(n.lang) + '"' : "") + ">" + esc(n.title) + "</span></a>";
+  html = html.replace(/(<nav class="pager" data-pager[^>]*>)(<\/nav>)/, (_, open, close) => open + link(s.prev, "prev", "reader.prev") + link(s.next, "next", "reader.next") + close);
   return html;
 }
 
@@ -197,12 +206,22 @@ for (const st of STORIES) {
       key: "story-" + st.id, file: classicFile(st, lang), lang, pageLang: lang, title: own.title, author: own.author, summary: own.text,
       paragraphs: body, genre: st.genre, date: Date.parse(st.date + "T12:00:00Z"), words: storyWords(body.join("\n")),
       image: fs.existsSync(path.join(SITE, cover)) ? cover : "images/og.jpg",
-      source: own.source || "", minutes: st.minutes, alternates
+      seed: st.id, source: own.source || "", minutes: st.minutes, alternates
     });
   }
 }
 
 /* ---------- Readers' stories ---------- */
+// The same seed as taleSeed in js/main.js: it chooses the look of the story's cover.
+function taleSeed(id) {
+  let h = 7;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 1000003;
+  return h + 1;
+}
+function taleImage(genre, id) {
+  const l = ART.look(genre, taleSeed(id)), file = "images/covers/" + genre + "-" + l.sky + l.flip + ".png";
+  return fs.existsSync(path.join(SITE, file)) ? file : "images/og.jpg";
+}
 function plain(v) {
   if (!v || typeof v !== "object") return v;
   if ("stringValue" in v) return v.stringValue;
@@ -271,7 +290,7 @@ if (!process.argv.includes("--no-tales")) {
       pages.push({
         key: "tale-" + d.id, file: "tale-" + d.id + ".html", lang, tale: true, title: d.title, author: d.authorName || "",
         summary: d.summary || "", paragraphs: d.body.replace(/\r\n?/g, "\n").split(/\n+/), genre: d.genre, date: d.publishedAt || Date.now(),
-        updated: d.updatedAt, words: storyWords(d.body), image: "images/og.jpg", ai: d.ai === true,
+        updated: d.updatedAt, words: storyWords(d.body), image: taleImage(d.genre, d.id), seed: taleSeed(d.id), ai: d.ai === true,
         authorUrl: /^[A-Za-z0-9]{1,128}$/.test(d.uid || "") ? ORIGIN + "profile.html#" + d.uid : "",
         source: SOURCE_KEYS.includes(d.sourceType) ? word("ru", "src.label") + " " + word("ru", "src." + d.sourceType) + (d.sourceNote ? ". " + d.sourceNote : "") : ""
       });
@@ -284,7 +303,40 @@ if (!process.argv.includes("--no-tales")) {
 }
 
 /* ---------- Write the pages and the sitemap ---------- */
+for (const lang of LANGS) {
+  // a classic leads to classics in its language, a reader's story (Russian page words) to the Russian ones
+  const order = pages.filter((p) => p.tale || p.pageLang === lang)
+    .sort((a, b) => (a.tale ? 1 : 0) - (b.tale ? 1 : 0) || (a.tale ? a.date - b.date : a.seed - b.seed));
+  order.forEach((p, i) => {
+    if (p.tale && lang !== "ru") return;
+    p.prev = order[(i - 1 + order.length) % order.length];
+    p.next = order[(i + 1) % order.length];
+  });
+}
 for (const p of pages) fs.writeFileSync(path.join(SITE, p.file), page(p));
+
+// Cards as cardHTML in js/main.js draws them, in Russian like the rest of these pages' HTML.
+const LANG_LABEL = { ru: "RU", en: "EN", he: "עב", uk: "UA" };
+const GENRES = ["epic", "fairy", "dark", "myth"];
+function card(s) {
+  const attrs = s.tale ? ' lang="' + s.lang + '" dir="' + (s.lang === "he" ? "rtl" : "ltr") + '"' : "";
+  const badge = s.tale ? '<span class="lang-badge" lang="' + s.lang + '">' + LANG_LABEL[s.lang] + "</span>" : '<span class="lang-badge">' + esc(word("ru", "badge.classic")) + "</span>";
+  const ai = s.ai ? '<span class="ai-badge">' + esc(word("ru", "ai.badge")) + "</span>" : "";
+  return '<a class="card" href="' + s.file + '"><div class="card-art">' + ART.cover(s.genre, s.seed, 400, 220) + "</div>" +
+    '<div class="card-body"><span class="card-tags"><span class="genre g-' + s.genre + '">' + esc(word("ru", "genre." + s.genre)) + "</span>" + badge + ai + "</span>" +
+    "<h3" + attrs + ">" + esc(s.title) + "</h3><p" + attrs + ">" + esc(s.summary) + "</p>" +
+    '<div class="meta"><span class="author">' + esc(s.author) + "</span><span>" + esc(word("ru", "meta.min", { n: s.minutes || Math.max(1, Math.round(s.words / 180)) })) + "</span></div></div></a>";
+}
+function putCards(file, attr, list) {
+  const spot = new RegExp("(<div class=\"cards\" " + attr + ">)(?:<!-- cards -->[\\s\\S]*?<!-- /cards -->)?(</div>)");
+  const html = read(file);
+  if (!spot.test(html)) throw new Error(file + ": no place for the story cards (" + attr + ")");
+  fs.writeFileSync(path.join(SITE, file), html.replace(spot, (_, open, close) => open + "<!-- cards -->" + list.map(card).join("") + "<!-- /cards -->" + close));
+}
+const listed = pages.filter((p) => GENRES.includes(p.genre) && (p.tale || p.pageLang === "ru")).sort((a, b) => b.date - a.date);
+putCards("index.html", 'data-latest="3"', listed.slice(0, 3));
+putCards("stories.html", "data-catalog", listed);
+
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 const entries = pages.map((p) => {
   const alt = p.alternates

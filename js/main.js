@@ -55,7 +55,8 @@
   var STORIES = window.JOJO_STORIES || [];
   // Public-domain classics are "story-N"; readers' stories, loaded by community.js, are "tale-<id>".
   STORIES.forEach(function (st) { st.key = "story-" + st.id; st.seed = st.id; });
-  // the full texts come from js/story-texts.js, which only the reading page loads
+  // the full texts come from js/story-texts.js, which only story.html loads: a story's own page
+  // (tools/build-pages.mjs) has its text in the HTML already
   var TEXTS = window.JOJO_TEXTS || {};
   STORIES.forEach(function (st) {
     var tx = TEXTS[st.id] || {};
@@ -836,6 +837,12 @@
       if (cover) cover.hidden = index < 0 || waiting;
       if (index < 0 || waiting) { story = null; coverKey = ""; return; }
       story = order[index];
+      // Another classic asked for by #hash on a story's own page, which has no other texts: go to its page.
+      if (!story.tale && !field(story, "body") && document.body.getAttribute("data-story") !== story.key) {
+        location.replace(storyHref(story));
+        story = null;
+        return;
+      }
       prev = order[(index - 1 + order.length) % order.length];
       next = order[(index + 1) % order.length];
       if (cover && ART && coverKey !== story.key + story.genre) {
@@ -906,9 +913,12 @@
       setTimeout(function () { document.dispatchEvent(new CustomEvent("jojo:follow-slots")); }, 0);
       box.querySelector("[data-meta]").innerHTML = '<div class="meta">' + author +
         "<span>" + esc(story.tale ? dateText(story.date) : t("meta.added", { date: dateText(story.date) })) + "</span><span>" + esc(t("meta.min", { n: story.minutes })) + "</span>" + likesHTML(story, true) + "</div>";
-      var rendered = storyHTML(field(story, "body"));
-      box.querySelector("[data-text]").innerHTML = rendered.html;
-      drawToc(rendered.chapters);
+      // without a body the text and its contents are the ones built into this page
+      if (field(story, "body")) {
+        var rendered = storyHTML(field(story, "body"));
+        text.innerHTML = rendered.html;
+        drawToc(rendered.chapters);
+      }
       drawShare();
       box.querySelector("[data-pager]").innerHTML =
         '<a class="prev" href="' + storyHref(prev) + '"><span class="dir">' + esc(t("reader.prev")) + '</span><span class="t"' + langAttrs(prev) + ">" + esc(field(prev, "title")) + "</span></a>" +

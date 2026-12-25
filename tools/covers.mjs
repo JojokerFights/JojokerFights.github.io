@@ -2,7 +2,9 @@
 /*
  * Draws the link-preview pictures of the classic stories: images/covers/story-<id>.png, 1200×630,
  * the story's own cover from js/art.js with the site's name. tools/build-pages.mjs puts them
- * into og:image. Run again after adding a classic story (needs Playwright, as in tests/):
+ * into og:image. Readers' stories share images/covers/<genre>-<sky><flip>.png, one picture for
+ * each look a cover can have (JOJO_ART.look), so nothing has to be drawn at deploy time.
+ * Run again after adding a classic story or changing the covers (needs Playwright, as in tests/):
  *   node tools/covers.mjs
  */
 import { createRequire } from "node:module";
@@ -24,10 +26,21 @@ await page.setContent("<!DOCTYPE html><html><head><style>" + css +
 await page.addScriptTag({ path: path.join(SITE, "js/art.js") });
 await page.addScriptTag({ path: path.join(SITE, "js/stories.js") });
 fs.mkdirSync(path.join(SITE, "images/covers"), { recursive: true });
-for (const st of await page.evaluate(() => window.JOJO_STORIES.map((s) => ({ id: s.id, genre: s.genre })))) {
-  await page.evaluate(({ genre, id }) => { document.getElementById("art").innerHTML = window.JOJO_ART.cover(genre, id, 1200, 630); }, st);
+const pictures = await page.evaluate(() => {
+  const list = window.JOJO_STORIES.map((s) => ({ name: "story-" + s.id, genre: s.genre, seed: s.id }));
+  for (const genre of ["epic", "fairy", "dark", "myth"]) {
+    const seen = {};
+    for (let seed = 1; seed <= 200; seed++) {
+      const l = window.JOJO_ART.look(genre, seed), name = genre + "-" + l.sky + l.flip;
+      if (!seen[name]) { seen[name] = true; list.push({ name, genre, seed }); }
+    }
+  }
+  return list;
+});
+for (const p of pictures) {
+  await page.evaluate(({ genre, seed }) => { document.getElementById("art").innerHTML = window.JOJO_ART.cover(genre, seed, 1200, 630); }, p);
   await page.evaluate(() => document.fonts.ready);
-  const file = path.join(SITE, "images/covers/story-" + st.id + ".png");
+  const file = path.join(SITE, "images/covers/" + p.name + ".png");
   await page.screenshot({ path: file });
   console.log(path.relative(SITE, file), Math.round(fs.statSync(file).size / 1024) + " KB");
 }

@@ -29,6 +29,7 @@
                       rel="nofollow ugc", чужие сайты в новой вкладке.
   checks/i18n-check.cjs   переводы на всех страницах (ru/en/he/uk).
   checks/theme-check.cjs  тема сохраняется, CSP ничего не блокирует.
+                      Счётчик посещений Cloudflare разрешён на всех страницах.
   checks/appcheck-check.cjs  App Check: токен уходит с запросами к базе,
                       в подвале и на странице конфиденциальности есть
                       строка о reCAPTCHA, сайт работает, если reCAPTCHA
