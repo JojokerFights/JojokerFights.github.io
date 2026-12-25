@@ -239,6 +239,12 @@
     h = Math.imul(h ^ (h >>> 13), 3266489917);
     return (h ^ (h >>> 16)) >>> 0;
   }
+  /* Which of its genre's looks a cover gets: { sky: number of PAL + VARIANTS, flip: 0 or 1 }.
+     tools/covers.mjs draws one link-preview picture per look, tools/build-pages.mjs picks by it. */
+  function look(genre, seed) {
+    var skies = 1 + (VARIANTS[genre] || VARIANTS.epic).length;
+    return { sky: Math.abs(Math.floor(seed)) % skies, flip: (mix(seed) >>> 4) & 1 };
+  }
   var uid = 0;
 
   function landmark(genre, x, y, u, fill) {
@@ -268,7 +274,7 @@
   function cover(genre, seed, W, H) {
     W = W || 400; H = H || 220;
     var h = mix(seed), all = [PAL[genre] || PAL.epic].concat(VARIANTS[genre] || VARIANTS.epic);
-    var pal = all[Math.abs(Math.floor(seed)) % all.length], flip = (h >>> 4) & 1, r = rng(h % 2147483000 + W), u = H / 220, id = "jj" + (++uid), s = "", i;
+    var pal = all[look(genre, seed).sky], flip = look(genre, seed).flip, r = rng(h % 2147483000 + W), u = H / 220, id = "jj" + (++uid), s = "", i;
     r(); r();
     // mirrored covers keep the sun or moon and the landmark on the other side
     function X(v) { return flip ? W - v : v; }
@@ -377,5 +383,5 @@
       '<path d="M80 1l3 6 6 3-6 3-3 6-3-6-6-3 6-3z" fill="currentColor"/><circle cx="66" cy="10" r="2" fill="currentColor"/><circle cx="94" cy="10" r="2" fill="currentColor"/></svg>';
   }
 
-  window.JOJO_ART = { hero: hero, strip: strip, cover: cover, book: book, divider: divider };
+  window.JOJO_ART = { hero: hero, strip: strip, cover: cover, look: look, book: book, divider: divider };
 })();

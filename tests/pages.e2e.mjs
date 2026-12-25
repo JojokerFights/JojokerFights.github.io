@@ -227,6 +227,47 @@ try {
     assert(await page.locator("[data-text] strong:text('ведьма')").count() === 1, "formatting");
   });
 
+  await check("the home page and the catalog link to the stories without scripts, once", async () => {
+    // the site is built three times above: the cards are replaced, not added
+    const cards = (html) => [...html.matchAll(/<a class="card" href="([^"]+)"/g)].map((m) => m[1]);
+    const home = cards((await rawPage("index.html")).html), all = cards((await rawPage("stories.html")).html);
+    assert(home.length === 3 && home[0] === "tale-" + TALE + ".html", "home: " + home);
+    assert(all.length === 9 && new Set(all).size === 9 && all.includes("story-the-monkeys-paw.html"), "catalog: " + all);
+    for (const file of all) assert((await rawPage(file)).status === 200, file);
+    const en = (await rawPage("story-the-monkeys-paw-en.html")).html;
+    assert(/<a class="next" href="story-vasilisa-the-beautiful-en\.html"><span class="dir">Next</.test(en), "a story links to the next one in its language");
+    const page = await newPage(NOJS);
+    await page.goto(BASE + "stories.html");
+    assert(await page.isVisible(".card[href='tale-" + TALE + ".html'] h3:text('Ведьма с болота')"), "the card is seen");
+    await shot(page, "pages-04-catalog-nojs");
+  });
+
+  await check("a reader's story has a picture of its own look in link previews", async () => {
+    const image = meta((await rawPage("tale-" + TALE + ".html")).html, "og:image");
+    assert(/^https:\/\/jojoing\.com\/images\/covers\/dark-[0-2][01]\.png$/.test(image), image);
+    assert(fs.existsSync(path.join(SERVED, new URL(image).pathname)), "the picture exists");
+    // every look a cover can have has its picture, and it is the look the site draws
+    const page = await newPage();
+    await page.goto(BASE + "stories.html");
+    const looks = await page.evaluate(() => ["epic", "fairy", "dark", "myth"].flatMap((g) =>
+      [...new Set(Array.from({ length: 300 }, (_, i) => { const l = window.JOJO_ART.look(g, i + 1); return g + "-" + l.sky + l.flip; }))]));
+    assert(looks.length === 24, "looks: " + looks.length);
+    for (const l of looks) assert(fs.existsSync(path.join(SITE, "images/covers/" + l + ".png")), l + ".png: run node tools/covers.mjs");
+  });
+
+  await check("a story's own page does not load the texts of the other stories", async () => {
+    const page = await newPage(), asked = [];
+    page.on("request", (r) => asked.push(r.url()));
+    await page.goto(BASE + "story-the-monkeys-paw-he.html");
+    await page.waitForSelector("[data-meta] [data-like-story='story-102']", { timeout: 15000 });
+    assert(!asked.some((u) => /story-texts/.test(u)), "story-texts.js is loaded");
+    assert((await page.locator("[data-text] p").count()) > 50, "the text stays");
+    // another classic by #hash: its own page opens
+    await page.goto(BASE + "story-the-monkeys-paw.html#story-106");
+    await page.waitForURL(/story-golem-of-prague\.html$/);
+    await page.waitForSelector("h1:text('Голем')");
+  });
+
   await check("on the page the site works as on story.html: language, links, comments, share", async () => {
     const page = await newPage();
     await page.goto(BASE + "story-the-monkeys-paw-en.html");
