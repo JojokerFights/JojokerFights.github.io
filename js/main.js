@@ -58,6 +58,16 @@
     };
   }
 
+  // Fills in the book's block (under a classic, on support.html); it stays hidden without a Ko-fi page.
+  function showBook(book, wanted) {
+    if (!book) return;
+    var offer = wanted ? bookOffer(document.documentElement.lang) : null;
+    book.hidden = !offer;
+    if (!offer) return;
+    book.querySelector("[data-book-cover]").src = offer.cover;
+    book.querySelector("[data-book-buy]").href = offer.url;
+  }
+
   function newsletterReady() {
     var ml = config.mailerlite || {};
     return !!(ml.accountId && ml.formId);
@@ -939,14 +949,7 @@
         placeTag(story) + "</span>";
       if (stampNote.getAttribute("data-key") !== story.key) stampNote.hidden = true;
       // the book holds the classics, so only they mention it
-      var book = box.querySelector("[data-book]"), offer = story.tale ? null : bookOffer(document.documentElement.lang);
-      if (book) {
-        book.hidden = !offer;
-        if (offer) {
-          book.querySelector("[data-book-cover]").src = offer.cover;
-          book.querySelector("[data-book-buy]").href = offer.url;
-        }
-      }
+      showBook(box.querySelector("[data-book]"), !story.tale);
       // Classics' authors are long gone: their threads ask the reader; readers' stories invite questions to the author.
       var lede = document.querySelector("#comments .lede");
       if (lede) lede.textContent = t(story.tale ? "reader.commentsTale" : "reader.commentsText");
@@ -1736,7 +1739,11 @@
   /* ---------- Support (support.html) ---------- */
   // Without a Ko-fi page the buttons say "opening soon" and lead nowhere.
   function initSupport() {
-    var url = kofiPage();
+    var url = kofiPage(), book = document.querySelector("[data-support-book]");
+    if (book) {
+      showBook(book, true);
+      document.addEventListener("jojo:lang", function () { showBook(book, true); });
+    }
     document.querySelectorAll("[data-support-line]").forEach(function (el) { el.hidden = !url; });
     document.querySelectorAll("[data-kofi]").forEach(function (a) {
       if (url) {

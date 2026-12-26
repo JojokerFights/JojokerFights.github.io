@@ -337,6 +337,7 @@ try {
     await p.goto(BASE + "support.html");
     await p.waitForSelector("[data-kofi=monthly][aria-disabled=true]:text('Скоро откроется')");
     assert(!(await p.$("[data-kofi][href]")), "no payment links");
+    assert(!(await p.isVisible("[data-support-book]")), "no book");
     assert(!(await p.$("footer a[href='support.html']")), "no footer link");
     await p.waitForSelector("[data-supporters-none]:not([hidden])");
     await p.goto(BASE + "story.html#story-101");
@@ -358,6 +359,8 @@ try {
     await shot(p, "support-01-page");
     await p.click(".lang-switch [data-lang=he]");
     await p.waitForSelector("[data-kofi=monthly]:text('לתמיכה חודשית')");
+    await p.waitForSelector("[data-support-book] [data-book-buy][href='https://ko-fi.com/jojotest/shop']:text('לרכישה')");
+    assert(await p.getAttribute("[data-support-book] [data-book-cover]", "src") === "images/book/cover-he.jpg", "the Hebrew cover");
     await shot(p, "support-04-he");
     await p.click(".lang-switch [data-lang=ru]");
     await p.goto(BASE + "story.html#story-101");

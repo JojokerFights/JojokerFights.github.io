@@ -1047,11 +1047,11 @@ a.place-tag:hover { border-color: var(--forest); }
 .support-home > div { flex: 1 1 320px; max-width: 700px; }
 .support-home h2 { margin-bottom: .25em; font-size: clamp(1.4rem, 2.6vw, 1.75rem); }
 .support-home p { margin: 0; color: var(--muted); }
-/* the book of classics, under each classic story */
+/* the book of classics, under each classic story and on support.html */
 .book-promo { display: flex; align-items: center; gap: clamp(16px, 3vw, 28px); margin: 32px 0; padding: clamp(16px, 2.6vw, 24px); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
 .book-promo[hidden] { display: none; }
 .book-promo img { flex: none; width: clamp(92px, 20vw, 136px); height: auto; border-radius: 6px; box-shadow: 0 6px 18px #0004; }
-.book-promo h2 { margin: 0 0 .3em; font-size: clamp(1.2rem, 2.4vw, 1.5rem); }
+.book-promo :is(h2, h3) { margin: 0 0 .3em; font-size: clamp(1.2rem, 2.4vw, 1.5rem); }
 .book-promo p { margin: 0 0 14px; color: var(--muted); font-size: .97rem; }
 .support-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 .support-card:hover { transform: none; border-color: var(--line); }
