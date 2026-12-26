@@ -46,6 +46,18 @@
     return /^https:\/\/ko-fi\.com\/[A-Za-z0-9_]+$/.test(url) ? url : "";
   }
 
+  // The book of classics: its cover in the reader's language, and its product in the Ko-fi shop, or the
+  // whole shop while config.js has no product link. There is no Ukrainian edition: its readers get the shop.
+  function bookOffer(lang) {
+    var page = kofiPage();
+    if (!page) return null;
+    var url = String((((window.JOJO_CONFIG || {}).support || {}).books || {})[lang] || "").trim();
+    return {
+      cover: "images/book/cover-" + (lang === "uk" ? "en" : lang) + ".jpg",
+      url: /^https:\/\/ko-fi\.com\/s\/[A-Za-z0-9]+$/.test(url) ? url : page + "/shop"
+    };
+  }
+
   function newsletterReady() {
     var ml = config.mailerlite || {};
     return !!(ml.accountId && ml.formId);
@@ -926,6 +938,15 @@
         (story.ai ? '<a class="ai-badge" href="stories.html#ai" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</a>" : "") +
         placeTag(story) + "</span>";
       if (stampNote.getAttribute("data-key") !== story.key) stampNote.hidden = true;
+      // the book holds the classics, so only they mention it
+      var book = box.querySelector("[data-book]"), offer = story.tale ? null : bookOffer(document.documentElement.lang);
+      if (book) {
+        book.hidden = !offer;
+        if (offer) {
+          book.querySelector("[data-book-cover]").src = offer.cover;
+          book.querySelector("[data-book-buy]").href = offer.url;
+        }
+      }
       // Classics' authors are long gone: their threads ask the reader; readers' stories invite questions to the author.
       var lede = document.querySelector("#comments .lede");
       if (lede) lede.textContent = t(story.tale ? "reader.commentsTale" : "reader.commentsText");

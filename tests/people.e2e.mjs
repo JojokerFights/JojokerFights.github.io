@@ -342,13 +342,14 @@ try {
     await p.goto(BASE + "story.html#story-101");
     await p.waitForSelector("[data-support-line]", { state: "attached" });
     assert(!(await p.isVisible("[data-support-line]")), "no line under stories");
+    assert(!(await p.isVisible("[data-book]")), "no book under stories");
     await p.goto(BASE + "index.html");
     await p.waitForSelector(".support-band", { state: "attached" });
     assert(!(await p.isVisible(".support-band")), "no block on the home page");
   });
   await check("with a Ko-fi page the buttons, footer and stories lead there", async () => {
     const p = await newPage();
-    const on = config.replace(/kofi: "[^"]*"/, 'kofi: "https://ko-fi.com/jojotest/"');
+    const on = config.replace(/kofi: "[^"]*"/, 'kofi: "https://ko-fi.com/jojotest/"').replace(/books: \{[^}]*\}/, 'books: { ru: "", en: "https://ko-fi.com/s/abc123", he: "" }');
     await p.context().route(/\/js\/config\.js(\?.*)?$/, (r) => r.fulfill({ contentType: "text/javascript", body: on }));
     await p.goto(BASE + "support.html");
     await p.waitForSelector("footer a[href='support.html']");
@@ -361,6 +362,15 @@ try {
     await p.click(".lang-switch [data-lang=ru]");
     await p.goto(BASE + "story.html#story-101");
     await p.waitForSelector("[data-support-line] a:text('Поддержать сайт')");
+    // the book under a classic: the shop, or the product of the reader's language once config.js has it
+    const buy = "[data-book-buy]:visible";
+    assert(await p.getAttribute(buy, "href") === "https://ko-fi.com/jojotest/shop", "the shop");
+    await shot(p, "book-01-ru");
+    await p.click(".lang-switch [data-lang=en]");
+    await p.waitForSelector(buy + ":text('Buy on Ko-fi')");
+    assert(await p.getAttribute(buy, "href") === "https://ko-fi.com/s/abc123", "the English product");
+    assert(await p.getAttribute("[data-book-cover]", "src") === "images/book/cover-en.jpg", "the English cover");
+    await p.click(".lang-switch [data-lang=ru]");
     await p.goto(BASE + "index.html");
     await p.click(".support-band a[href='support.html']:text('Поддержать сайт')");
     await p.waitForURL(/support\.html/);
