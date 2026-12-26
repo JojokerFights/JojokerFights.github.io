@@ -25,6 +25,8 @@
  *   the address of the Ko-fi page, e.g. "https://ko-fi.com/yourname". Its
  *   subscriptions open at the same address with /tiers. While it is empty the
  *   buttons read "Opening soon", and the footer and stories do not link there.
+ *   books: the book of classics in the Ko-fi shop, one product per language, e.g.
+ *   "https://ko-fi.com/s/1a2b3c4d5e". While one is empty, its button opens the whole shop.
  */
 window.JOJO_CONFIG = {
   mailerlite: {
@@ -32,7 +34,12 @@ window.JOJO_CONFIG = {
     formId: ""
   },
   support: {
-    kofi: "https://ko-fi.com/jojoing"
+    kofi: "https://ko-fi.com/jojoing",
+    books: {
+      ru: "https://ko-fi.com/s/17544c1181",
+      en: "https://ko-fi.com/s/16ba574e85",
+      he: "https://ko-fi.com/s/497cf63a04"
+    }
   },
   firebase: {
     apiKey: "AIzaSyDj3xFpp2GeVDFnJ53i5VW1zzp1EWVVGi4",
