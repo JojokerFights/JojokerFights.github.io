@@ -2976,7 +2976,14 @@ function loadRecaptcha() {
 function startAppCheck(mod, fb) {
   if (appCheckDebug) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
   const Provider = cfg.appCheck.provider === "v3" ? mod.ReCaptchaV3Provider : mod.ReCaptchaEnterpriseProvider;
-  mod.initializeAppCheck(fb, { provider: new Provider(cfg.appCheck.siteKey), isTokenAutoRefreshEnabled: true });
+  return mod.initializeAppCheck(fb, { provider: new Provider(cfg.appCheck.siteKey), isTokenAutoRefreshEnabled: true });
+}
+
+// The newsletter form (main.js) sends the same proof to its Worker, which
+// lets no one through without it. get: resolves to an App Check token.
+function offerBotCheck(get) {
+  site.botCheck = get;
+  document.dispatchEvent(new CustomEvent("jojo:botcheck"));
 }
 
 async function main() {
@@ -2993,9 +3000,11 @@ async function main() {
   const options = { apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId };
   if (cfg.appId) options.appId = cfg.appId;
   const fb = app.initializeApp(options);
+  let check = null;
   if (checkMod && checkReady) {
-    try { startAppCheck(checkMod, fb); } catch (e) { console.warn("[community] App Check did not start", e); }
+    try { check = startAppCheck(checkMod, fb); } catch (e) { console.warn("[community] App Check did not start", e); }
   } else if (appCheckOn) console.warn("[community] reCAPTCHA did not load: going on without App Check");
+  offerBotCheck(() => (check ? checkMod.getToken(check).then((r) => r.token) : Promise.reject(new Error("no App Check"))));
   auth = A.getAuth(fb);
   db = F.getFirestore(fb);
   if (cfg.emulator) { // local testing with the Firebase emulators

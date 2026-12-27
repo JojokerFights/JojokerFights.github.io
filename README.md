@@ -33,10 +33,11 @@ Ukrainian.
 | Страницы | `*.html` в корне, без сборки и фреймворков |
 | Стили, шрифты | `css/style.css`, `css/fonts.css`, `fonts/` (свои, без Google Fonts) |
 | Скрипты | `js/main.js` (страницы, каталог), `js/community.js` (аккаунты, комментарии, лайки, модерация), `js/submit.js` (истории читателей), `js/translations.js` (переводы) |
-| Настройки сервисов | `js/config.js` — Firebase, App Check, MailerLite (ключи публичные), адрес страницы Ko-fi |
+| Настройки сервисов | `js/config.js` — Firebase, App Check (ключи публичные), рассылка, адрес страницы Ko-fi |
 | База данных | Google Firebase (Auth + Firestore); права доступа — `firestore.rules` |
 | Хостинг | GitHub Pages из ветки `Jojoing.com` (`.github/workflows/static.yml`) |
 | Перед сайтом | Cloudflare: HTTPS, заголовки безопасности, страницы входа — см. `cloudflare/` |
+| Рассылка | `newsletter.html`, обработчик `cloudflare/newsletter-worker.js`, письма `tools/newsletter/`; настройка — `cloudflare/newsletter.md` |
 | Тесты | `tests/` — см. `tests/README.txt` |
 
 ## Запустить у себя
