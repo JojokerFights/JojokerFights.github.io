@@ -27,7 +27,8 @@ news@jojoing.com с другого адреса.
    сами. Если вручную: Cloudflare → DNS → Records, скопировать записи из Brevo;
    у CNAME **выключить** оранжевое облачко (Proxy status: DNS only). Запись
    DMARC (`_dmarc`) должна быть одна: если она уже есть, вторую не добавлять.
-3. Там же → Senders → добавить `JoJo ING`, `news@jojoing.com`.
+3. Там же → Senders → добавить `JoJo ING`, `news@jojoing.com`. Без активного отправителя
+   письма подписки уходят, а черновики рассылок не создаются («Sender is invalid»).
 4. Settings → **SMTP & API** → API Keys → создать ключ `jojoing-worker`.
    Ключ показывают один раз. Никому его не присылать, в том числе в чат.
 
@@ -50,7 +51,7 @@ news@jojoing.com с другого адреса.
 
 После выкладки подпишитесь сами. Письма нет: Brevo → Transactional → Logs и
 Cloudflare → воркер → Logs. Ошибка `401 … unrecognised IP address`: Brevo →
-Settings → Security → Authorized IPs → Deactivate for API (у воркера нет
+Settings → Security → Authorized IPs → Deactivate for API (у воркера и GitHub нет
 постоянного адреса).
 
 ## 5. Письма раз в месяц
@@ -62,6 +63,9 @@ Settings → Secrets and variables → Actions → New repository secret,
 Дальше каждый раз: GitHub → Actions → **Newsletter drafts** → Run workflow →
 имя письма. В Brevo → Campaigns появятся черновики, по одному на язык.
 Проверить, отправить себе пробное, нажать Send. Само ничего не отправляется.
+Язык без подписчиков пропускается: Brevo не создаёт рассылку на пустой список. Когда
+подписчики появятся, запустить ещё раз: добавятся только недостающие языки. Чтобы
+пересоздать черновик с новым текстом, сначала удалить старый в Brevo.
 
 | Имя | Письмо | Когда |
 |---|---|---|
