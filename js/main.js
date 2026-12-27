@@ -473,7 +473,9 @@
 
   /* Shows the page in another language, loading its texts first. The last language asked for wins. */
   var wantedLang = null;
-  function setLanguage(lang) {
+  function setLanguage(wanted) {
+    var lang = LANGS[LANGS.indexOf(wanted)]; // our own name of the language: it goes into a script's address
+    if (!lang) return;
     wantedLang = lang;
     store(LANG_KEY, lang); // at once: the reader may leave for the next page before the texts arrive
     if (dict[lang]) { applyLanguage(lang); return; }

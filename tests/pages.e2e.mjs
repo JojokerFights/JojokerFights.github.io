@@ -402,7 +402,8 @@ try {
   await check("the contest has a page per language: link previews without scripts, addresses with them", async () => {
     const he = fs.readFileSync(path.join(SERVED, "contest-he.html"), "utf8");
     assert(/<html lang="he" dir="rtl" data-page-lang="he">/.test(he) && /og:title" content="[^"]*אגדת חורף/.test(he) && /og:url" content="https:\/\/jojoing\.com\/contest-he\.html"/.test(he), "Hebrew preview");
-    assert(!/[А-Яа-яЁё]/.test(he.replace(/<!--[\s\S]*?-->/g, "").replace(/^[\s\S]*?<title/, "<title")), "Russian left: " + (he.replace(/<!--[\s\S]*?-->/g, "").match(/.{0,60}[А-Яа-яЁё]{2,}.{0,40}/) || [])[0]);
+    const words = he.slice(he.indexOf("<title")).split("<!--").map((part, i) => (i ? part.slice(part.indexOf("-->") + 3) : part)).join(""); // without comments
+    assert(!/[А-Яа-яЁё]/.test(words), "Russian left: " + (words.match(/.{0,60}[А-Яа-яЁё]{2,}.{0,40}/) || [])[0]);
     const page = await newPage();
     await page.goto(BASE + "contest.html?lang=he&utm_source=x#entries");
     await page.waitForURL(/\/contest-he\.html\?utm_source=x#entries$/);
