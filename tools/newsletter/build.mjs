@@ -3,7 +3,8 @@
 //   node tools/newsletter/build.mjs <folder>            every letter as HTML, to look at
 //   BREVO_API_KEY=… node tools/newsletter/build.mjs --draft <letter>
 //       puts one letter into Brevo as draft campaigns, one per language. It never
-//       sends anything: check the drafts in Brevo and press Send there.
+//       sends anything: check the drafts in Brevo and press Send there. Languages
+//       without subscribers are skipped; run it again and only the missing ones are made.
 //
 // From a phone: GitHub → Actions → "Newsletter drafts" → Run workflow.
 import fs from "node:fs";
@@ -46,7 +47,7 @@ function letter(name, lang) {
 const langsOf = (name) => kit.LANGS.filter((lang) => LETTERS[name][lang]);
 const unfilled = (l) => JSON.stringify([l.subject, l.preview, l.blocks]).match(/\[\[.*?\]\]/g) || [];
 
-async function drafts(name) {
+export async function drafts(name) {
   if (!LETTERS[name]) throw new Error("No letter \"" + name + "\". There are: " + Object.keys(LETTERS).join(", "));
   const key = process.env.BREVO_API_KEY;
   if (!key) throw new Error("BREVO_API_KEY is empty: add it in GitHub → Settings → Secrets and variables → Actions");
@@ -56,15 +57,24 @@ async function drafts(name) {
     if (gaps.length) throw new Error("Letter \"" + name + "\" (" + l.lang + ") still has blanks: " + gaps.join(" "));
   }
   const lists = await kit.findLists(key);
+  const old = (await kit.brevo(key, "GET", "/emailCampaigns?limit=100&excludeHtmlContent=true")).campaigns || [];
   for (const l of letters) {
-    const page = LEAVE_PAGES[l.lang];
-    const made = await kit.brevo(key, "POST", "/emailCampaigns", {
-      name: "JoJo ING " + name + " · " + l.lang.toUpperCase(),
-      subject: l.subject, sender: kit.SENDER, replyTo: kit.SENDER.email,
-      htmlContent: kit.letterHTML(l), recipients: { listIds: [lists[l.lang]] },
-      ...(page ? { unsubscriptionPageId: page } : {})
-    });
-    console.log("Draft made: " + l.lang.toUpperCase() + ", campaign " + made.id + ", “" + l.subject + "”");
+    const title = "JoJo ING " + name + " · " + l.lang.toUpperCase(), page = LEAVE_PAGES[l.lang];
+    // Run again (a language was skipped, a run failed): no second copy that could be sent twice.
+    const twin = old.find((c) => c.name === title);
+    if (twin) { console.log(l.lang.toUpperCase() + ": already in Brevo, campaign " + twin.id + " (" + twin.status + ")"); continue; }
+    try {
+      const made = await kit.brevo(key, "POST", "/emailCampaigns", {
+        name: title, subject: l.subject, sender: kit.SENDER, replyTo: kit.SENDER.email,
+        htmlContent: kit.letterHTML(l), recipients: { listIds: [lists[l.lang]] },
+        ...(page ? { unsubscriptionPageId: page } : {})
+      });
+      console.log(l.lang.toUpperCase() + ": draft made, campaign " + made.id + ", “" + l.subject + "”");
+    } catch (e) {
+      // Brevo makes no campaign for an empty list.
+      if (!/no contacts associated/i.test(e.message)) throw e;
+      console.log(l.lang.toUpperCase() + ": skipped, no subscribers in this language yet");
+    }
   }
   console.log("Nothing has been sent. Open Brevo → Campaigns, look at each draft and send it.");
 }

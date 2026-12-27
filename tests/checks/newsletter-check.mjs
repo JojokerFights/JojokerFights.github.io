@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { build } from "../../tools/newsletter/build.mjs";
+import { build, drafts } from "../../tools/newsletter/build.mjs";
 
 const require = createRequire(import.meta.url);
 const { serve } = require("../serve.cjs");
@@ -31,7 +31,7 @@ async function appCheck(change = {}, header = {}) {
   return head + "." + b64(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", rsa.privateKey, Buffer.from(head))));
 }
 
-const brevo = { lists: [], folders: [], contacts: new Map(), mail: [], calls: [], down: false };
+const brevo = { lists: [], folders: [], contacts: new Map(), campaigns: [], mail: [], calls: [], down: false };
 const json = (status, data) => new Response(data === undefined ? null : JSON.stringify(data), { status });
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(url), method = init.method || "GET", body = init.body ? JSON.parse(init.body) : null;
@@ -48,6 +48,12 @@ globalThis.fetch = async (url, init = {}) => {
   if (p === "/contacts/folders") {
     if (method === "GET") return json(200, { folders: brevo.folders });
     brevo.folders.push({ id: 3, name: body.name }); return json(201, { id: 3 });
+  }
+  if (p === "/emailCampaigns") {
+    if (method === "GET") return json(200, { count: brevo.campaigns.length, ...(brevo.campaigns.length ? { campaigns: brevo.campaigns } : {}) });
+    const list = body.recipients.listIds[0];
+    if (![...brevo.contacts.values()].some((c) => c.listIds.includes(list))) return json(400, { code: "invalid_parameter", message: "There are no contacts associated with the given recipients info" });
+    brevo.campaigns.push({ id: brevo.campaigns.length + 1, name: body.name, status: "draft", list }); return json(201, { id: brevo.campaigns.length });
   }
   if (p === "/smtp/email") { brevo.mail.push(body); return json(201, { messageId: "1" }); }
   if (p === "/contacts" && method === "POST") {
@@ -140,6 +146,22 @@ brevo.down = true;
 check("Brevo is down: an error, not a success", (await ask("down@example.com", "en")).status === 502);
 check("the log has no address in it", logged.length > 0 && !logged.some((l) => /@/.test(l)), logged.join("\n"));
 brevo.down = false;
+
+/* ---- Drafts in Brevo ---- */
+process.env.BREVO_API_KEY = "test-key";
+const names = () => brevo.campaigns.map((c) => c.name).join(", ");
+const say = console.log;
+console.log = () => {};
+brevo.contacts.clear();
+brevo.contacts.set("ru@example.com", { listIds: [id("RU")] });
+await drafts("2027-01");
+check("a draft only for a language with subscribers", names() === "JoJo ING 2027-01 · RU", names());
+brevo.contacts.set("he@example.com", { listIds: [id("HE")] });
+await drafts("2027-01");
+check("run again: only the missing language, no second copy", names() === "JoJo ING 2027-01 · RU, JoJo ING 2027-01 · HE" && brevo.campaigns[1].list === id("HE"), names());
+check("a letter with blanks makes no draft", await drafts("month").then(() => false, (e) => /blanks/.test(e.message)) && brevo.campaigns.length === 2);
+console.log = say;
+brevo.contacts.clear();
 
 /* ---- The letters ---- */
 const letters = build(fs.mkdtempSync(path.join(os.tmpdir(), "letters-")));
