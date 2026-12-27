@@ -66,7 +66,9 @@ async function newPage(opts = {}) {
   page.setDefaultTimeout(10000);
   // The "wrong password" check makes the auth emulator answer 400 on purpose
   // (INVALID_LOGIN_CREDENTIALS) and Chrome logs it; that one is expected.
-  const expected400 = (m) => /status of 400/.test(m.text()) && /accounts:signInWithPassword/.test((m.location() || {}).url || "");
+  const expected400 = (m) => /status of 400/.test(m.text()) && (/accounts:signInWithPassword/.test((m.location() || {}).url || "")
+    // a reader deleting their account: requests still open on their own page are refused with 400
+    || page.leaving);
   page.on("console", (m) => { if (m.type() === "error" && !/ERR_FAILED/.test(m.text()) && !expected400(m)) consoleErrors.push(m.text()); });
   page.on("pageerror", (e) => consoleErrors.push("pageerror: " + e.message));
   page.on("console", (m) => { if (m.type() === "warning" || m.type() === "error") recent.push(m.type() + ": " + m.text().slice(0, 300)); });
@@ -364,6 +366,7 @@ try {
     await say(gleb, "Прощайте, ухожу");
     await gleb.waitForSelector(".dm-msg.is-mine:has-text('ухожу')");
     await until(async () => ((await getDoc("dms/" + chat)) || {}).last?.stringValue === "Прощайте, ухожу", "preview");
+    gleb.leaving = true;
     await gleb.click("[data-account] .account-btn");
     await gleb.click(".modal [data-go=delete]");
     await gleb.fill("#f-password", "secret123");
