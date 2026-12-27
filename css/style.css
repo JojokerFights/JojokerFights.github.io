@@ -338,6 +338,15 @@ a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
 .hp-field { position: absolute; inset-inline-start: -9999px; }
 .subscribe-form .btn { justify-self: start; }
 @media (max-width: 760px) { .subscribe { grid-template-columns: 1fr; } }
+.story-subscribe { margin: 32px 0 0; padding: clamp(18px, 3vw, 26px); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.story-subscribe h2 { font-size: 1.4rem; margin: 0 0 .25em; }
+.story-subscribe p { margin: 0; color: var(--muted); }
+.story-subscribe form { display: grid; gap: 12px; margin-top: 16px; }
+.story-subscribe-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.story-subscribe-row input { flex: 1 1 220px; min-width: 0; width: auto; }
+.story-subscribe .form-status:empty { display: none; }
+.story-subscribe .form-status.is-error { color: var(--danger); }
+.story-subscribe .form-status.is-success { color: var(--success); }
 
 /* ---------- Discuss row / CTA ---------- */
 .cta-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 40px; }

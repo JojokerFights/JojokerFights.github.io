@@ -95,6 +95,24 @@
           </div>
         </aside>
         <nav class="pager" data-pager aria-label="Другие истории" data-i18n-attr="aria-label:reader.more"></nav>
+        <!-- Not shown once this browser has confirmed a subscription (js/main.js, initSubscribe) -->
+        <section class="story-subscribe" data-subscribe data-story-subscribe aria-labelledby="sub-title">
+          <h2 id="sub-title" data-i18n="sub.storyTitle">Новые истории на почту</h2>
+          <p data-i18n="sub.text">Раз в месяц: новые истории, обсуждения в клубах и новости проекта. Без спама, отписка в один клик.</p>
+          <form id="subscribe-form" novalidate>
+            <div class="story-subscribe-row">
+              <label class="visually-hidden" for="sub-email" data-i18n="sub.emailLabel">Email</label>
+              <input id="sub-email" name="email" type="email" dir="ltr" autocomplete="email" required placeholder="you@example.com">
+              <button class="btn btn-primary" type="submit" data-i18n="sub.button">Подписаться</button>
+            </div>
+            <div class="hp-field" aria-hidden="true"><input type="text" name="website" tabindex="-1" autocomplete="off"></div>
+            <label class="consent">
+              <input type="checkbox" name="consent" required>
+              <span data-i18n-html="sub.consent">Я согласен(на) получать рассылку и принимаю <a href="privacy.html">политику конфиденциальности</a></span>
+            </label>
+            <p class="form-status" role="status" aria-live="polite"></p>
+          </form>
+        </section>
         <section class="comments" id="comments" aria-labelledby="comments-title">
           <h2 id="comments-title" data-i18n="reader.commentsTitle">Обсуждение истории</h2>
           <p class="lede" data-i18n="reader.commentsText">Что вас зацепило, что напомнило, чем закончилось бы у вас? У каждой истории своя ветка обсуждения, общая для всех языков.</p>
