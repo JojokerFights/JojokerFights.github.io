@@ -39,7 +39,7 @@
   var LANGS = ["ru", "en", "he", "uk"];
   var LANG_KEY = "jojo-lang", THEME_KEY = "jojo-theme", FONT_KEY = "jojo-font";
   var config = window.JOJO_CONFIG || {};
-  /* The newsletter is offered only once its MailerLite form is filled in (js/config.js). */
+  /* The newsletter is offered only once its Worker's address is filled in (js/config.js). */
   // The Ko-fi page from config.js, "" while there is none.
   function kofiPage() {
     var url = String(((window.JOJO_CONFIG || {}).support || {}).kofi || "").trim().replace(/\/+$/, "");
@@ -69,8 +69,7 @@
   }
 
   function newsletterReady() {
-    var ml = config.mailerlite || {};
-    return !!(ml.accountId && ml.formId);
+    return !!config.newsletter;
   }
   var appCheckOn = !!(config.firebase && config.firebase.appCheck && config.firebase.appCheck.siteKey);
   var dict = window.JOJO_I18N || {};
@@ -332,7 +331,7 @@
       (kofiPage() ? '<li><a href="support.html" data-i18n="footer.support">Поддержать сайт</a></li>' : "") +
       '<li><a href="rules.html" data-i18n="footer.rules">Правила сообщества</a></li>' +
       '<li><a href="privacy.html" data-i18n="footer.privacy">Конфиденциальность</a></li>' +
-      (newsletterReady() ? '<li><a href="index.html#subscribe" data-i18n="footer.subscribe">Подписка</a></li>' : "") +
+      (newsletterReady() ? '<li><a href="newsletter.html" data-i18n="footer.subscribe">Рассылка</a></li>' : "") +
       "</ul>" +
       // reCAPTCHA (App Check) hides its corner badge; Google then asks for this line instead.
       (appCheckOn ? '<p class="footer-note" data-i18n-html="footer.recaptcha">Сайт защищён reCAPTCHA, действуют <a href="https://policies.google.com/privacy" rel="noopener">Политика конфиденциальности</a> и <a href="https://policies.google.com/terms" rel="noopener">Условия использования</a> Google.</p>' : "") +
@@ -1156,19 +1155,42 @@
     });
   }
 
-  /* ---------- Newsletter (MailerLite) ---------- */
+  /* ---------- Newsletter ---------- */
+
+  /* The Worker in cloudflare/newsletter-worker.js: subscribe, confirm, leave. Resolves to { status, error }. */
+  function newsletterCall(data) {
+    return fetch(config.newsletter, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (json) {
+          return { ok: r.ok && json.ok === true, error: json.error || "", lang: json.lang };
+        });
+      });
+  }
+
+  /* The App Check token that tells the Worker a reader is asking, not a script. community.js,
+     which loads later, provides it; it can take a few seconds. */
+  function botCheck() {
+    return new Promise(function (resolve, reject) {
+      if (window.JOJO_SITE.botCheck) { resolve(window.JOJO_SITE.botCheck()); return; }
+      var timer = setTimeout(reject, 12000);
+      document.addEventListener("jojo:botcheck", function () {
+        clearTimeout(timer);
+        resolve(window.JOJO_SITE.botCheck());
+      }, { once: true });
+    });
+  }
 
   function initSubscribe() {
-    // Until the MailerLite form exists, the newsletter is not offered at all rather than refusing after the email is typed.
+    // Until the newsletter works, it is not offered at all rather than refusing after the email is typed.
     if (!newsletterReady()) {
       document.querySelectorAll("[data-subscribe], [data-subscribe-link]").forEach(function (el) { el.remove(); });
       return;
     }
+    initNewsletterLinks();
     var form = document.querySelector("#subscribe-form");
     if (!form) return;
     var status = form.querySelector(".form-status");
     var button = form.querySelector("button[type=submit]");
-    var ml = config.mailerlite || {};
 
     function show(key, kind) {
       status.textContent = t(key);
@@ -1178,30 +1200,22 @@
 
     form.addEventListener("submit", function (event) {
       event.preventDefault();
-      if (form.querySelector(".hp-field input").value) return; // bot
       if (!form.checkValidity()) { form.reportValidity(); return; }
-      if (!ml.accountId || !ml.formId) { show("subscribe.notReady", "error"); return; }
-
-      var data = new FormData();
-      var email = form.elements.namedItem("email").value.trim();
-      var name = form.elements.namedItem("fname").value.trim();
-      data.append("fields[email]", email);
-      if (name) data.append("fields[name]", name);
-      data.append("ml-submit", "1");
-      data.append("anticsrf", "true");
-
       button.disabled = true;
       show("subscribe.sending");
-      fetch("https://assets.mailerlite.com/jsonp/" + encodeURIComponent(ml.accountId) +
-            "/forms/" + encodeURIComponent(ml.formId) + "/subscribe", { method: "POST", body: data })
-        .then(function (r) { return r.json(); })
-        .then(function (json) {
-          if (json && json.success) {
-            form.reset();
-            show("subscribe.success", "success");
-          } else {
-            show("subscribe.error", "error");
-          }
+      botCheck()
+        .then(function (check) {
+          return newsletterCall({
+            action: "subscribe",
+            email: form.elements.namedItem("email").value.trim(),
+            website: form.querySelector(".hp-field input").value, // only bots fill it in
+            lang: currentLang,
+            check: check
+          });
+        }, function () { return { ok: false, error: "bot" }; })
+        .then(function (res) {
+          if (res.ok) { form.reset(); show("subscribe.success", "success"); }
+          else show(res.error === "email" ? "err.email" : res.error === "bot" ? "subscribe.bot" : "subscribe.error", "error");
         })
         .catch(function () { show("subscribe.error", "error"); })
         .then(function () { button.disabled = false; });
@@ -1212,6 +1226,42 @@
       var key = status.getAttribute("data-msg");
       if (key) status.textContent = t(key);
     });
+  }
+
+  /* newsletter.html opened from a letter: ?confirm=<token> finishes the subscription at once,
+     ?leave=<token> asks first, because mail programs open links to check them. */
+  function initNewsletterLinks() {
+    var box = document.querySelector("[data-newsletter-link]");
+    if (!box) return;
+    var query = new URLSearchParams(location.search);
+    var action = query.get("confirm") ? "confirm" : query.get("leave") ? "leave" : "";
+    if (!action) return;
+    var token = query.get(action);
+    // The token carries the address: out of the address bar and the history.
+    query.delete("confirm");
+    query.delete("leave");
+    history.replaceState(null, "", location.pathname + (String(query) ? "?" + query : ""));
+
+    var again = box.querySelector("[data-newsletter-again]");
+    function state(name) {
+      box.hidden = false;
+      document.querySelectorAll("[data-newsletter-form]").forEach(function (el) { el.hidden = name !== "expired" && name !== "left"; });
+      box.querySelectorAll("[data-newsletter-state]").forEach(function (el) {
+        el.hidden = el.getAttribute("data-newsletter-state").split(" ").indexOf(name) < 0;
+      });
+    }
+    function run() {
+      again.disabled = true;
+      state("working");
+      newsletterCall({ action: action, token: token })
+        .then(function (res) {
+          state(res.ok ? (action === "confirm" ? "confirmed" : "left") : res.error === "link" ? "expired" : "failed");
+        }, function () { state("failed"); })
+        .then(function () { again.disabled = false; });
+    }
+    again.addEventListener("click", run);
+    box.querySelector("[data-newsletter-leave]").addEventListener("click", run);
+    if (action === "confirm") run(); else state("ask");
   }
 
   /* ---------- Shared with community.js ---------- */
