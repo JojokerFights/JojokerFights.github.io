@@ -27,7 +27,7 @@ const WANT = { ru: ["Alegreya", "Onest"], he: ["Frank Ruhl Libre", "Assistant"] 
   for (const page of PAGES) {
     await p.goto("http://127.0.0.1:8774/" + page);
     for (const lang of ["ru", "he"]) {
-      if (lang === "he") await p.click(".lang-switch [data-lang=he]");
+      if (lang === "he") { await p.click(".lang-switch [data-lang=he]"); await p.waitForSelector("html[lang=he]"); }
       const got = new Set(await loaded());
       const missing = WANT[lang].filter((f) => !got.has(f));
       if (missing.length) problems.push(`${page} (${lang}): not loaded: ${missing.join(", ")}`);

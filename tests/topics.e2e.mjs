@@ -175,7 +175,7 @@ try {
     await guest.click("[data-topic-open]");
     await guest.waitForSelector(".modal [data-form=signin]");
     await guest.keyboard.press("Escape");
-    assert((await guest.innerText("#comments-title")).trim() === "Общий разговор клуба", "general talk title");
+    assert(await guest.isHidden("#comments"), "no general talk on the club page");
   });
 
   /* ---------- Readers open a topic and reply ---------- */

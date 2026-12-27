@@ -303,6 +303,28 @@ await t("submit already approved denied", () => assertFails(send(db("bob"), "bob
 await t("submit short text denied", () => assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { body: "Коротко" }))));
 await t("submit bad genre denied", () => assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { genre: "horror" }))));
 await t("submit folk without source denied", () => assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { sourceNote: " " }))));
+await t("a classic names its author; other stories cannot", async () => {
+  await assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { sourceType: "classic" })));
+  await assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { sourceType: "classic", origin: " " })));
+  await assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { sourceType: "classic", origin: "П".repeat(101) })));
+  await assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { origin: "А. С. Пушкин" })));
+  let before;
+  await env.withSecurityRulesDisabled(async (c) => { before = (await getDoc(doc(c.firestore(), "users", "bob"))).data(); });
+  const id = "ClAsSiCcLaSsIcClAs01", classic = { sourceType: "classic", origin: "А. С. Пушкин" };
+  await assertSucceeds(send(db("bob"), "bob", id, sub("bob", "Боб", classic)));
+  const publish = (origin) => {
+    const d = db("mod"), b = writeBatch(d);
+    b.set(doc(d, "tales", id), { ...content(classic), origin, uid: "bob", authorName: "Боб", publishedAt: serverTimestamp(), updatedAt: serverTimestamp(), from: id });
+    b.delete(doc(d, "submissions", id));
+    return b.commit();
+  };
+  await assertFails(publish("Другой автор"));
+  await assertSucceeds(publish("А. С. Пушкин"));
+  await env.withSecurityRulesDisabled(async (c) => {
+    await deleteDoc(doc(c.firestore(), "tales", id));
+    await setDoc(doc(c.firestore(), "users", "bob"), before);
+  });
+});
 await t("submit bad id denied", () => assertFails(send(db("bob"), "bob", "short", sub("bob", "Боб"))));
 await t("submit unknown language denied", () => assertFails(send(db("bob"), "bob", ID2, sub("bob", "Боб", { lang: "de" }))));
 await t("submit own without note, in Ukrainian, ok", () => assertSucceeds(send(db("bob"), "bob", ID2, sub("bob", "Боб", { lang: "uk", sourceType: "own", sourceNote: "" }))));

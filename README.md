@@ -36,7 +36,7 @@ Ukrainian.
 |---|---|
 | Страницы | `*.html` в корне, без сборки и фреймворков |
 | Стили, шрифты | `css/style.css`, `css/fonts.css`, `fonts/` (свои, без Google Fonts) |
-| Скрипты | `js/main.js` (страницы, каталог), `js/community.js` (аккаунты, комментарии, лайки, модерация), `js/submit.js` (истории читателей), `js/translations.js` (переводы) |
+| Скрипты | `js/main.js` (страницы, каталог), `js/community.js` (аккаунты, комментарии, лайки, модерация), `js/submit.js` (истории читателей), `js/lang.js` (выбор языка), `js/translations-<язык>.js` (переводы, грузится только нужный) |
 | Настройки сервисов | `js/config.js` — Firebase, App Check (ключи публичные), рассылка, адрес страницы Ko-fi |
 | База данных | Google Firebase (Auth + Firestore); права доступа — `firestore.rules` |
 | Хостинг | GitHub Pages из ветки `Jojoing.com` (`.github/workflows/static.yml`) |

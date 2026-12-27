@@ -184,7 +184,7 @@ try {
 
   await check("the build writes a page for every classic in each language and for the reader's story", async () => {
     const out = execFileSync("node", [path.join(SITE, "tools/build-pages.mjs"), "--site=" + SERVED], { env: { ...process.env, FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080", GCLOUD_PROJECT: PROJECT }, encoding: "utf8" });
-    assert(/readers' stories: 1/.test(out) && /story pages: 33/.test(out), out);
+    assert(/readers' stories: 1/.test(out) && /story pages: 57/.test(out), out);
     for (const f of ["story-the-monkeys-paw.html", "story-the-monkeys-paw-en.html", "story-the-monkeys-paw-he.html", "story-the-monkeys-paw-uk.html", "tale-" + TALE + ".html"]) assert(fs.existsSync(path.join(SERVED, f)), f);
     const sitemap = fs.readFileSync(path.join(SERVED, "sitemap.xml"), "utf8");
     assert(sitemap.includes("<loc>https://jojoing.com/story-golem-of-prague-he.html</loc>"), "classic in the sitemap");
@@ -231,8 +231,8 @@ try {
     // the site is built three times above: the cards are replaced, not added
     const cards = (html) => [...html.matchAll(/<a class="card" href="([^"]+)"/g)].map((m) => m[1]);
     const home = cards((await rawPage("index.html")).html), all = cards((await rawPage("stories.html")).html);
-    assert(home.length === 3 && home[0] === "tale-" + TALE + ".html", "home: " + home);
-    assert(all.length === 9 && new Set(all).size === 9 && all.includes("story-the-monkeys-paw.html"), "catalog: " + all);
+    assert(home.length === 3 && home[0] === "story-yuki-onna.html", "home: " + home);
+    assert(all.length === 15 && new Set(all).size === 15 && all.includes("story-the-monkeys-paw.html"), "catalog: " + all);
     for (const file of all) assert((await rawPage(file)).status === 200, file);
     const en = (await rawPage("story-the-monkeys-paw-en.html")).html;
     assert(/<a class="next" href="story-vasilisa-the-beautiful-en\.html"><span class="dir">Next</.test(en), "a story links to the next one in its language");
@@ -293,6 +293,38 @@ try {
     await shot(page, "pages-02-tale");
   });
 
+  await check("a reader's story stays readable when Firebase is blocked", async () => {
+    const page = await newPage();
+    await page.route(/gstatic\.com\/firebasejs/, (r) => r.abort());
+    await page.goto(BASE + "tale-" + TALE + ".html");
+    await page.waitForSelector("#thread .discussion-placeholder"); // community.js gave up
+    assert(await page.isVisible("[data-text]") && (await page.innerText("[data-text]")).includes("Жила-была ведьма"), "the text is shown");
+    assert(await page.isHidden("[data-not-found]") && await page.isHidden("[data-loading]") && await page.locator("[data-cover] svg").count() === 1, "no 'not found', the cover is there");
+    await page.click(".lang-switch [data-lang=en]");
+    await page.waitForSelector("html[lang=en]");
+    assert(await page.isVisible("[data-text]"), "still there in English");
+    // an address without a story in the page is still not found
+    await page.goto(BASE + "story.html#tale-" + NEW_TALE);
+    await page.waitForSelector("[data-not-found]:not([hidden])");
+    consoleErrors.splice(0, consoleErrors.length, ...consoleErrors.filter((x) => !/dynamically imported module/.test(x)));
+  });
+
+  await check("home shows the discussion block only while people are talking", async () => {
+    const say = (id, days) => put("comments/" + id, { thread: "project", parent: null, uid: "AuthorUidAuthorUid01", name: "Мара", avatar: "initial", photoURL: "", text: "Реплика для проверки " + id, createdAt: new Date(Date.now() - days * 864e5), likedBy: [], hidden: false, deleted: false });
+    await say("RecentCommentAAAAA01", 1);
+    await say("RecentCommentAAAAA02", 9);
+    const page = await newPage();
+    const answered = page.waitForResponse((r) => /:runQuery/.test(r.url()));
+    await page.goto(BASE);
+    await answered;
+    await page.waitForTimeout(500);
+    assert(await page.isHidden("[data-recent]"), "one fresh remark is not a discussion");
+    await say("RecentCommentAAAAA03", 2);
+    await page.reload();
+    await page.waitForSelector("[data-recent]:not([hidden]) .recent-item");
+    assert(await page.locator("[data-recent] .recent-item").count() === 2, "the old one is left out");
+  });
+
   await check("a story without its page yet (published after the build) opens through 404.html", async () => {
     const page = await newPage();
     await page.goto(BASE + "tale-" + NEW_TALE + ".html");
@@ -345,6 +377,54 @@ try {
     await done.goto(BASE);
     assert(await done.isHidden("a.status[href='contest.html']") && await done.isVisible("a.status[href='map.html']"), "after the contest the map is back");
     assert(await done.locator(".site-footer a[href='contest.html']").count() === 0, "no footer link");
+  });
+
+  await check("a shared link to a story in another language keeps the language the reader chose", async () => {
+    const page = await newPage();
+    const lang = () => page.getAttribute("html", "lang");
+    await page.goto(BASE + "about.html");
+    const files = [];
+    page.on("request", (r) => { const m = /translations-(\w\w)\.js/.exec(r.url()); if (m) files.push(m[1]); });
+    await page.click(".lang-switch [data-lang=he]");
+    await page.waitForSelector("html[lang=he]");
+    await page.goto(BASE + "story-the-monkeys-paw.html");
+    assert(await lang() === "ru", "the story keeps its own language");
+    files.length = 0;
+    await page.goto(BASE + "stories.html");
+    assert(await lang() === "he" && files.join() === "he", "the site stays in Hebrew and loads only it: " + await lang() + " " + files);
+    // a first visit starts with the language of the page that was opened
+    const fresh = await newPage({ locale: "en-US" });
+    await fresh.goto(BASE + "story-the-monkeys-paw.html");
+    await fresh.goto(BASE + "about.html");
+    assert(await fresh.getAttribute("html", "lang") === "ru", "first visit");
+  });
+
+  await check("the contest has a page per language: link previews without scripts, addresses with them", async () => {
+    const he = fs.readFileSync(path.join(SERVED, "contest-he.html"), "utf8");
+    assert(/<html lang="he" dir="rtl" data-page-lang="he">/.test(he) && /og:title" content="[^"]*אגדת חורף/.test(he) && /og:url" content="https:\/\/jojoing\.com\/contest-he\.html"/.test(he), "Hebrew preview");
+    assert(!/[А-Яа-яЁё]/.test(he.replace(/<!--[\s\S]*?-->/g, "").replace(/^[\s\S]*?<title/, "<title")), "Russian left: " + (he.replace(/<!--[\s\S]*?-->/g, "").match(/.{0,60}[А-Яа-яЁё]{2,}.{0,40}/) || [])[0]);
+    const page = await newPage();
+    await page.goto(BASE + "contest.html?lang=he&utm_source=x#entries");
+    await page.waitForURL(/\/contest-he\.html\?utm_source=x#entries$/);
+    await page.reload();
+    await page.waitForSelector("html[lang=he][data-page-lang]");
+    await page.click(".lang-switch [data-lang=ru]");
+    await page.waitForURL(/\/contest\.html#entries$/);
+    await page.click(".lang-switch [data-lang=en]");
+    await page.waitForURL(/\/contest-en\.html#entries$/);
+    await page.waitForSelector("html[lang=en]");
+  });
+
+  await check("poems keep their lines, prose and dialogue stay paragraphs", async () => {
+    const page = await newPage();
+    await page.goto(BASE + "about.html");
+    const html = (text) => page.evaluate((x) => window.JOJO_SITE.storyHTML(x.split("\n")).html, text);
+    const poem = await html("Снег идёт над перевалом,\nГаснет в башне огонёк,\nПутник, старый и усталый,\nВновь ступает на порог.\n\nДверь скрипит, и ветер стылый\nГонит искры по углам,\nКто-то шепчет: «Здравствуй, милый»,\nКто-то ходит по пятам.");
+    assert((poem.match(/<p class="verse">/g) || []).length === 2 && (poem.match(/<br>/g) || []).length === 6, poem);
+    const spaced = await html("Раз,\n\nдва,\n\nтри,\n\nчетыре");
+    assert((spaced.match(/<p/g) || []).length === 1, "a line apart: " + spaced);
+    const talk = await html("— Кто там?\n— Я.\n— Входи.\n— Не могу.\nОн ушёл.");
+    assert(!/verse/.test(talk) && (talk.match(/<p>/g) || []).length === 5, talk);
   });
 
   console.log(consoleErrors.length ? "console errors:\n  " + [...new Set(consoleErrors)].join("\n  ") : "no console errors");

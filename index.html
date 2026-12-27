@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/ https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <title data-i18n="home.pageTitle">JoJo ING — фэнтези-форум историй и легенд</title>
-  <meta name="claude:search" content="Главная страница JoJo ING, фэнтези-форума историй и легенд на русском, английском и иврите. Вверху ночная сцена с замком на холме, лесом и светлячками, поиск историй, затем новые истории с обложками-пейзажами, блок «Сейчас обсуждают», описание проекта, подписка на рассылку и приглашение к обсуждению. Похоже на литературный портал или сайт книжного клуба.">
-  <meta name="description" data-i18n-attr="content:home.metaDesc" content="Фэнтези-форум, где читатели и авторы со всего мира делятся историями, сказками и легендами.">
+  <title data-i18n="home.pageTitle">JoJo ING — фэнтези: истории и легенды</title>
+  <meta name="claude:search" content="Главная страница JoJo ING, сайта фэнтезийных историй и легенд на русском, английском и иврите. Вверху ночная сцена с замком на холме, лесом и светлячками, поиск историй, затем новые истории с обложками-пейзажами, блок «Сейчас обсуждают», описание проекта, подписка на рассылку и приглашение к обсуждению. Похоже на литературный портал или сайт книжного клуба.">
+  <meta name="description" data-i18n-attr="content:home.metaDesc" content="Сайт фэнтези, где читатели и авторы со всего мира делятся историями, сказками и легендами.">
   <link rel="canonical" href="https://jojoing.com/">
   <link rel="alternate" hreflang="ru" href="https://jojoing.com/?lang=ru">
   <link rel="alternate" hreflang="en" href="https://jojoing.com/?lang=en">
@@ -16,8 +16,8 @@
   <!-- Link previews (Telegram, WhatsApp, Facebook, X…): crawlers read this HTML as is, without scripts. -->
   <meta property="og:site_name" content="JoJo ING">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="JoJo ING — фэнтези-форум историй и легенд">
-  <meta property="og:description" content="Фэнтези-форум, где читатели и авторы со всего мира делятся историями, сказками и легендами.">
+  <meta property="og:title" content="JoJo ING — фэнтези: истории и легенды">
+  <meta property="og:description" content="Сайт фэнтези, где читатели и авторы со всего мира делятся историями, сказками и легендами.">
   <meta property="og:url" content="https://jojoing.com/">
   <meta property="og:image" content="https://jojoing.com/images/og.jpg">
   <meta property="og:image:width" content="1200">
@@ -31,6 +31,7 @@
   <link rel="icon" href="favicon.ico">
   <!-- The Content-Security-Policy above allows this script by its sha256 hash: if it changes, update the hash. -->
   <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <script src="js/lang.js?v=dev"></script>
   <link rel="stylesheet" href="css/fonts.css?v=dev">
   <!-- The first screen's fonts (Russian is the default language): fetched at once instead of after the CSS -->
   <link rel="preload" href="fonts/alegreya-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
@@ -39,7 +40,6 @@
   <link rel="preload" href="fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/style.css?v=dev">
   <script src="js/config.js?v=dev" defer></script>
-  <script src="js/translations.js?v=dev" defer></script>
   <script src="js/stories.js?v=dev" defer></script>
   <script src="js/art.js?v=dev" defer></script>
   <script src="js/main.js?v=dev" defer></script>
@@ -115,18 +115,6 @@
       </div>
     </section>
 
-    <section class="band support-band" data-support-line hidden>
-      <div class="wrap">
-        <div class="support-home">
-          <div>
-            <h2 data-i18n="home.supportTitle">Помогите огням в замке не гаснуть</h2>
-            <p data-i18n="home.supportText">JoJo ING бесплатный и без рекламы. Поддержать его можно разово или каждый месяц: ежемесячные хранители получают значок у имени.</p>
-          </div>
-          <a class="btn btn-quiet" href="support.html" data-i18n="support.title">Поддержать сайт</a>
-        </div>
-      </div>
-    </section>
-
     <section class="band band-mist" id="subscribe" data-subscribe>
       <div class="wrap subscribe">
         <div>
@@ -152,7 +140,7 @@
     <section class="band">
       <div class="wrap cta-row">
         <div>
-          <h2 data-i18n="home.discussTitle">Каким должен стать форум?</h2>
+          <h2 data-i18n="home.discussTitle">Каким должен стать сайт?</h2>
           <p data-i18n="home.discussText">Проект только растёт. Расскажите, чего вам не хватает, — мы читаем каждый комментарий.</p>
         </div>
         <a class="btn btn-primary" href="about.html#discussion" data-i18n="home.discussBtn">Оставить комментарий</a>
