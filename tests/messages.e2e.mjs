@@ -356,6 +356,29 @@ try {
     await vera.click(".lang-switch [data-lang=ru]");
   });
 
+  await check("deleting an account takes one's own messages and blocks at once", async () => {
+    await put("dmBlocks/" + glebUid, { uids: { [ownerUid]: true } });
+    await gleb.goto(BASE + "messages.html#with-" + veraUid);
+    await gleb.waitForSelector("[data-dm-text]");
+    await pause(2200);
+    await say(gleb, "Прощайте, ухожу");
+    await gleb.waitForSelector(".dm-msg.is-mine:has-text('ухожу')");
+    await until(async () => ((await getDoc("dms/" + chat)) || {}).last?.stringValue === "Прощайте, ухожу", "preview");
+    await gleb.click("[data-account] .account-btn");
+    await gleb.click(".modal [data-go=delete]");
+    await gleb.fill("#f-password", "secret123");
+    await gleb.click(".modal [type=submit]");
+    await gleb.waitForSelector("[data-account] [data-act=signin]", { timeout: 20000 });
+    const msgs = await listDocs(`dms/${chat}/msgs`);
+    assert(!msgs.some((m) => m.uid === glebUid), "his messages gone: " + JSON.stringify(msgs.filter((m) => m.uid === glebUid)));
+    assert(msgs.some((m) => m.uid === veraUid), "hers stay with her");
+    assert(((await getDoc("dms/" + chat)) || {}).last?.stringValue === "", "the preview no longer quotes him");
+    assert(!(await getDoc("dmBlocks/" + glebUid)), "his blocks gone");
+    await vera.goto(BASE + "messages.html#with-" + glebUid);
+    await vera.waitForSelector(".dm-msg.is-mine:has-text('вторая глава')");
+    assert(!(await vera.$(".dm-msg:has-text('ухожу')")), "she no longer sees his message");
+  });
+
   console.log(consoleErrors.length ? "console errors:\n  " + [...new Set(consoleErrors)].join("\n  ") : "no console errors");
   if (consoleErrors.length) failed++;
 } finally {
