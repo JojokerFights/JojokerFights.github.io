@@ -249,6 +249,45 @@ const message = (p, kind) => p.waitForSelector(".form-status.is-" + kind, { time
   await ctx.close();
 }
 {
+  // The form after a story: subscribe there, confirm in the same browser, and it is gone.
+  const { ctx, p, seen } = await open("story.html?lang=ru#story-101", { width: 390 });
+  await p.fill("#sub-email", "story@example.com");
+  await p.click("#subscribe-form button[type=submit]");
+  check("story: no consent, no request", seen.posts === 0);
+  await p.check("#subscribe-form [name=consent]");
+  await p.click("#subscribe-form button[type=submit]");
+  check("story: subscribed", /Почти готово/.test(await message(p, "success")));
+  check("story: the form comes after the next story and before the comments", await p.evaluate(() => {
+    const el = document.querySelector("[data-story-subscribe]");
+    return el.previousElementSibling.matches("[data-pager]") && el.nextElementSibling.id === "comments";
+  }));
+  check("story: no sideways scrolling on a phone", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await p.locator("[data-story-subscribe]").scrollIntoViewIfNeeded();
+  await shot(p, "story-phone");
+  const go = async (page) => { await p.goto("about:blank"); await p.goto(`http://jojoing.test:${PORT}/${page}`); };
+  await go("story.html?lang=ru#story-101");
+  check("story: still offered until confirmed", await p.isVisible("[data-story-subscribe]"));
+  await go("newsletter.html?lang=ru&confirm=" + linkIn(brevo.mail.at(-1), "confirm"));
+  await p.waitForSelector('[data-newsletter-state="confirmed"]:not([hidden])', { timeout: 10000 });
+  await go("story.html?lang=ru#story-101");
+  await p.waitForSelector("[data-pager] a");
+  check("story: not offered to a subscriber", await p.locator("[data-story-subscribe]").count() === 0);
+  await go("newsletter.html?lang=ru&leave=" + linkIn(brevo.mail.at(-1), "leave"));
+  await p.click("[data-newsletter-leave]");
+  await p.waitForSelector('[data-newsletter-state="left"]:not([hidden])');
+  await go("story.html?lang=ru#story-101");
+  check("story: offered again after unsubscribing", await p.isVisible("[data-story-subscribe]"));
+  check("story: no errors", !seen.errors.length, seen.errors.join("\n"));
+  await ctx.close();
+}
+for (const [lang, width] of [["he", 390], ["ru", 1200], ["en", 1200], ["uk", 390]]) {
+  const { ctx, p } = await open("story.html?lang=" + lang + "#story-101", { width });
+  await p.locator("[data-story-subscribe]").scrollIntoViewIfNeeded();
+  check("story form fits: " + lang, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await shot(p, "story-" + lang);
+  await ctx.close();
+}
+{
   const { ctx, p } = await open("newsletter.html?lang=en&confirm=broken");
   await p.waitForSelector('[data-newsletter-state="expired"]:not([hidden])');
   check("the page has its own title", (await p.textContent("h1")) === "A letter from the castle");

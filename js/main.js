@@ -1157,6 +1157,8 @@
 
   /* ---------- Newsletter ---------- */
 
+  var SUBSCRIBED_KEY = "jojo-subscribed"; // set when a subscription is confirmed in this browser
+
   /* The Worker in cloudflare/newsletter-worker.js: subscribe, confirm, leave. Resolves to { status, error }. */
   function newsletterCall(data) {
     return fetch(config.newsletter, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) })
@@ -1187,6 +1189,8 @@
       return;
     }
     initNewsletterLinks();
+    // Already a subscriber: no form after every story. The home page and newsletter.html keep theirs.
+    if (recall(SUBSCRIBED_KEY)) document.querySelectorAll("[data-story-subscribe]").forEach(function (el) { el.remove(); });
     var form = document.querySelector("#subscribe-form");
     if (!form) return;
     var status = form.querySelector(".form-status");
@@ -1255,6 +1259,7 @@
       state("working");
       newsletterCall({ action: action, token: token })
         .then(function (res) {
+          if (res.ok) store(SUBSCRIBED_KEY, action === "confirm" ? "1" : "");
           state(res.ok ? (action === "confirm" ? "confirmed" : "left") : res.error === "link" ? "expired" : "failed");
         }, function () { state("failed"); })
         .then(function () { again.disabled = false; });
