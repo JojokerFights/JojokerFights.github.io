@@ -1158,6 +1158,44 @@ await seed();
   await t("a conversation silent for 30 days goes", () => assertSucceeds(deleteDoc(doc(db("bob"), "dms", "bob_zed"))));
   await t("an active one stays", () => assertFails(deleteDoc(doc(db("bob"), "dms", CHAT))));
   await t("a stranger deletes nothing", () => assertFails(deleteDoc(doc(db("zed"), "dms", CHAT, "msgs", "MsgOneAaaaaaaaaaaaaa"))));
+  // a reader's own messages go with their account, and only then
+  await t("a reader cannot take a message back", () => assertFails(deleteDoc(doc(db("alice"), "dms", CHAT, "msgs", "MsgOneAaaaaaaaaaaaaa"))));
+  await t("nor blank the preview", () => assertFails(updateDoc(doc(db("bob"), "dms", CHAT), { last: "" })));
+  await env.withSecurityRulesDisabled(async (c) => {
+    const d = c.firestore();
+    await setDoc(doc(d, "dms", "alice_fresh", "msgs", "FreshMsgAaaaaaaaaaaa"), { uid: "fresh", text: "Моё", createdAt: serverTimestamp(), flags: [], expireAt: exp() });
+    await updateDoc(doc(d, "dms", "alice_fresh"), { lastFrom: "fresh", last: "Моё" });
+    await setDoc(doc(d, "dms", "alice_fresh", "msgs", "AliceToFreshAaaaaaaa"), { uid: "alice", text: "Ответ", createdAt: serverTimestamp(), flags: [], expireAt: exp() });
+    await setDoc(doc(d, "dmBlocks", "fresh"), { uids: { evil: true } });
+    // many conversations, as a busy reader would have: the batch must stay within the rules' limits
+    for (let i = 0; i < 25; i++) {
+      const chat = "fresh_z" + String(i).padStart(2, "0");
+      await setDoc(doc(d, "dms", chat), { members: ["fresh", "z" + String(i).padStart(2, "0")], lastAt: serverTimestamp(), lastFrom: "fresh", last: "Привет", read: {}, expireAt: exp() });
+      await setDoc(doc(d, "dms", chat, "msgs", "ManyMsg" + String(i).padStart(2, "0") + "aaaaaaaaaaa"), { uid: "fresh", text: "Привет", createdAt: serverTimestamp(), flags: [], expireAt: exp() });
+    }
+  });
+  await t("the batch that deletes the account takes one's own messages", () => assertSucceeds((() => {
+    const d = db("fresh"), b = writeBatch(d);
+    b.delete(doc(d, "users", "fresh"));
+    b.delete(doc(d, "dmBlocks", "fresh"));
+    b.update(doc(d, "dms", "alice_fresh"), { last: "" });
+    b.delete(doc(d, "dms", "alice_fresh", "msgs", "FreshMsgAaaaaaaaaaaa"));
+    for (let i = 0; i < 25; i++) {
+      const chat = "fresh_z" + String(i).padStart(2, "0");
+      b.update(doc(d, "dms", chat), { last: "" });
+      b.delete(doc(d, "dms", chat, "msgs", "ManyMsg" + String(i).padStart(2, "0") + "aaaaaaaaaaa"));
+    }
+    return b.commit();
+  })()));
+  await t("but not the other reader's", async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "users", "fresh"), { name: "Новичок", avatar: "sigil-1", photoURL: null, createdAt: longAgo }));
+    await assertFails((() => {
+      const d = db("fresh"), b = writeBatch(d);
+      b.delete(doc(d, "users", "fresh"));
+      b.delete(doc(d, "dms", "alice_fresh", "msgs", "AliceToFreshAaaaaaaa"));
+      return b.commit();
+    })());
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

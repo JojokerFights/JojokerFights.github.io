@@ -368,6 +368,8 @@ service cloud.firestore {
       return t is timestamp && t > request.time + duration.value(29, 'd') && t < request.time + duration.value(31, 'd');
     }
     function dmOld(t) { return t < request.time - duration.value(30, 'd'); }
+    // this write is part of the batch that deletes the reader's profile (account deletion)
+    function leavingNow() { return exists(userPath(me())) && !existsAfter(userPath(me())); }
     function oldEnough() {
       return isAdmin() || get(userPath(me())).data.createdAt < request.time - duration.value(24, 'h');
     }
@@ -399,6 +401,10 @@ service cloud.firestore {
             && dmExpiry(request.resource.data.expireAt)
             && dmLast(request.resource.data.last)
             && getAfter(userPath(me())).data.lastDmAt == request.time));
+      // a reader deleting their account blanks the preview of their own last message,
+      // in the batch that deletes their profile (deleteAccount in js/community.js)
+      allow update: if signedIn() && me() in resource.data.members && resource.data.lastFrom == me()
+        && changed().hasOnly(['last']) && request.resource.data.last == '' && leavingNow();
       // a conversation silent for 30 days goes (its messages are gone by then)
       allow delete: if signedIn() && me() in resource.data.members && dmOld(resource.data.lastAt);
       match /msgs/{msgId} {
@@ -422,7 +428,11 @@ service cloud.firestore {
         // the team marks a flagged message as fine, or removes it
         allow update: if isAdmin() && exists(dmCasePath(chatId))
           && changed().hasOnly(['cleared']) && request.resource.data.cleared == true;
-        allow delete: if (isAdmin() && exists(dmCasePath(chatId)))
+        // a reader's own messages go with their account: only in the batch that deletes the
+        // profile, so a message cannot be taken back otherwise (checked first: it needs no reads
+        // of the conversation, and a batch may touch many conversations)
+        allow delete: if (signedIn() && resource.data.uid == me() && leavingNow())
+          || (isAdmin() && exists(dmCasePath(chatId)))
           || (signedIn() && me() in get(dmPath(chatId)).data.members && dmOld(resource.data.createdAt));
       }
     }

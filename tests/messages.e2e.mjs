@@ -66,7 +66,9 @@ async function newPage(opts = {}) {
   page.setDefaultTimeout(10000);
   // The "wrong password" check makes the auth emulator answer 400 on purpose
   // (INVALID_LOGIN_CREDENTIALS) and Chrome logs it; that one is expected.
-  const expected400 = (m) => /status of 400/.test(m.text()) && /accounts:signInWithPassword/.test((m.location() || {}).url || "");
+  const expected400 = (m) => /status of 400/.test(m.text()) && (/accounts:signInWithPassword/.test((m.location() || {}).url || "")
+    // a reader deleting their account: requests still open on their own page are refused with 400
+    || page.leaving);
   page.on("console", (m) => { if (m.type() === "error" && !/ERR_FAILED/.test(m.text()) && !expected400(m)) consoleErrors.push(m.text()); });
   page.on("pageerror", (e) => consoleErrors.push("pageerror: " + e.message));
   page.on("console", (m) => { if (m.type() === "warning" || m.type() === "error") recent.push(m.type() + ": " + m.text().slice(0, 300)); });
@@ -354,6 +356,30 @@ try {
     await vera.click(".lang-switch [data-lang=uk]");
     await vera.waitForSelector(".dm-list h2:text('Листування')");
     await vera.click(".lang-switch [data-lang=ru]");
+  });
+
+  await check("deleting an account takes one's own messages and blocks at once", async () => {
+    await put("dmBlocks/" + glebUid, { uids: { [ownerUid]: true } });
+    await gleb.goto(BASE + "messages.html#with-" + veraUid);
+    await gleb.waitForSelector("[data-dm-text]");
+    await pause(2200);
+    await say(gleb, "Прощайте, ухожу");
+    await gleb.waitForSelector(".dm-msg.is-mine:has-text('ухожу')");
+    await until(async () => ((await getDoc("dms/" + chat)) || {}).last?.stringValue === "Прощайте, ухожу", "preview");
+    gleb.leaving = true;
+    await gleb.click("[data-account] .account-btn");
+    await gleb.click(".modal [data-go=delete]");
+    await gleb.fill("#f-password", "secret123");
+    await gleb.click(".modal [type=submit]");
+    await gleb.waitForSelector("[data-account] [data-act=signin]", { timeout: 20000 });
+    const msgs = await listDocs(`dms/${chat}/msgs`);
+    assert(!msgs.some((m) => m.uid === glebUid), "his messages gone: " + JSON.stringify(msgs.filter((m) => m.uid === glebUid)));
+    assert(msgs.some((m) => m.uid === veraUid), "hers stay with her");
+    assert(((await getDoc("dms/" + chat)) || {}).last?.stringValue === "", "the preview no longer quotes him");
+    assert(!(await getDoc("dmBlocks/" + glebUid)), "his blocks gone");
+    await vera.goto(BASE + "messages.html#with-" + glebUid);
+    await vera.waitForSelector(".dm-msg.is-mine:has-text('вторая глава')");
+    assert(!(await vera.$(".dm-msg:has-text('ухожу')")), "she no longer sees his message");
   });
 
   console.log(consoleErrors.length ? "console errors:\n  " + [...new Set(consoleErrors)].join("\n  ") : "no console errors");

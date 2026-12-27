@@ -1934,13 +1934,41 @@ async function deleteAccount(password) {
       await batch.commit();
     }
   } catch (e) { console.warn("[community] tales", e); }
-  const last = F.writeBatch(db);
-  last.delete(F.doc(db, "users", uid));
+  // Private messages: the reader's own go now, with the profile. The rules let a reader delete
+  // their own messages only in the batch that deletes their profile, so nobody can take back a
+  // message otherwise. The other reader's messages stay with them until their 30 days are up.
+  const dm = { mine: [], blank: [] };
+  try {
+    const chats = await F.getDocs(F.query(F.collection(db, "dms"), F.where("members", "array-contains", uid)));
+    for (const c of chats.docs) {
+      const own = await F.getDocs(F.query(F.collection(db, "dms", c.id, "msgs"), F.where("uid", "==", uid)));
+      own.docs.forEach((d) => dm.mine.push(d.ref));
+      if (c.data().lastFrom === uid && c.data().last) dm.blank.push(c.ref); // the preview quotes their message
+    }
+  } catch (e) { console.warn("[community] messages", e); }
   const name = profile.exists() ? profile.data().name || "" : "";
-  if (name && await nameOwner(name).catch(() => null) === uid) last.delete(nameRef(name)); // the name is free again
-  await last.commit();
+  const freeName = name && await nameOwner(name).catch(() => null) === uid; // the name is free again
+  const lastBatch = (withMessages) => {
+    const batch = F.writeBatch(db);
+    batch.delete(F.doc(db, "users", uid));
+    if (freeName) batch.delete(nameRef(name));
+    batch.delete(F.doc(db, "dmBlocks", uid));
+    if (withMessages) {
+      dm.blank.slice(0, DM_DELETE_MAX).forEach((ref) => batch.update(ref, { last: "" }));
+      dm.mine.slice(0, DM_DELETE_MAX - Math.min(dm.blank.length, DM_DELETE_MAX)).forEach((ref) => batch.delete(ref));
+    }
+    return batch;
+  };
+  try {
+    await lastBatch(true).commit();
+  } catch (e) {
+    // the account must go even if the messages cannot: they still go after 30 days
+    console.warn("[community] messages", e);
+    await lastBatch(false).commit();
+  }
   await A.deleteUser(user);
 }
+const DM_DELETE_MAX = 490; // a batch holds 500 writes; the profile, name and blocks take three
 
 async function inBatches(docs, add) {
   for (let i = 0; i < docs.length; i += 400) {
