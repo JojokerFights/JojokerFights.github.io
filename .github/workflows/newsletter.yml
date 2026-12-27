@@ -1,0 +1,28 @@
+# Puts one newsletter letter (tools/newsletter/letters.mjs) into Brevo as draft
+# campaigns, one per language. Nothing is sent: the drafts are checked and sent
+# in Brevo. Run by hand: Actions → Newsletter drafts → Run workflow.
+name: Newsletter drafts
+
+on:
+  workflow_dispatch:
+    inputs:
+      letter:
+        description: Letter (a name from tools/newsletter/letters.mjs)
+        required: true
+        default: "2027-01"
+
+permissions:
+  contents: read
+
+jobs:
+  drafts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Make the drafts in Brevo
+        env:
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          LETTER: ${{ inputs.letter }}
+        run: node tools/newsletter/build.mjs --draft "$LETTER"

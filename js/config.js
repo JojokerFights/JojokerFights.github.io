@@ -2,10 +2,9 @@
  * Settings for third-party services. Fill these in once the accounts exist;
  * while a value is empty the site shows a "coming soon" message instead.
  *
- * MailerLite (newsletter):
- *   Create a form in MailerLite (Forms → Embedded form). In its HTML code the
- *   form action looks like
- *   https://assets.mailerlite.com/jsonp/<accountId>/forms/<formId>/subscribe
+ * Newsletter: the address of the Cloudflare Worker that sends the letters
+ *   through Brevo (cloudflare/newsletter-worker.js, setup in
+ *   cloudflare/newsletter.md). While it is empty the site offers no subscription.
  *
  * Firebase (accounts, comments, likes):
  *   Firebase console → Project settings → Your apps → Web app → SDK setup and
@@ -29,10 +28,7 @@
  *   "https://ko-fi.com/s/1a2b3c4d5e". While one is empty, its button opens the whole shop.
  */
 window.JOJO_CONFIG = {
-  mailerlite: {
-    accountId: "",
-    formId: ""
-  },
+  newsletter: "/api/newsletter",
   support: {
     kofi: "https://ko-fi.com/jojoing",
     books: {
