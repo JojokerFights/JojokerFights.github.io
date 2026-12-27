@@ -266,5 +266,197 @@ window.JOJO_STORIES = [
     },
     "minutes": 5,
     "likes": 0
+  },
+  {
+    "id": 109,
+    "slug": "yuki-onna",
+    "genre": "dark",
+    "date": "2026-12-27",
+    "ru": {
+      "title": "Снежная женщина",
+      "author": "Лафкадио Хирн",
+      "text": "Метель загнала двух дровосеков в хижину у реки. Ночью туда вошла женщина в белом и взяла с младшего одно обещание.",
+      "source": "По рассказу Лафкадио Хирна «Yuki-Onna» из книги «Kwaidan» (1904). Пересказ JoJo ING. Источник в общественном достоянии."
+    },
+    "en": {
+      "title": "The Woman of the Snow",
+      "author": "Lafcadio Hearn",
+      "text": "A snowstorm drives two woodcutters into a hut by the river. At night a woman in white comes in, and the younger one has to make her a promise.",
+      "source": "After Lafcadio Hearn, “Yuki-Onna”, from Kwaidan (1904). Retold by JoJo ING. The source is in the public domain."
+    },
+    "he": {
+      "title": "אשת השלג",
+      "author": "לפקדיו הרן",
+      "text": "סופת שלג מביאה שני חוטבי עצים לבקתה שליד הנהר. בלילה נכנסת אישה בלבן ומזהירה את הצעיר לשמור סוד.",
+      "source": "על פי 'Yuki-Onna' של לפקדיו הרן, מתוך הספר 'Kwaidan' (1904). עיבוד של JoJo ING. המקור בנחלת הכלל."
+    },
+    "uk": {
+      "title": "Снігова жінка",
+      "author": "Лафкадіо Гірн",
+      "text": "Хуртовина загнала двох дроворубів до хижі біля річки. Уночі туди ввійшла жінка в білому й наказала молодшому мовчати.",
+      "source": "За оповіданням Лафкадіо Гірна «Yuki-Onna» з книги «Kwaidan» (1904). Переказ JoJo ING. Джерело в суспільному надбанні."
+    },
+    "minutes": 4,
+    "likes": 0
+  },
+  {
+    "id": 110,
+    "slug": "snow-maiden",
+    "genre": "fairy",
+    "date": "2026-12-27",
+    "ru": {
+      "title": "Снегурочка",
+      "author": "Русская народная сказка",
+      "text": "Старик со старухой слепили из снега девочку, и она ожила. Но зима кончается, и солнце греет всё сильнее.",
+      "source": "Русская народная сказка (записи XIX века). Пересказ JoJo ING. Источник в общественном достоянии."
+    },
+    "en": {
+      "title": "The Snow Maiden",
+      "author": "Russian folk tale",
+      "text": "An old couple make a girl out of snow, and she comes to life. But winter is ending, and the sun grows warmer.",
+      "source": "Russian folk tale, written down in the 19th century. Retold by JoJo ING. The source is in the public domain."
+    },
+    "he": {
+      "title": "נערת השלג",
+      "author": "אגדת עם רוסית",
+      "text": "זקן וזקנה בונים ילדה משלג, והיא מתעוררת לחיים. אבל החורף נגמר, והשמש הולכת ומתחממת.",
+      "source": "אגדת עם רוסית, נרשמה במאה ה־19. עיבוד של JoJo ING. המקור בנחלת הכלל."
+    },
+    "uk": {
+      "title": "Снігуронька",
+      "author": "Російська народна казка",
+      "text": "Дід із бабою зліпили зі снігу дівчинку, і вона ожила. Але зима минає, і сонце гріє дедалі дужче.",
+      "source": "Російська народна казка (записи XIX століття). Переказ JoJo ING. Джерело в суспільному надбанні."
+    },
+    "minutes": 4,
+    "likes": 0
+  },
+  {
+    "id": 111,
+    "slug": "beowulf-and-grendel",
+    "genre": "epic",
+    "date": "2026-12-27",
+    "ru": {
+      "title": "Беовульф и Грендель",
+      "author": "Древнеанглийский эпос",
+      "text": "Двенадцать зим чудовище из болот приходит ночью в чертог короля данов. Беовульф ждёт его там без меча и щита.",
+      "source": "По древнеанглийской поэме «Беовульф» (рукопись около 1000 года). Пересказ JoJo ING. Источник в общественном достоянии."
+    },
+    "en": {
+      "title": "Beowulf and Grendel",
+      "author": "Old English epic",
+      "text": "For twelve winters a monster from the fens has come by night to the hall of the Danish king. Beowulf waits for it there without sword or shield.",
+      "source": "After the Old English poem Beowulf (manuscript of about the year 1000). Retold by JoJo ING. The source is in the public domain."
+    },
+    "he": {
+      "title": "ביאוולף וגרנדל",
+      "author": "אפוס אנגלי עתיק",
+      "text": "שנים־עשר חורפים באה מפלצת מן הביצות בלילות להיכלו של מלך הדנים. ביאוולף מחכה לה שם בלי חרב ובלי מגן.",
+      "source": "על פי הפואמה האנגלית העתיקה 'ביאוולף' (כתב יד משנת 1000 לערך). עיבוד של JoJo ING. המקור בנחלת הכלל."
+    },
+    "uk": {
+      "title": "Беовульф і Ґрендель",
+      "author": "Давньоанглійський епос",
+      "text": "Дванадцять зим чудовисько з боліт приходить уночі до чертога короля данів. Беовульф чекає на нього там без меча й щита.",
+      "source": "За давньоанглійською поемою «Беовульф» (рукопис близько 1000 року). Переказ JoJo ING. Джерело в суспільному надбанні."
+    },
+    "minutes": 4,
+    "likes": 0
+  },
+  {
+    "id": 112,
+    "slug": "solomon-and-ashmedai",
+    "genre": "myth",
+    "date": "2026-12-27",
+    "ru": {
+      "title": "Царь Соломон и Ашмедай",
+      "author": "Еврейская легенда",
+      "text": "Чтобы построить Храм, Соломон берёт в плен царя демонов. А потом снимает с него цепь и отдаёт ему свой перстень.",
+      "source": "Еврейская легенда из Вавилонского Талмуда (Гитин 68). Пересказ JoJo ING. Источник в общественном достоянии."
+    },
+    "en": {
+      "title": "King Solomon and Ashmedai",
+      "author": "Jewish legend",
+      "text": "To build the Temple, Solomon takes the king of the demons captive. Then he takes off the chain and hands him his ring.",
+      "source": "Jewish legend from the Babylonian Talmud (Gittin 68). Retold by JoJo ING. The source is in the public domain."
+    },
+    "he": {
+      "title": "שלמה המלך ואשמדאי",
+      "author": "אגדה יהודית",
+      "text": "כדי לבנות את בית המקדש לוכד שלמה את מלך השדים. ואז הוא מסיר ממנו את השלשלת ונותן לו את טבעתו.",
+      "source": "אגדה יהודית מן התלמוד הבבלי (גיטין ס\"ח). עיבוד של JoJo ING. המקור בנחלת הכלל."
+    },
+    "uk": {
+      "title": "Цар Соломон і Ашмедай",
+      "author": "Єврейська легенда",
+      "text": "Щоб збудувати Храм, Соломон бере в полон царя демонів. А потім знімає з нього ланцюг і віддає йому свій перстень.",
+      "source": "Єврейська легенда з Вавилонського Талмуду (Гітін 68). Переказ JoJo ING. Джерело в суспільному надбанні."
+    },
+    "minutes": 5,
+    "likes": 0
+  },
+  {
+    "id": 113,
+    "slug": "bluebeard",
+    "genre": "dark",
+    "date": "2026-12-27",
+    "ru": {
+      "title": "Синяя Борода",
+      "author": "Шарль Перро",
+      "text": "Богач оставляет молодой жене ключи от всего дома и запрещает открывать только одну маленькую комнату.",
+      "source": "По сказке Шарля Перро «La Barbe bleue» (1697). Пересказ JoJo ING. Источник в общественном достоянии."
+    },
+    "en": {
+      "title": "Bluebeard",
+      "author": "Charles Perrault",
+      "text": "A rich man leaves his young wife the keys to the whole house and forbids her to open just one small room.",
+      "source": "After Charles Perrault, “La Barbe bleue” (1697). Retold by JoJo ING. The source is in the public domain."
+    },
+    "he": {
+      "title": "כחול־הזקן",
+      "author": "שארל פרו",
+      "text": "עשיר אחד משאיר לאשתו הצעירה את המפתחות לכל הבית, ואוסר עליה לפתוח רק חדר קטן אחד.",
+      "source": "על פי 'La Barbe bleue' של שארל פרו (1697). עיבוד של JoJo ING. המקור בנחלת הכלל."
+    },
+    "uk": {
+      "title": "Синя Борода",
+      "author": "Шарль Перро",
+      "text": "Багатій лишає молодій дружині ключі від усього дому й забороняє відчиняти тільки одну маленьку кімнату.",
+      "source": "За казкою Шарля Перро «La Barbe bleue» (1697). Переказ JoJo ING. Джерело в суспільному надбанні."
+    },
+    "minutes": 5,
+    "likes": 0
+  },
+  {
+    "id": 114,
+    "slug": "kotyhoroshko",
+    "genre": "fairy",
+    "date": "2026-12-27",
+    "ru": {
+      "title": "Котигорошко",
+      "author": "Украинская народная сказка",
+      "text": "Шестеро братьев не одолели змея. Седьмой родился из горошины и велит кузнецу ковать булаву потяжелее.",
+      "source": "Украинская народная сказка (записи XIX века). Пересказ JoJo ING. Источник в общественном достоянии."
+    },
+    "en": {
+      "title": "Kotyhoroshko, or Roll-a-Pea",
+      "author": "Ukrainian folk tale",
+      "text": "Six brothers could not beat the dragon. The seventh was born from a pea, and he asks the smith for a heavier mace.",
+      "source": "Ukrainian folk tale, written down in the 19th century. Retold by JoJo ING. The source is in the public domain."
+    },
+    "he": {
+      "title": "קוטיהורושקו, הנער מן האפון",
+      "author": "אגדת עם אוקראינית",
+      "text": "שישה אחים לא גברו על הדרקון. השביעי נולד מאפון, והוא מבקש מן הנפח אלה חזקה יותר.",
+      "source": "אגדת עם אוקראינית, נרשמה במאה ה־19. עיבוד של JoJo ING. המקור בנחלת הכלל."
+    },
+    "uk": {
+      "title": "Котигорошко",
+      "author": "Українська народна казка",
+      "text": "Шестеро братів не здолали змія. Сьомий народився з горошини й просить коваля скувати міцнішу булаву.",
+      "source": "Українська народна казка (записи XIX століття). Переказ JoJo ING. Джерело в суспільному надбанні."
+    },
+    "minutes": 4,
+    "likes": 0
   }
 ];

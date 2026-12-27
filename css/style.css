@@ -412,6 +412,7 @@ a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
 .tools .copy-status:empty { display: none; }
 .story-text { font: 400 var(--fs, 19px)/1.75 var(--read); margin-top: 32px; }
 .story-text p { margin: 0 0 1.1em; }
+.story-text .verse { line-height: 1.6; }
 .story-text > p:first-child::first-letter, .story-text > .story-chapter:first-child + p::first-letter { float: inline-start; font: 700 3.6em/.8 var(--display); color: var(--glow-ink); margin-block-start: .08em; margin-inline-end: .1em; }
 /* chapters, scene breaks and quotes in a story (storyHTML in main.js) */
 .story-text strong { font-weight: 700; }
@@ -929,10 +930,11 @@ a.place-tag:hover { border-color: var(--forest); }
 .role-supporter::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-inline-end: 4px; vertical-align: -.06em; background: currentColor; clip-path: polygon(50% 0, 78% 42%, 74% 78%, 50% 100%, 26% 78%, 22% 42%); }
 .role-mark + .role-supporter { margin-inline-start: 6px; }
 .profile-meta .role-mark + .role-supporter { margin-inline-start: 0; }
-.meta .author .role-mark, .recent-top .role-mark, .team-item .role-mark { margin-inline-start: 6px; }
+.meta .author .role-mark, .meta .sender .role-mark, .recent-top .role-mark, .team-item .role-mark { margin-inline-start: 6px; }
 /* a supporter's avatar has a lantern-amber ring, their profile page a wider one */
 .avatar.is-supporter { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--glow); }
 .avatar-pick .avatar.is-supporter { box-shadow: none; }
+.meta .sender a { color: inherit; }
 .meta .author a { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 .team-name { font-weight: 700; color: var(--ink); }
 
@@ -1050,12 +1052,6 @@ a.place-tag:hover { border-color: var(--forest); }
 
 /* ---------- Support (support.html) ---------- */
 .support-line { margin-top: 14px !important; font-size: .92rem; }
-/* the home page's block, hidden like .support-line while there is no Ko-fi page */
-.support-band { padding-top: 0; }
-.support-home { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 40px; padding: clamp(20px, 3vw, 32px); border: 1px solid color-mix(in srgb, var(--glow) 60%, var(--line)); border-radius: var(--r); background: var(--surface); }
-.support-home > div { flex: 1 1 320px; max-width: 700px; }
-.support-home h2 { margin-bottom: .25em; font-size: clamp(1.4rem, 2.6vw, 1.75rem); }
-.support-home p { margin: 0; color: var(--muted); }
 /* the book of classics, under each classic story and on support.html */
 .book-promo { display: flex; align-items: center; gap: clamp(16px, 3vw, 28px); margin: 32px 0; padding: clamp(16px, 2.6vw, 24px); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
 .book-promo[hidden] { display: none; }

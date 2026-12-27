@@ -404,42 +404,34 @@
   </url>
   <url>
     <loc>https://jojoing.com/contest.html</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/contest.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/contest.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/contest.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/contest.html?lang=uk"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/contest.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/contest-en.html"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/contest-he.html"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/contest-uk.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/contest.html"/>
   </url>
   <url>
-    <loc>https://jojoing.com/contest.html?lang=ru</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/contest.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/contest.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/contest.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/contest.html?lang=uk"/>
+    <loc>https://jojoing.com/contest-en.html</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/contest.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/contest-en.html"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/contest-he.html"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/contest-uk.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/contest.html"/>
   </url>
   <url>
-    <loc>https://jojoing.com/contest.html?lang=en</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/contest.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/contest.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/contest.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/contest.html?lang=uk"/>
+    <loc>https://jojoing.com/contest-he.html</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/contest.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/contest-en.html"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/contest-he.html"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/contest-uk.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/contest.html"/>
   </url>
   <url>
-    <loc>https://jojoing.com/contest.html?lang=he</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/contest.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/contest.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/contest.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/contest.html?lang=uk"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/contest.html"/>
-  </url>
-  <url>
-    <loc>https://jojoing.com/contest.html?lang=uk</loc>
-    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/contest.html?lang=ru"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/contest.html?lang=en"/>
-    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/contest.html?lang=he"/>
-    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/contest.html?lang=uk"/>
+    <loc>https://jojoing.com/contest-uk.html</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://jojoing.com/contest.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://jojoing.com/contest-en.html"/>
+    <xhtml:link rel="alternate" hreflang="he" href="https://jojoing.com/contest-he.html"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://jojoing.com/contest-uk.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://jojoing.com/contest.html"/>
   </url>
   <url>

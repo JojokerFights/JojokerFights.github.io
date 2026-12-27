@@ -31,6 +31,7 @@
   <link rel="icon" href="favicon.ico">
   <!-- The Content-Security-Policy above allows this script by its sha256 hash: if it changes, update the hash. -->
   <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <script src="js/lang.js?v=dev"></script>
   <link rel="stylesheet" href="css/fonts.css?v=dev">
   <!-- The first screen's fonts (Russian is the default language): fetched at once instead of after the CSS -->
   <link rel="preload" href="fonts/alegreya-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
@@ -39,7 +40,6 @@
   <link rel="preload" href="fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/style.css?v=dev">
   <script src="js/config.js?v=dev" defer></script>
-  <script src="js/translations.js?v=dev" defer></script>
   <script src="js/stories.js?v=dev" defer></script>
   <script src="js/art.js?v=dev" defer></script>
   <script src="js/main.js?v=dev" defer></script>
@@ -63,7 +63,7 @@
         <div class="faq">
           <details class="faq-item" id="what">
             <summary data-i18n="faq.what.q">Что такое JoJo ING?</summary>
-            <p data-i18n-html="faq.what.a">Фэнтези-форум историй и легенд на четырёх языках: русском, английском, иврите и украинском. Здесь читают классику и истории читателей, обсуждают их, общаются в <a href="clubs.html">клубах</a> и путешествуют по <a href="map.html">карте мира</a>.</p>
+            <p data-i18n-html="faq.what.a">Сайт фэнтезийных историй и легенд на четырёх языках: русском, английском, иврите и украинском. Здесь читают классику и истории читателей, обсуждают их, общаются в <a href="clubs.html">клубах</a> и путешествуют по <a href="map.html">карте мира</a>.</p>
           </details>
           <details class="faq-item" id="free">
             <summary data-i18n="faq.free.q">Это бесплатно?</summary>
@@ -128,7 +128,7 @@
           </details>
           <details class="faq-item" id="whose">
             <summary data-i18n="faq.whose.q">Можно ли присылать чужие тексты?</summary>
-            <p data-i18n-html="faq.whose.a">Только народные сказки и легенды, а также пересказы и переводы произведений в общественном достоянии — с указанием источника. Чужие тексты, защищённые авторским правом, без разрешения автора не публикуются. Подробнее — в <a href="rules.html">правилах</a>.</p>
+            <p data-i18n-html="faq.whose.a">Только народные сказки и легенды, а также произведения в общественном достоянии, их пересказы и переводы — с указанием источника. Чужие тексты, защищённые авторским правом, без разрешения автора не публикуются. Подробнее — в <a href="rules.html">правилах</a>.</p>
           </details>
           <details class="faq-item" id="ai">
             <summary data-i18n="faq.ai.q">Что значит метка «ИИ»?</summary>

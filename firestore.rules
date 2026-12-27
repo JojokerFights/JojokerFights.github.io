@@ -168,9 +168,13 @@ service cloud.firestore {
         && d.title is string && d.title.trim().size() >= 3 && d.title.size() <= 120
         && d.summary is string && d.summary.trim().size() >= 20 && d.summary.size() <= 400
         && d.body is string && d.body.trim().size() >= 300 && d.body.size() <= 100000
-        && d.sourceType in ['own', 'folk', 'retelling', 'translation']
+        && d.sourceType in ['own', 'folk', 'classic', 'retelling', 'translation']
         && d.sourceNote is string && d.sourceNote.size() <= 300
         && (d.sourceType == 'own' || d.sourceNote.trim().size() >= 3)
+        // someone else's classic names its author; other stories have no such field
+        && (d.sourceType == 'classic'
+          ? d.get('origin', '') is string && d.get('origin', '').trim().size() >= 2 && d.origin.size() <= 100
+          : !('origin' in d))
         // written with the help of AI: such stories live in their own section (stories.html#ai);
         // stories from before the mark existed count as written without AI
         && d.get('ai', false) is bool
@@ -835,7 +839,7 @@ service cloud.firestore {
           : (after.sendsFrom == before.sendsFrom && after.sends == before.sends + 1 && after.sends <= 5));
     }
     function validSubmission(d) {
-      return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'ai', 'place', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
         && d.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
         && validContent(d)
         && d.uid == me() && d.authorName == get(userPath(me())).data.name
@@ -870,7 +874,7 @@ service cloud.firestore {
       // only moderators publish, and only a reader's waiting submission (named in "from"),
       // exactly as sent, under its author; the submission goes in the same batch
       allow create, update: if isAdmin() && id.matches('^[A-Za-z0-9]{20}$')
-        && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'ai', 'place', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
+        && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
         && request.resource.data.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
         && validContent(request.resource.data)
         && request.resource.data.updatedAt == request.time
@@ -897,6 +901,7 @@ service cloud.firestore {
         && d.uid == s.uid
         && d.lang == s.lang && d.genre == s.genre && d.title == s.title && d.summary == s.summary
         && d.body == s.body && d.sourceType == s.sourceType && d.sourceNote == s.sourceNote
+        && d.get('origin', '') == s.get('origin', '')
         && d.get('ai', false) == s.get('ai', false)
         && d.get('place', '') == s.get('place', '')
         && (d.authorName == s.authorName || d.authorName == get(userPath(s.uid)).data.get('name', ''));

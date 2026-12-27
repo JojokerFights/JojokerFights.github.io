@@ -10,6 +10,7 @@
  * address, link-preview tags, schema.org data, the text with its chapters, and
  * <body data-story="…"> so that main.js reads that story without a #hash. The site's scripts
  * then work there as on story.html (comments, likes, bookmarks).
+ * contest-en/-he/-uk.html are contest.html written in each language, for the same link previews.
  * The stories are also added to sitemap.xml, and as cards to index.html (the newest) and
  * stories.html (all), so that crawlers without scripts can follow links to them; main.js draws
  * the same cards again in the reader's language.
@@ -42,7 +43,7 @@ function load(file) {
 }
 const { JOJO_STORIES: STORIES } = load("js/stories.js");
 const { JOJO_TEXTS: TEXTS } = load("js/story-texts.js");
-const { JOJO_I18N: I18N } = load("js/translations.js");
+const I18N = Object.assign({}, ...LANGS.map((l) => load("js/translations-" + l + ".js").JOJO_I18N));
 const CONFIG = load("js/config.js").JOJO_CONFIG || {};
 const { JOJO_ART: ART } = load("js/art.js");
 const TEMPLATE = read("story.html");
@@ -63,24 +64,53 @@ const inlineHTML = (s) => esc(s)
   .replace(EM_LINE, "$1<em>$2</em>");
 const BREAK_RE = /^(?:\*\s*){3,}$|^(?:-\s*){3,}$|^(?:—\s*){2,}$/;
 const CHAPTER_RE = /^#{1,3}\s+(\S.*)$/;
+/* Poems: four or more short lines in a row, at least a third of them ending mid-sentence (prose
+   paragraphs and dialogue end with a full stop). They stay lines of one stanza, not paragraphs;
+   empty lines part the stanzas, unless there is one after every line. */
+const isVerse = (lines) => lines.length >= 4 && lines.filter((l) => !/[.!?…:;]["»”“)\]]*$/.test(l.text)).length * 3 >= lines.length;
+function linesHTML(lines) { // lines: [{ text, gap: an empty line before it }]
+  let out = "", run = [];
+  const flush = () => {
+    if (isVerse(run)) {
+      const spaced = run.slice(1).every((l) => l.gap);
+      out += '<p class="verse">' + run.map((l, i) => (i ? (l.gap && !spaced ? '</p><p class="verse">' : "<br>") : "") + inlineHTML(l.text)).join("") + "</p>";
+    } else out += run.map((l) => "<p>" + inlineHTML(l.text) + "</p>").join("");
+    run = [];
+  };
+  for (const l of lines) {
+    if (l.text.length <= 70) { run.push(l); continue; }
+    flush();
+    out += "<p>" + inlineHTML(l.text) + "</p>";
+  }
+  flush();
+  return out;
+}
 export function storyHTML(paragraphs) {
   const out = [], chapters = [];
-  let quote = [];
-  const flush = () => { if (quote.length) out.push("<blockquote>" + quote.join("") + "</blockquote>"); quote = []; };
+  let quote = [], plain = [], gap = false;
+  const flush = () => {
+    if (plain.length) out.push(linesHTML(plain));
+    plain = [];
+    if (quote.length) out.push("<blockquote>" + quote.join("") + "</blockquote>");
+    quote = [];
+  };
   for (let p of paragraphs || []) {
     p = String(p).trim();
-    if (!p) continue;
+    if (!p) { gap = true; continue; }
+    const spaced = gap;
+    gap = false;
     const q = /^>\s?(.*)$/.exec(p);
-    if (q) { if (q[1].trim()) quote.push("<p>" + inlineHTML(q[1].trim()) + "</p>"); continue; }
-    flush();
-    if (BREAK_RE.test(p)) { out.push('<hr class="story-break">'); continue; }
+    if (q) { if (plain.length) flush(); if (q[1].trim()) quote.push("<p>" + inlineHTML(q[1].trim()) + "</p>"); continue; }
+    if (quote.length) flush();
+    if (BREAK_RE.test(p)) { flush(); out.push('<hr class="story-break">'); continue; }
     const c = CHAPTER_RE.exec(p);
     if (c) {
+      flush();
       chapters.push(c[1].replace(/\*\*|[*_]/g, "").trim());
       out.push('<h2 class="story-chapter" data-chapter="' + (chapters.length - 1) + '">' + inlineHTML(c[1].trim()) + "</h2>");
       continue;
     }
-    out.push("<p>" + inlineHTML(p) + "</p>");
+    plain.push({ text: p, gap: spaced });
   }
   flush();
   return { html: out.join(""), chapters };
@@ -91,7 +121,7 @@ function word(lang, key, vars) {
   let s = (I18N[lang] || {})[key];
   if (s == null) s = (I18N.ru || {})[key];
   if (s == null) {
-    // Russian words that live in the HTML (data-i18n) and not in translations.js
+    // Russian words that live in the HTML (data-i18n) and not in translations-ru.js
     const m = TEMPLATE.match(new RegExp('data-i18n="' + reEsc(key) + '"[^>]*>([^<]*)<'));
     s = m ? m[1] : key;
   }
@@ -113,6 +143,9 @@ function translateChrome(html, lang) {
   const dict = I18N[lang] || {};
   html = html.replace(/(<([a-z0-9]+)\b[^>]*\bdata-i18n="([^"]+)"[^>]*>)([^<]*)(<\/\2>)/g,
     (all, open, tag, key, text, close) => (dict[key] != null ? open + esc(dict[key]) + close : all));
+  // our own HTML with links inside (data-i18n-html)
+  html = html.replace(/(<([a-z0-9]+)\b[^>]*\bdata-i18n-html="([^"]+)"[^>]*>)([\s\S]*?)(<\/\2>)/g,
+    (all, open, tag, key, inner, close) => (dict[key] != null ? open + dict[key] + close : all));
   return html.replace(/(<[a-z0-9]+\b[^>]*\bdata-i18n-attr="([^"]+)"[^>]*>)/g, (tag, _, spec) => {
     for (const pair of spec.split(",")) {
       const [attr, key] = pair.split(":").map((x) => x.trim());
@@ -162,7 +195,7 @@ function page(s) {
   const ld = {
     "@context": "https://schema.org", "@type": "ShortStory", name: s.title, headline: s.title, description: desc,
     inLanguage: s.lang, genre: word(s.lang, "genre." + s.genre), url, image: ORIGIN + s.image,
-    author: s.authorUrl ? { "@type": "Person", name: s.author, url: s.authorUrl } : { "@type": "Person", name: s.author },
+    author: s.authorUrl && !s.sender ? { "@type": "Person", name: s.author, url: s.authorUrl } : { "@type": "Person", name: s.author },
     datePublished: new Date(s.date).toISOString().slice(0, 10), wordCount: s.words, timeRequired: "PT" + minutes + "M",
     isAccessibleForFree: true, publisher: { "@type": "Organization", name: "JoJo ING", url: ORIGIN }
   };
@@ -175,8 +208,10 @@ function page(s) {
   html = translateChrome(html, ui);
   html = html.replace("<h1></h1>", "<h1" + (s.tale ? attrs : "") + ">" + esc(s.title) + "</h1>");
   html = html.replace("<div data-genre-link></div>", '<div data-genre-link><span class="card-tags"><a class="genre g-' + s.genre + '" href="stories.html#genre-' + s.genre + '">' + esc(word(ui, "genre." + s.genre)) + "</a></span></div>");
-  const author = s.authorUrl ? '<a href="' + esc(s.authorUrl.replace(ORIGIN, "")) + '">' + esc(s.author) + "</a>" : esc(s.author);
-  html = html.replace("<div data-meta></div>", '<div data-meta><div class="meta"><span class="author"' + (s.tale ? attrs : "") + ">" + author + "</span><span>" +
+  const profile = (name) => (s.authorUrl ? '<a href="' + esc(s.authorUrl.replace(ORIGIN, "")) + '">' + esc(name) + "</a>" : esc(name));
+  const author = s.sender ? esc(s.author) : profile(s.author);
+  const sender = s.sender ? '<span class="sender">' + esc(word(ui, "tale.sentBy")) + " " + profile(s.sender) + "</span>" : "";
+  html = html.replace("<div data-meta></div>", '<div data-meta><div class="meta"><span class="author"' + (s.tale ? attrs : "") + ">" + author + "</span>" + sender + "<span>" +
     esc(s.tale ? dateText(ui, s.date) : word(ui, "meta.added", { date: dateText(ui, s.date) })) + "</span><span>" + esc(plural(ui, "meta.min", minutes)) + "</span></div></div>");
   if (text.chapters.length >= 2) {
     html = html.replace('<nav class="story-toc" data-toc hidden', '<nav class="story-toc" data-toc');
@@ -280,16 +315,17 @@ async function readTales() {
   }
   return out;
 }
-const SOURCE_KEYS = ["own", "folk", "retelling", "translation"];
+const SOURCE_KEYS = ["own", "folk", "classic", "retelling", "translation"];
 if (!process.argv.includes("--no-tales")) {
   try {
     const tales = await readTales();
     for (const d of tales) {
       if (!LANGS.includes(d.lang) || typeof d.body !== "string" || typeof d.title !== "string") continue;
       const lang = d.lang;
+      const origin = d.sourceType === "classic" && typeof d.origin === "string" ? d.origin : ""; // signed by its author
       pages.push({
-        key: "tale-" + d.id, file: "tale-" + d.id + ".html", lang, tale: true, title: d.title, author: d.authorName || "",
-        summary: d.summary || "", paragraphs: d.body.replace(/\r\n?/g, "\n").split(/\n+/), genre: d.genre, date: d.publishedAt || Date.now(),
+        key: "tale-" + d.id, file: "tale-" + d.id + ".html", lang, tale: true, title: d.title, author: origin || d.authorName || "", sender: origin ? d.authorName || "" : "",
+        summary: d.summary || "", paragraphs: d.body.replace(/\r\n?/g, "\n").split("\n"), genre: d.genre, date: d.publishedAt || Date.now(),
         updated: d.updatedAt, words: storyWords(d.body), image: taleImage(d.genre, d.id), seed: taleSeed(d.id), ai: d.ai === true,
         authorUrl: /^[A-Za-z0-9]{1,128}$/.test(d.uid || "") ? ORIGIN + "profile.html#" + d.uid : "",
         source: SOURCE_KEYS.includes(d.sourceType) ? word("ru", "src.label") + " " + word("ru", "src." + d.sourceType) + (d.sourceNote ? ". " + d.sourceNote : "") : ""
@@ -314,6 +350,31 @@ for (const lang of LANGS) {
   });
 }
 for (const p of pages) fs.writeFileSync(path.join(SITE, p.file), page(p));
+
+/* ---------- Pages with a file per language (contest.html, contest-he.html…) ---------- */
+// Link previews read the HTML as it is, so a shared link shows its own language only from a page written in it.
+// The addresses are the page's <link rel="alternate"> tags and its entries in sitemap.xml, both kept in git.
+function languagePages(file, words) {
+  const base = read(file).replace(" data-lang-pages", ""); // put there by an earlier build
+  for (const lang of LANGS) {
+    const url = (base.match(new RegExp('hreflang="' + lang + '" href="' + reEsc(ORIGIN) + '([^"?]+)"')) || [])[1];
+    if (!url) throw new Error(file + ": no address for " + lang);
+    if (lang === "ru") {
+      fs.writeFileSync(path.join(SITE, file), base.replace('<html lang="ru" dir="ltr"', '<html lang="ru" dir="ltr" data-lang-pages'));
+      continue;
+    }
+    const own = (key) => { if (!I18N[lang][key]) throw new Error(lang + ": no text for " + key); return I18N[lang][key]; };
+    let html = translateChrome(base, lang)
+      .replace('<html lang="ru" dir="ltr"', '<html lang="' + lang + '" dir="' + (lang === "he" ? "rtl" : "ltr") + '" data-page-lang="' + lang + '"')
+      .replace(/<meta name="claude:search"[^>]*>\n\s*/, "")
+      .replace(/<link rel="canonical"[^>]*>/, '<link rel="canonical" href="' + ORIGIN + url + '">')
+      .replace(/\n\s*<meta property="og:locale:alternate"[^>]*>/g, "");
+    const og = { "og:title": own(words.title), "og:description": own(words.description), "og:url": ORIGIN + url, "og:image:alt": own(words.imageAlt), "og:locale": LOCALE[lang] };
+    for (const [k, v] of Object.entries(og)) html = html.replace(new RegExp('<meta property="' + k + '" content="[^"]*">'), () => '<meta property="' + k + '" content="' + esc(v) + '">');
+    fs.writeFileSync(path.join(SITE, url), html);
+  }
+}
+languagePages("contest.html", { title: "contest.pageTitle", description: "contest.metaDesc", imageAlt: "contest.imageAlt" });
 
 // Cards as cardHTML in js/main.js draws them, in Russian like the rest of these pages' HTML.
 const LANG_LABEL = { ru: "RU", en: "EN", he: "עב", uk: "UA" };

@@ -86,5 +86,6 @@ window.JOJO_WORLD = {
       uk: { name: "Перехрестя трьох доріг", text: "Тут зустрічаються мандрівники з усіх країв, і кожен має свою історію." } }
   ],
   // classic story id → place
-  classics: { 101: "abbey", 102: "marsh", 103: "hut", 104: "house", 105: "gates", 106: "clay", 107: "oaks", 108: "stone" }
+  classics: { 101: "abbey", 102: "marsh", 103: "hut", 104: "house", 105: "gates", 106: "clay", 107: "oaks", 108: "stone",
+    109: "pass", 110: "glade", 111: "bridge", 112: "clay", 113: "house", 114: "oaks" }
 };

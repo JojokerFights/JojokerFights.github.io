@@ -7,7 +7,7 @@
  * Translations: Russian text lives in the HTML itself (and in the header/footer
  * templates below). On load it is captured as the "ru" dictionary, so only
  * English and Hebrew, plus Russian strings that only scripts use, are kept in
- * translations.js. Elements opt in with:
+ * translations-<lang>.js. Elements opt in with:
  *   data-i18n="key"        -> textContent
  *   data-i18n-html="key"   -> innerHTML (only for our own strings with links)
  *   data-i18n-attr="attr:key,attr2:key2"
@@ -36,8 +36,10 @@
     }
   }
 
-  var LANGS = ["ru", "en", "he", "uk"];
-  var LANG_KEY = "jojo-lang", THEME_KEY = "jojo-theme", FONT_KEY = "jojo-font";
+  var LANG = window.JOJO_LANG; // js/lang.js: which language to show, and where its texts are
+  var LANGS = LANG.all, LANG_KEY = LANG.key;
+  var pinnedLang = LANG.pinned, urlLang = LANG.fromUrl;
+  var THEME_KEY = "jojo-theme", FONT_KEY = "jojo-font";
   var config = window.JOJO_CONFIG || {};
   /* The newsletter is offered only once its Worker's address is filled in (js/config.js). */
   // The Ko-fi page from config.js, "" while there is none.
@@ -46,6 +48,7 @@
     return /^https:\/\/ko-fi\.com\/[A-Za-z0-9_]+$/.test(url) ? url : "";
   }
 
+  var LAST_IN_BOOK = 108; // classics with a later id came to the site after the book
   // The book of classics: its cover in the reader's language, and its product in the Ko-fi shop, or the
   // whole shop while config.js has no product link. There is no Ukrainian edition: its readers get the shop.
   function bookOffer(lang) {
@@ -72,7 +75,8 @@
     return !!config.newsletter;
   }
   var appCheckOn = !!(config.firebase && config.firebase.appCheck && config.firebase.appCheck.siteKey);
-  var dict = window.JOJO_I18N || {};
+  // Texts by language; js/lang.js loads the first one, setLanguage the others.
+  var dict = window.JOJO_I18N = window.JOJO_I18N || {};
   var STORIES = window.JOJO_STORIES || [];
   // Public-domain classics are "story-N"; readers' stories, loaded by community.js, are "tale-<id>".
   STORIES.forEach(function (st) { st.key = "story-" + st.id; st.seed = st.id; });
@@ -211,24 +215,59 @@
     return out + esc(text.slice(last));
   }
 
-  // paragraphs (lines) -> { html, chapters: [plain titles] }
+  /* Poems: four or more short lines in a row, at least a third of them ending mid-sentence (prose
+     paragraphs and dialogue end with a full stop). They stay lines of one stanza, not paragraphs;
+     empty lines part the stanzas, unless there is one after every line. */
+  function isVerse(lines) {
+    var open = lines.filter(function (l) { return !/[.!?…:;]["»”“)\]]*$/.test(l.text); }).length;
+    return lines.length >= 4 && open * 3 >= lines.length;
+  }
+  function linesHTML(lines) { // lines: [{ text, gap: an empty line before it }]
+    var out = "", run = [];
+    function flush() {
+      if (isVerse(run)) {
+        var spaced = run.slice(1).every(function (l) { return l.gap; });
+        out += '<p class="verse">' + run.map(function (l, i) {
+          return (i ? (l.gap && !spaced ? '</p><p class="verse">' : "<br>") : "") + inlineHTML(l.text);
+        }).join("") + "</p>";
+      } else out += run.map(function (l) { return "<p>" + inlineHTML(l.text) + "</p>"; }).join("");
+      run = [];
+    }
+    lines.forEach(function (l) {
+      if (l.text.length <= 70) { run.push(l); return; }
+      flush();
+      out += "<p>" + inlineHTML(l.text) + "</p>";
+    });
+    flush();
+    return out;
+  }
+
+  // paragraphs (lines, empty ones too) -> { html, chapters: [plain titles] }
   function storyHTML(paragraphs) {
-    var out = [], quote = [], chapters = [];
-    function flush() { if (quote.length) out.push("<blockquote>" + quote.join("") + "</blockquote>"); quote = []; }
+    var out = [], quote = [], chapters = [], plain = [], gap = false;
+    function flush() {
+      if (plain.length) out.push(linesHTML(plain));
+      plain = [];
+      if (quote.length) out.push("<blockquote>" + quote.join("") + "</blockquote>");
+      quote = [];
+    }
     (paragraphs || []).forEach(function (p) {
       p = String(p).trim();
-      if (!p) return;
+      if (!p) { gap = true; return; }
+      var spaced = gap;
+      gap = false;
       var q = /^>\s?(.*)$/.exec(p);
-      if (q) { if (q[1].trim()) quote.push("<p>" + inlineHTML(q[1].trim()) + "</p>"); return; }
-      flush();
-      if (BREAK_RE.test(p)) { out.push('<hr class="story-break">'); return; }
+      if (q) { if (plain.length) flush(); if (q[1].trim()) quote.push("<p>" + inlineHTML(q[1].trim()) + "</p>"); return; }
+      if (quote.length) flush();
+      if (BREAK_RE.test(p)) { flush(); out.push('<hr class="story-break">'); return; }
       var c = CHAPTER_RE.exec(p);
       if (c) {
+        flush();
         chapters.push(chapterTitle(c[1]));
         out.push('<h2 class="story-chapter" data-chapter="' + (chapters.length - 1) + '">' + inlineHTML(c[1].trim()) + "</h2>");
         return;
       }
-      out.push("<p>" + inlineHTML(p) + "</p>");
+      plain.push({ text: p, gap: spaced });
     });
     flush();
     return { html: out.join(""), chapters: chapters };
@@ -275,7 +314,7 @@
     if (!box) return;
     function draw() {
       var list = STORIES.filter(function (st) {
-        return st.tale && st.place === CONTEST.place && !st.ai && st.time >= CONTEST.from && st.time < CONTEST.voteUntil;
+        return st.tale && st.place === CONTEST.place && !st.ai && !st.sender && st.time >= CONTEST.from && st.time < CONTEST.voteUntil;
       }).sort(newestFirst);
       box.innerHTML = list.map(cardHTML).join("");
       box.hidden = !list.length;
@@ -319,7 +358,7 @@
     if (!slot) return;
     slot.outerHTML =
       '<footer class="site-footer"><div class="strip" data-art="footer"></div><div class="footer-main"><div class="wrap">' +
-      '<p>© ' + new Date().getFullYear() + ' <span dir="ltr">JoJo ING</span> — <span data-i18n="footer.tagline">Фэнтези-форум историй и легенд</span></p>' +
+      '<p>© ' + new Date().getFullYear() + ' <span dir="ltr">JoJo ING</span> — <span data-i18n="footer.tagline">Фэнтези: истории и легенды</span></p>' +
       "<ul>" +
       '<li><a href="stories.html" data-i18n="nav.stories">Истории</a></li>' +
       '<li><a href="write.html" data-i18n="footer.add">Добавить историю</a></li>' +
@@ -394,7 +433,7 @@
     return value;
   }
 
-  /* Elements with links inside: our own HTML from translations.js, or the page's Russian nodes. */
+  /* Elements with links inside: our own HTML from translations-<lang>.js, or the page's Russian nodes. */
   function translateHtml(el) {
     var key = el.getAttribute("data-i18n-html");
     var value = currentLang === "ru" ? null : (dict[currentLang] || {})[key];
@@ -426,20 +465,41 @@
       b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === currentLang));
     });
 
-    store(LANG_KEY, currentLang);
+    // Opening a page written in one language (a shared link) must not change the language the reader chose.
+    if (!pinnedLang() || !LANG.saved()) store(LANG_KEY, currentLang);
     syncLangUrl();
     document.dispatchEvent(new CustomEvent("jojo:lang"));
   }
 
-  /* ?lang=en in the address (links from search engines and the sitemap) wins over the saved choice. */
-  function urlLang() {
-    var l = new URLSearchParams(location.search).get("lang");
-    return l && LANGS.indexOf(l) >= 0 ? l : null;
+  /* Shows the page in another language, loading its texts first. The last language asked for wins. */
+  var wantedLang = null;
+  function setLanguage(wanted) {
+    var lang = LANGS[LANGS.indexOf(wanted)]; // our own name of the language: it goes into a script's address
+    if (!lang) return;
+    wantedLang = lang;
+    store(LANG_KEY, lang); // at once: the reader may leave for the next page before the texts arrive
+    if (dict[lang]) { applyLanguage(lang); return; }
+    var s = document.createElement("script");
+    s.src = LANG.file(lang);
+    s.onload = function () { if (wantedLang === lang && dict[lang]) applyLanguage(lang); };
+    s.onerror = function () { s.remove(); }; // no connection: the page stays as it is, the button can be pressed again
+    document.head.appendChild(s);
   }
+
   function langQuery() { return urlLang() ? "?lang=" + currentLang : ""; }
 
   /* When the address names a language, keep it and the canonical link in step with the chosen one. */
   function syncLangUrl() {
+    // The deploy gives this page a file per language (contest-he.html): the address becomes that file's,
+    // so that a copied link previews in the reader's language.
+    var own = root.hasAttribute("data-lang-pages") && document.querySelector('link[rel="alternate"][hreflang="' + currentLang + '"]');
+    if (own) {
+      var rest = new URLSearchParams(location.search);
+      rest.delete("lang");
+      try { history.replaceState(history.state, "", new URL(own.href).pathname + (String(rest) ? "?" + rest : "") + location.hash); } catch (e) { /* sandboxed frame */ }
+      document.querySelector('link[rel="canonical"]').href = own.href;
+      return;
+    }
     if (!urlLang()) return;
     var params = new URLSearchParams(location.search);
     params.set("lang", currentLang);
@@ -450,26 +510,6 @@
       url.searchParams.set("lang", currentLang);
       canonical.href = url.href;
     }
-  }
-
-  /* A classic story's own page is written in one language (story-<slug>-en.html…): it keeps it,
-     and the language buttons open the same story's page in the other language. */
-  function pinnedLang() {
-    var l = root.getAttribute("data-page-lang");
-    return l && LANGS.indexOf(l) >= 0 ? l : null;
-  }
-  function initialLanguage() {
-    if (pinnedLang()) return pinnedLang();
-    var fromUrl = urlLang();
-    if (fromUrl) return fromUrl;
-    var saved = recall(LANG_KEY);
-    if (saved && LANGS.indexOf(saved) >= 0) return saved;
-    var nav = (navigator.languages || [navigator.language || ""]).map(function (l) { return String(l).slice(0, 2).toLowerCase(); });
-    for (var i = 0; i < nav.length; i++) {
-      if (nav[i] === "iw") return "he";
-      if (LANGS.indexOf(nav[i]) >= 0) return nav[i];
-    }
-    return "en";
   }
 
   /* ---------- Theme ---------- */
@@ -569,19 +609,22 @@
   // A story comes either whole (with its text) or as a catalog entry (a word count instead).
   function wellFormed(d) {
     return /^[A-Za-z0-9]{20}$/.test(d.id) && LANGS.indexOf(d.lang) >= 0 && GENRES.indexOf(d.genre) >= 0 &&
-      (typeof d.body === "string" ? ["own", "folk", "retelling", "translation"].indexOf(d.sourceType) >= 0 : typeof d.words === "number");
+      (typeof d.body === "string" ? ["own", "folk", "classic", "retelling", "translation"].indexOf(d.sourceType) >= 0 : typeof d.words === "number");
   }
   function taleStory(d) {
     var full = typeof d.body === "string";
     var words = full ? storyWords(d.body) : d.words;
-    var paragraphs = full ? String(d.body).split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean) : [];
+    var paragraphs = full ? String(d.body).split(/\r?\n/).map(function (p) { return p.trim(); }) : []; // empty lines part the stanzas of a poem
     var published = d.published || Date.now();
+    // Someone else's classic sent by a reader is signed by its author (the catalog has "origin" only for these).
+    var origin = typeof d.origin === "string" && (!full || d.sourceType === "classic") ? d.origin : "";
     return {
       key: "tale-" + d.id, id: d.id, tale: true, full: full, seed: taleSeed(d.id), lang: d.lang, genre: d.genre,
       date: isoDay(published), time: published, minutes: Math.max(1, Math.round(words / 180)), likes: 0,
       uid: d.uid, sourceType: d.sourceType || "own", sourceNote: d.sourceNote || "", ai: d.ai === true,
       place: typeof d.place === "string" && /^[a-z]{2,20}$/.test(d.place) ? d.place : "",
-      ru: { title: d.title, author: d.authorName, text: d.summary, body: paragraphs }
+      sender: origin ? d.authorName : "",
+      ru: { title: d.title, author: origin || d.authorName, text: d.summary, body: paragraphs }
     };
   }
   function likesHTML(story, asButton) {
@@ -880,6 +923,14 @@
       var own = document.body.getAttribute("data-story");
       return own && /^(story-[0-9]{1,4}|tale-[A-Za-z0-9]{20})$/.test(own) ? own : "";
     }
+    // What the build wrote into a reader's story's page (tale-<id>.html): its text and genre
+    var ownText = /^tale-/.test(document.body.getAttribute("data-story") || "") && box.querySelector("[data-text]").innerHTML.trim();
+    var ownGenre = GENRES.filter(function (g) { return box.querySelector("[data-genre-link] .g-" + g); })[0];
+    function drawCover(key, genre, seed) {
+      if (!cover || !ART || coverKey === key + genre) return;
+      coverKey = key + genre;
+      cover.innerHTML = ART.cover(genre, seed, 1200, 360);
+    }
     // Classics by number, then readers' stories from the oldest.
     function readingOrder() {
       return STORIES.filter(function (s) { return !s.tale; }).sort(function (a, b) { return a.id - b.id; })
@@ -890,11 +941,14 @@
       order.forEach(function (s, i) { if (s.key === key) index = i; });
       // A reader's story known only from the catalog: its text is still loading.
       var waiting = (index < 0 && /^tale-/.test(key) && !talesReady) || (index >= 0 && order[index].tale && !order[index].full);
-      box.hidden = index < 0 || waiting;
-      notFound.hidden = index >= 0 || waiting;
-      if (loading) loading.hidden = !waiting;
-      if (cover) cover.hidden = index < 0 || waiting;
-      if (index < 0 || waiting) { story = null; coverKey = ""; return; }
+      // The story's own page has its text in the HTML: it is read at once, and also when the database cannot be reached.
+      var builtIn = (waiting || (index < 0 && talesFailed)) && document.body.getAttribute("data-story") === key && !!ownText;
+      box.hidden = !builtIn && (index < 0 || waiting);
+      notFound.hidden = index >= 0 || waiting || builtIn;
+      if (loading) loading.hidden = !waiting || builtIn;
+      if (cover) cover.hidden = box.hidden;
+      if (builtIn && ownGenre) drawCover(key, ownGenre, taleSeed(key.slice(5)));
+      if (index < 0 || waiting) { story = null; if (!builtIn) coverKey = ""; return; }
       story = order[index];
       // Another classic asked for by #hash on a story's own page, which has no other texts: go to its page.
       if (!story.tale && !field(story, "body") && document.body.getAttribute("data-story") !== story.key) {
@@ -904,10 +958,7 @@
       }
       prev = order[(index - 1 + order.length) % order.length];
       next = order[(index + 1) % order.length];
-      if (cover && ART && coverKey !== story.key + story.genre) {
-        coverKey = story.key + story.genre;
-        cover.innerHTML = ART.cover(story.genre, story.seed, 1200, 360);
-      }
+      drawCover(story.key, story.genre, story.seed);
       // community.js shows the comments of the thread named here
       var thread = document.querySelector("#thread");
       if (thread && thread.getAttribute("data-thread") !== story.key) {
@@ -947,8 +998,8 @@
         (story.ai ? '<a class="ai-badge" href="stories.html#ai" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</a>" : "") +
         placeTag(story) + "</span>";
       if (stampNote.getAttribute("data-key") !== story.key) stampNote.hidden = true;
-      // the book holds the classics, so only they mention it
-      showBook(box.querySelector("[data-book]"), !story.tale);
+      // the book holds the first eight classics, so only they mention it
+      showBook(box.querySelector("[data-book]"), !story.tale && story.id <= LAST_IN_BOOK);
       // Classics' authors are long gone: their threads ask the reader; readers' stories invite questions to the author.
       var lede = document.querySelector("#comments .lede");
       if (lede) lede.textContent = t(story.tale ? "reader.commentsTale" : "reader.commentsText");
@@ -966,7 +1017,9 @@
       }
       // a reader's story: the author's name leads to their profile, with their role beside it
       var author = story.tale && /^[A-Za-z0-9]{1,128}$/.test(story.uid || "")
-        ? '<span class="author"><a href="profile.html#' + story.uid + '">' + esc(field(story, "author")) + "</a>" +
+        ? (story.sender ? '<span class="author"' + langAttrs(story) + ">" + esc(field(story, "author")) + "</span>" : "") +
+          '<span class="' + (story.sender ? "sender" : "author") + '">' + (story.sender ? esc(t("tale.sentBy")) + " " : "") +
+          '<a href="profile.html#' + story.uid + '">' + esc(story.sender || field(story, "author")) + "</a>" +
           (window.JOJO_SITE.roleMark ? window.JOJO_SITE.roleMark(story.uid) : "") + '<span class="follow-slot" data-follow-slot="' + story.uid + '"></span>' + "</span>"
         : '<span class="author">' + esc(field(story, "author")) + "</span>";
       var slot = box.querySelector("[data-bookmark-slot]");
@@ -1273,7 +1326,7 @@
 
   /* ---------- Interest clubs ---------- */
   // Each club has its own comment thread "club-<id>" (the list is repeated in firestore.rules).
-  // Names, descriptions and topics are in translations.js: club.<id>.name, .text, .t1–.t3.
+  // Names, descriptions and topics are in translations-<lang>.js: club.<id>.name, .text, .t1–.t3.
   // genre: the cover and the stories shown on the club page (null: no stories block);
   // ai: the club page shows stories written with AI instead.
   var CLUBS = [
@@ -1302,7 +1355,7 @@
     draw();
   }
 
-  /* club.html#club-<id>: the club (its topics, stories and general talk);
+  /* club.html#club-<id>: the club (its topics and stories);
      club.html#topic-<id>: one topic of a club, drawn by topics.js (community.js loads it),
      which tells which club it belongs to through JOJO_SITE.setTopicClub. */
   var topicClub = { topic: "", club: "" };
@@ -1375,7 +1428,7 @@
         more.setAttribute("href", club.ai ? "stories.html#ai" : "stories.html#genre-" + club.genre);
         more.textContent = t(club.ai ? "ai.allStories" : "club.moreStories");
       }
-      setThread("club-" + club.id);
+      setThread(""); // only topics have a talk
       document.dispatchEvent(new CustomEvent("jojo:club", { detail: club.id }));
     }
     window.addEventListener("hashchange", draw);
@@ -1856,7 +1909,7 @@
       });
     },
     /* Published readers' stories (null when they could not be loaded):
-       [{ id, lang, genre, title, summary, body, sourceType, sourceNote, uid, authorName, published (ms) }] */
+       [{ id, lang, genre, title, summary, body, sourceType, sourceNote, origin, uid, authorName, published (ms) }] */
     setTales: function (list) {
       talesReady = true;
       talesFailed = !list;
@@ -1939,7 +1992,8 @@
   initSkipLink();
   drawArt();
   captureRussian();
-  applyLanguage(initialLanguage());
+  applyLanguage(LANG.initial);
+  if (!dict[LANG.initial]) setLanguage(LANG.initial); // its file did not load: one more try
 
   document.querySelectorAll(".lang-switch button").forEach(function (b) {
     b.addEventListener("click", function () {
@@ -1951,7 +2005,7 @@
         location.href = u.pathname + location.hash; // same site, also when it is served from elsewhere (tests)
         return;
       }
-      applyLanguage(lang);
+      setLanguage(lang);
     });
   });
 

@@ -345,8 +345,7 @@ try {
     assert(!(await p.isVisible("[data-support-line]")), "no line under stories");
     assert(!(await p.isVisible("[data-book]")), "no book under stories");
     await p.goto(BASE + "index.html");
-    await p.waitForSelector(".support-band", { state: "attached" });
-    assert(!(await p.isVisible(".support-band")), "no block on the home page");
+    assert(!(await p.$("main a[href='support.html']")), "no request for support on the home page");
   });
   await check("with a Ko-fi page the buttons, footer and stories lead there", async () => {
     const p = await newPage();
@@ -374,8 +373,13 @@ try {
     assert(await p.getAttribute(buy, "href") === "https://ko-fi.com/s/abc123", "the English product");
     assert(await p.getAttribute("[data-book-cover]", "src") === "images/book/cover-en.jpg", "the English cover");
     await p.click(".lang-switch [data-lang=ru]");
+    // classics added after the book are not in it
+    await p.goto(BASE + "story.html#story-109");
+    await p.waitForSelector("h1:text('Снежная женщина')");
+    await p.waitForSelector("[data-support-line] a:text('Поддержать сайт')");
+    assert(!(await p.isVisible("[data-book]")), "no book under a story the book does not hold");
     await p.goto(BASE + "index.html");
-    await p.click(".support-band a[href='support.html']:text('Поддержать сайт')");
+    await p.click("footer a[href='support.html']");
     await p.waitForURL(/support\.html/);
   });
   await check("the owner gives the mark for a month, then prolongs it", async () => {

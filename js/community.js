@@ -108,9 +108,12 @@ document.addEventListener("error", (e) => {
 
 /* ---------- Home: what people are discussing now ---------- */
 // The latest visible comments from any thread (stories, clubs, the project discussion).
-// The block stays hidden until there is at least one, so an empty site does not show an empty room.
+// Only the last week counts, and one remark is not a discussion: until there are two the block stays
+// hidden, so a quiet site does not show an empty room.
 const recent = {
   RECENT_SHOWN: 4,
+  RECENT_DAYS: 7,
+  RECENT_MIN: 2,
   items: null,
   start() {
     this.box = document.querySelector("[data-recent]");
@@ -127,8 +130,10 @@ const recent = {
   },
   render() {
     if (!this.box || !this.items) return;
-    const shown = this.items.map((c) => Object.assign({ place: site.place(c.thread) }, c)).filter((c) => c.place).slice(0, this.RECENT_SHOWN);
-    this.box.hidden = shown.length === 0;
+    const since = Date.now() - this.RECENT_DAYS * 864e5;
+    const shown = this.items.filter((c) => millis(c.createdAt) >= since && !/^club-/.test(c.thread)) // old general talks of clubs are no longer shown
+      .map((c) => Object.assign({ place: site.place(c.thread) }, c)).filter((c) => c.place).slice(0, this.RECENT_SHOWN);
+    this.box.hidden = shown.length < this.RECENT_MIN;
     this.box.querySelector("[data-recent-list]").innerHTML = shown.map((c) => {
       const text = c.text.trim().replace(/\s+/g, " ");
       const short = text.length > 160 ? text.slice(0, 157).trimEnd() + "…" : text;
@@ -2175,7 +2180,9 @@ function catalogEntry(tale) {
   return {
     lang: tale.lang, genre: tale.genre, title: tale.title, summary: tale.summary, uid: tale.uid,
     authorName: tale.authorName, words: taleWords(tale.body), publishedAt: tale.publishedAt, updatedAt: tale.updatedAt,
-    ai: tale.ai === true, place: tale.place || ""
+    ai: tale.ai === true, place: tale.place || "",
+    // a classic sent by a reader is signed by its author
+    ...(tale.sourceType === "classic" && tale.origin ? { origin: tale.origin } : {})
   };
 }
 // Steps for a write batch; "last" names the story whose entry changes (the rules read it).
@@ -2374,8 +2381,9 @@ const thread = {
 
   subscribe() {
     const id = this.box.getAttribute("data-thread");
-    if (!id || id === this.id) return;
+    if (id === this.id || (!id && !this.id)) return;
     if (this.stop) this.stop();
+    if (!id) { Object.assign(this, { id: null, stop: null, comments: null }); return; } // a club's own page
     Object.assign(this, { id, comments: null, failed: false, reply: null, edit: null, confirm: null, notes: {}, limit: PAGE, whole: false });
     this.renderComposer();
     this.renderList();

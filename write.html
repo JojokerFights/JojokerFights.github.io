@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/ https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title data-i18n="write.pageTitle">Написать историю — JoJo ING</title>
-  <meta name="claude:search" content="Страница, где читатели фэнтези-форума JoJo ING присылают свою историю, легенду или сказку: язык, жанр, название, краткое описание, текст и обязательный источник (своя история, народная, пересказ или перевод с пояснением). Перед публикацией историю проверяет модератор. Статусы присланных историй — на отдельной странице «Мои истории» (add.html).">
+  <meta name="claude:search" content="Страница, где читатели сайта фэнтези JoJo ING присылают свою историю, легенду или сказку: язык, жанр, название, краткое описание, текст и обязательный источник (своя история, народная, пересказ или перевод с пояснением). Перед публикацией историю проверяет модератор. Статусы присланных историй — на отдельной странице «Мои истории» (add.html).">
   <meta name="description" data-i18n-attr="content:add.metaDesc" content="Пришлите свою историю, легенду или сказку на JoJo ING. Модератор проверит её перед публикацией.">
   <link rel="canonical" href="https://jojoing.com/write.html">
   <link rel="alternate" hreflang="ru" href="https://jojoing.com/write.html?lang=ru">
@@ -31,6 +31,7 @@
   <link rel="icon" href="favicon.ico">
   <!-- The Content-Security-Policy above allows this script by its sha256 hash: if it changes, update the hash. -->
   <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <script src="js/lang.js?v=dev"></script>
   <link rel="stylesheet" href="css/fonts.css?v=dev">
   <!-- The first screen's fonts (Russian is the default language): fetched at once instead of after the CSS -->
   <link rel="preload" href="fonts/alegreya-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
@@ -39,7 +40,6 @@
   <link rel="preload" href="fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/style.css?v=dev">
   <script src="js/config.js?v=dev" defer></script>
-  <script src="js/translations.js?v=dev" defer></script>
   <script src="js/stories.js?v=dev" defer></script>
   <script src="js/world.js?v=dev" defer></script>
   <script src="js/art.js?v=dev" defer></script>
@@ -138,8 +138,14 @@
               <div class="tf-types">
                 <label class="tf-type"><input type="radio" name="sourceType" value="own"><span><b data-i18n="src.own">Своя история</b><small data-i18n="add.ownHint">Я автор этого текста</small></span></label>
                 <label class="tf-type"><input type="radio" name="sourceType" value="folk"><span><b data-i18n="src.folk">Народная</b><small data-i18n="add.folkHint">Легенда, сказка или предание</small></span></label>
+                <label class="tf-type"><input type="radio" name="sourceType" value="classic"><span><b data-i18n="src.classic">Классика</b><small data-i18n="add.classicHint">Чужой текст в общественном достоянии, без изменений</small></span></label>
                 <label class="tf-type"><input type="radio" name="sourceType" value="retelling"><span><b data-i18n="src.retelling">Пересказ</b><small data-i18n="add.retellingHint">Своими словами по чужому тексту</small></span></label>
                 <label class="tf-type"><input type="radio" name="sourceType" value="translation"><span><b data-i18n="src.translation">Перевод</b><small data-i18n="add.translationHint">Перевод с другого языка</small></span></label>
+              </div>
+              <div class="field" data-tf-origin hidden>
+                <label for="tf-origin" data-i18n="add.origin">Автор оригинала</label>
+                <input id="tf-origin" name="origin" type="text" maxlength="100" autocomplete="off" aria-describedby="tf-origin-hint" data-text-field>
+                <p class="field-hint" id="tf-origin-hint" data-i18n="add.originHint">Это имя будет стоять под названием, а ваше — рядом, как имя приславшего.</p>
               </div>
               <div class="field">
                 <label for="tf-note" data-tf-note-label></label>

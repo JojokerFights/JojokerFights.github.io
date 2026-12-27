@@ -18,7 +18,7 @@
  */
 
 const DRAFT_KEY = "jojo-tale-draft";
-const LIMITS = { title: [3, 120], summary: [20, 400], body: [300, 100000], note: [3, 300] };
+const LIMITS = { title: [3, 120], summary: [20, 400], body: [300, 100000], note: [3, 300], origin: [2, 100] };
 const PACE_MS = 60000; // the rules allow one submission a minute
 const DAY_SENDS = 5, DAY_MS = 864e5; // and at most 5 sends (new or again) in 24 hours
 const ID_RE = /^[A-Za-z0-9]{20}$/; // automatic document ids; anything else is not shown
@@ -51,7 +51,7 @@ export function start(ctx) {
   const sourceType = () => { const c = form.querySelector('input[name="sourceType"]:checked'); return c ? c.value : ""; };
   // "yes" / "no", or "" while the author has not answered
   const aiAnswer = () => { const c = form.querySelector('input[name="ai"]:checked'); return c ? c.value : ""; };
-  const paragraphs = (text) => String(text).split(/\n+/).map((p) => p.trim()).filter(Boolean);
+  const paragraphs = (text) => String(text).split(/\r?\n/).map((p) => p.trim());
   const dirOf = (lang) => (lang === "he" ? "rtl" : "ltr");
 
   /* ---------- The form ---------- */
@@ -61,6 +61,8 @@ export function start(ctx) {
       lang: el("lang").value, genre: el("genre").value, title: trimmed("title").replace(/\s+/g, " "),
       summary: trimmed("summary").replace(/\s+/g, " "), body: trimmed("body"),
       sourceType: sourceType(), sourceNote: trimmed("sourceNote").replace(/\s+/g, " "), ai: aiAnswer() === "yes",
+      // the author of someone else's classic; its name goes under the title
+      ...(sourceType() === "classic" ? { origin: trimmed("origin").replace(/\s+/g, " ") } : {}),
       place: el("place").value // a place on the world map (map.html), or "" for none
     };
   }
@@ -72,7 +74,7 @@ export function start(ctx) {
     const asked = mode.kind === "new" && !d.place ? new URLSearchParams(location.search).get("place") : "";
     el("place").value = d.place || asked || "";
     if (el("place").selectedIndex < 0) el("place").value = "";
-    ["title", "summary", "body", "sourceNote"].forEach((n) => { el(n).value = d[n] || ""; });
+    ["title", "summary", "body", "sourceNote", "origin"].forEach((n) => { el(n).value = d[n] || ""; });
     form.querySelectorAll('input[name="sourceType"]').forEach((r) => { r.checked = r.value === d.sourceType; });
     // drafts keep the answer as "yes"/"no"; stories as true/false (older ones have none: ask again)
     const ai = "aiAnswer" in d ? d.aiAnswer : typeof d.ai === "boolean" ? (d.ai ? "yes" : "no") : "";
@@ -105,10 +107,11 @@ export function start(ctx) {
     form.querySelector("[data-ai-locked]").hidden = !locked;
     if (locked && aiAnswer() !== "yes") form.querySelector('input[name="ai"][value="yes"]').checked = true;
     const type = sourceType() || "none";
+    form.querySelector("[data-tf-origin]").hidden = type !== "classic";
     form.querySelector("[data-tf-note-label]").textContent = t(type === "own" ? "add.noteOptional" : "add.note");
     form.querySelector("[data-tf-note-hint]").textContent = t("add.noteHint." + type);
     const lang = el("lang").value;
-    ["title", "summary", "body", "sourceNote"].forEach((n) => { el(n).setAttribute("lang", lang); el(n).setAttribute("dir", dirOf(lang)); });
+    ["title", "summary", "body", "sourceNote", "origin"].forEach((n) => { el(n).setAttribute("lang", lang); el(n).setAttribute("dir", dirOf(lang)); });
     const n = el("body").value.trim().length;
     form.querySelector("[data-count]").textContent = t("add.count", { n }) + (n < LIMITS.body[0] ? " · " + t("add.countLeft", { n: LIMITS.body[0] - n }) : "");
     form.querySelector("[data-send]").textContent = t(mode.kind === "new" ? "add.send" : mode.kind === "tale" ? "add.sendEdit" : "add.resend");
@@ -141,7 +144,7 @@ export function start(ctx) {
       previewCover = coverKey;
       preview.querySelector("[data-preview-cover]").innerHTML = art.cover(v.genre, 7, 720, 160);
     }
-    const author = (me.profile && me.profile.name) || t("add.previewYou");
+    const author = v.origin || (me.profile && me.profile.name) || t("add.previewYou");
     const source = v.sourceType
       ? '<div class="source"><p class="source-line"><span' + attrs + ">" +
         esc(t("src.label") + " " + t("src." + v.sourceType) + (v.sourceNote ? ". " + v.sourceNote : "")) + "</span></p></div>"
@@ -247,6 +250,7 @@ export function start(ctx) {
       if (len(v.body) < LIMITS.body[0]) fail("add.errBody", { n: LIMITS.body[0] });
       if (len(v.body) > LIMITS.body[1]) fail("add.errBodyLong");
       if (!v.sourceType) fail("add.errSourceType");
+      if (v.sourceType === "classic" && (len(v.origin) < LIMITS.origin[0] || len(v.origin) > LIMITS.origin[1])) fail("add.errOrigin");
       if (v.sourceType !== "own" && len(v.sourceNote) < LIMITS.note[0]) fail("add.errSourceNote");
       if (len(v.sourceNote) > LIMITS.note[1]) fail("add.errSourceNoteLong");
       if (!aiAnswer()) fail("add.errAi");
@@ -265,6 +269,7 @@ export function start(ctx) {
       const batch = F.writeBatch(db);
       const content = Object.assign({}, v, { authorName: me.profile.name, status: "pending", reason: "", updatedAt: now });
       if (mode.kind === "sub") {
+        if (!("origin" in v) && "origin" in mode.data) content.origin = F.deleteField();
         batch.update(F.doc(db, "submissions", mode.id), content);
       } else {
         const ref = F.doc(F.collection(db, "submissions"));
@@ -416,7 +421,7 @@ export function start(ctx) {
       '<p class="tale-meta"><span class="genre g-' + esc(d.genre) + '">' + esc(t("genre." + d.genre)) + "</span>" +
       '<span class="lang-badge">' + esc(t("lang." + d.lang)) + "</span>" +
       (d.ai === true ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "") +
-      "<span>" + esc(t("src." + d.sourceType)) + (d.sourceNote ? ": " + esc(d.sourceNote) : "") + "</span>" +
+      "<span>" + esc(t("src." + d.sourceType)) + (d.origin ? " (" + esc(d.origin) + ")" : "") + (d.sourceNote ? ": " + esc(d.sourceNote) : "") + "</span>" +
       (placeName(d.place) ? '<span class="place-tag">' + esc(placeName(d.place)) + "</span>" : "") + "</p>";
   }
   function placeName(id) {
@@ -518,6 +523,7 @@ export function start(ctx) {
     } catch (e) { /* keep the name from the submission */ }
     const tale = { uid: s.uid, authorName, publishedAt, updatedAt: F.serverTimestamp(), from: s.id };
     FIELDS.forEach((f) => { tale[f] = s[f]; });
+    if (s.origin) tale.origin = s.origin; // only a classic has it
     tale.ai = s.ai === true; // submissions sent before the AI mark have none
     tale.place = typeof s.place === "string" ? s.place : ""; // and before the map, no place
     const listed = await ctx.catalogState(); // the story's catalog entry goes in the same batch

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/ https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title data-i18n="club.pageTitle">Клуб — JoJo ING</title>
-  <meta name="claude:search" content="Страница клуба по интересам на фэнтези-форуме JoJo ING: широкая нарисованная обложка, название и описание клуба, темы для разговора, подходящие истории из каталога и обсуждение клуба: комментарии с ответами и лайками, писать можно после входа на сайт.">
+  <meta name="claude:search" content="Страница клуба по интересам на сайте фэнтези JoJo ING: широкая нарисованная обложка, название и описание клуба, темы для разговора, подходящие истории из каталога, а на странице темы ответы с лайками; писать можно после входа на сайт.">
   <meta name="description" data-i18n-attr="content:club.metaDesc" content="Клуб по интересам на JoJo ING: обсуждение, темы и истории.">
   <link rel="canonical" href="https://jojoing.com/club.html">
   <link rel="alternate" hreflang="ru" href="https://jojoing.com/club.html?lang=ru">
@@ -31,6 +31,7 @@
   <link rel="icon" href="favicon.ico">
   <!-- The Content-Security-Policy above allows this script by its sha256 hash: if it changes, update the hash. -->
   <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <script src="js/lang.js?v=dev"></script>
   <link rel="stylesheet" href="css/fonts.css?v=dev">
   <!-- The first screen's fonts (Russian is the default language): fetched at once instead of after the CSS -->
   <link rel="preload" href="fonts/alegreya-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
@@ -39,7 +40,6 @@
   <link rel="preload" href="fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/style.css?v=dev">
   <script src="js/config.js?v=dev" defer></script>
-  <script src="js/translations.js?v=dev" defer></script>
   <script src="js/stories.js?v=dev" defer></script>
   <script src="js/art.js?v=dev" defer></script>
   <script src="js/main.js?v=dev" defer></script>
@@ -78,9 +78,8 @@
           <div class="cards" data-club-stories></div>
           <p class="club-more"><a data-club-more href="stories.html" data-i18n="club.moreStories">Все истории этого жанра</a></p>
         </div>
-        <section class="comments" id="comments" aria-labelledby="comments-title">
-          <h2 id="comments-title"><span class="club-only" data-i18n="club.commentsTitle">Общий разговор клуба</span><span class="topic-only" data-i18n="topic.repliesTitle">Ответы</span></h2>
-          <p class="lede club-only" data-i18n="club.commentsText">Короткие реплики обо всём сразу. Для отдельного вопроса или спора лучше открыть тему.</p>
+        <section class="comments topic-only" id="comments" aria-labelledby="comments-title">
+          <h2 id="comments-title"><span data-i18n="topic.repliesTitle">Ответы</span></h2>
           <div class="thread" id="thread">
             <p class="discussion-placeholder" data-i18n="discussion.notReady">Комментарии скоро появятся здесь.</p>
           </div>
