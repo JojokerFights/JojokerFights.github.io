@@ -90,17 +90,39 @@ Settings → Secrets and variables → Actions → New repository secret,
 продажу книги и просьбы о деньгах, а отдельное письмо о книге помечено. Почтового
 адреса в подвале нет: перед отправкой `book` решить, какой указать.
 
-## 6. Служебные письма Firebase
+## 6. Письма аккаунта (Firebase через Brevo)
 
-Подтверждение почты, сброс пароля и смену адреса шлёт Firebase, на языке сайта.
-Firebase Console → Authentication → Templates, у каждого шаблона карандаш:
+Подтверждение почты, сброс пароля и смену адреса составляет Firebase на языке
+сайта, а отправляет Brevo. Код сайта для этого не меняется.
 
-- Sender name: `JoJo ING`; Reply-to: `news@jojoing.com`.
-- Customize domain → `jojoing.com`, чтобы письма шли с адреса сайта и реже попадали
-  в спам. SPF-запись (`v=spf1 …`) у домена должна быть **одна**: если она уже есть
-  (её создаёт Email Routing), дописать в неё часть `include:…`, которую покажет
-  Firebase, а не добавлять вторую.
-- Project settings → General → Public-facing name: `JoJo ING`.
+1. Brevo → Settings → **SMTP & API** → вкладка **SMTP** → Generate a new SMTP key:
+   имя `jojoing-firebase`, вариант Standard, без срока действия. Скопировать ключ
+   и SMTP login с той же вкладки. Это не ключ API от воркера.
+2. Firebase Console → Authentication → **Templates** → **SMTP settings** → Enable:
 
-Тексты самих писем не менять: Firebase разрешает править только сброс пароля, а
-готовые тексты он переводит сам.
+| Поле | Значение |
+|---|---|
+| Sender address | `news@jojoing.com` |
+| SMTP server host | `smtp-relay.brevo.com` |
+| Port | `587` |
+| Username | SMTP login из Brevo |
+| Password | SMTP-ключ |
+| Security mode | STARTTLS |
+
+3. Templates → карандаш: Sender name `JoJo ING`, Reply-to `news@jojoing.com`;
+   Action URL оставить стандартным: 28.12.2026 консоль не приняла
+   `https://jojoing.com/__/auth/action` («An error occurred updating action URL»). Project settings → General →
+   Public-facing name: `JoJo ING`. Тексты писем не менять: готовые Firebase переводит сам.
+4. Проверка: сбросить пароль на сайте и зарегистрировать новый адрес. Письма видны
+   в Brevo → Transactional → Logs.
+
+Что помнить:
+
+- 300 писем в день общие с рассылкой. Сверх лимита Brevo ставит в очередь до 1000
+  служебных писем, остальные теряются. Большую рассылку не слать в день наплыва.
+- Brevo отключает SMTP-ключ, если 90 дней не было ни одного письма.
+- Brevo подменяет ссылки в письмах на свои, для учёта переходов. На бесплатном тарифе
+  выключателя нет, можно попросить поддержку.
+- `535` в проверке: вставлен ключ API вместо SMTP или неверный login. Письма не уходят
+  из-за IP: Brevo → Settings → Security → Authorized IPs → Deactivate for SMTP.
+- Откат: выключить Enable в SMTP settings, и письма снова шлёт Firebase.
