@@ -311,6 +311,9 @@ try {
     await vera.waitForSelector("#thread .c-body:has-text('Добро пожаловать') .role-owner:text('Администратор')");
     await vera.locator("#discussion").screenshot({ path: `${SHOTS}/people-04-marks.png` });
   });
+  // counted from before the removal: the page must not try to put the lost mark back
+  let markTries = 0;
+  vera.on("console", (m) => { if (/role marks/.test(m.text())) markTries++; });
   await check("removing the moderator takes the mark off", async () => {
     await owner.click("#users .user-row:has-text('Вера') [data-u=removemod]");
     await owner.click("#users .user-form [type=submit]");
@@ -320,12 +323,8 @@ try {
   });
   await check("the removed moderator's open page loses the team's tools and stops writing the marks", async () => {
     await vera.waitForSelector("#thread .c-body:has-text('Добро пожаловать') [data-c=hide]", { state: "detached" });
-    let tries = 0;
-    const count = (m) => { if (/role marks/.test(m.text())) tries++; };
-    vera.on("console", count);
     await vera.waitForTimeout(3000);
-    vera.off("console", count);
-    assert(tries === 0, "refused writes in 3 seconds: " + tries);
+    assert(markTries === 0, "refused writes: " + markTries);
     await vera.waitForSelector("#thread .c-composer textarea"); // still a reader, may write
   });
 

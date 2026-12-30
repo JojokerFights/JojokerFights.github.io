@@ -281,11 +281,18 @@ async function syncRoles() {
   if (!stale.length) return;
   rolesSyncing = true;
   try {
+    // The two lists arrive separately, so right after a change one of them is behind. Ask for the
+    // entry itself before writing; and a moderator just removed must not try to put their mark back.
+    await checkStillTeam();
     for (const uid of stale) {
+      if (!me.admin) break;
+      const snap = await F.getDoc(F.doc(db, "admins", uid));
+      const role = !snap.exists() ? undefined : snap.data().role === "owner" ? "owner" : "moderator";
+      if (role === roles.team[uid]) continue;
       const batch = F.writeBatch(db);
-      roleEntry(batch, uid, want[uid]);
+      roleEntry(batch, uid, role);
       await batch.commit();
-      if (want[uid]) roles.team[uid] = want[uid]; else delete roles.team[uid];
+      if (role) roles.team[uid] = role; else delete roles.team[uid];
     }
   } catch (e) {
     console.warn("[community] role marks", e);
