@@ -254,7 +254,7 @@ function taleSeed(id) {
   return h + 1;
 }
 function taleImage(genre, id) {
-  const l = ART.look(genre, taleSeed(id)), file = "images/covers/" + genre + "-" + l.sky + l.flip + ".png";
+  const l = ART.look(genre, taleSeed(id)), file = "images/covers/" + genre + "-" + l.scene + l.sky + ".png";
   return fs.existsSync(path.join(SITE, file)) ? file : "images/og.jpg";
 }
 function plain(v) {

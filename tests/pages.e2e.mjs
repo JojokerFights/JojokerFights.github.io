@@ -244,14 +244,14 @@ try {
 
   await check("a reader's story has a picture of its own look in link previews", async () => {
     const image = meta((await rawPage("tale-" + TALE + ".html")).html, "og:image");
-    assert(/^https:\/\/jojoing\.com\/images\/covers\/dark-[0-2][01]\.png$/.test(image), image);
+    assert(/^https:\/\/jojoing\.com\/images\/covers\/dark-[0-4][0-2]\.png$/.test(image), image);
     assert(fs.existsSync(path.join(SERVED, new URL(image).pathname)), "the picture exists");
     // every look a cover can have has its picture, and it is the look the site draws
     const page = await newPage();
     await page.goto(BASE + "stories.html");
     const looks = await page.evaluate(() => ["epic", "fairy", "dark", "myth"].flatMap((g) =>
-      [...new Set(Array.from({ length: 300 }, (_, i) => { const l = window.JOJO_ART.look(g, i + 1); return g + "-" + l.sky + l.flip; }))]));
-    assert(looks.length === 24, "looks: " + looks.length);
+      [...new Set(Array.from({ length: 300 }, (_, i) => { const l = window.JOJO_ART.look(g, i + 1); return g + "-" + l.scene + l.sky; }))]));
+    assert(looks.length === 60, "looks: " + looks.length);
     for (const l of looks) assert(fs.existsSync(path.join(SITE, "images/covers/" + l + ".png")), l + ".png: run node tools/covers.mjs");
   });
 

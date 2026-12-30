@@ -2,7 +2,7 @@
 /*
  * Draws the link-preview pictures of the classic stories: images/covers/story-<id>.png, 1200×630,
  * the story's own cover from js/art.js with the site's name. tools/build-pages.mjs puts them
- * into og:image. Readers' stories share images/covers/<genre>-<sky><flip>.png, one picture for
+ * into og:image. Readers' stories share images/covers/<genre>-<scene><sky>.png, one picture for
  * each look a cover can have (JOJO_ART.look), so nothing has to be drawn at deploy time.
  * Run again after adding a classic story or changing the covers (needs Playwright, as in tests/):
  *   node tools/covers.mjs
@@ -31,7 +31,7 @@ const pictures = await page.evaluate(() => {
   for (const genre of ["epic", "fairy", "dark", "myth"]) {
     const seen = {};
     for (let seed = 1; seed <= 200; seed++) {
-      const l = window.JOJO_ART.look(genre, seed), name = genre + "-" + l.sky + l.flip;
+      const l = window.JOJO_ART.look(genre, seed), name = genre + "-" + l.scene + l.sky;
       if (!seen[name]) { seen[name] = true; list.push({ name, genre, seed }); }
     }
   }
