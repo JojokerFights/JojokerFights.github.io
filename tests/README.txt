@@ -48,6 +48,9 @@
   checks/newsletter-check.mjs  рассылка: подписка, подтверждение, отписка,
                       защита от ботов и все письма на четырёх языках.
                       Brevo и Cloudflare заменены заглушками, писем не уходит.
+  checks/listen-check.cjs  озвучка историй: кнопка «Слушать», пауза, скорость,
+                      переход по абзацам, выбор голоса, подсказка, когда
+                      голоса нет. Голос заменён заглушкой, звука нет.
   checks/fonts-check.cjs  шрифты: все страницы (ru и he) берут шрифты
                       из папки fonts/ сайта, к Google Fonts запросов нет,
                       CSP ничего не блокирует.
@@ -107,7 +110,8 @@ npm install.
   npm run check:appcheck App Check
   npm run check:fonts    шрифты со своего домена
   npm run check:build    сборка страниц историй
-  npm run checks         все пять проверок выше
+  npm run check:listen   озвучка историй
+  npm run checks         все проверки выше
   npm run check:headers  заголовки безопасности на jojoing.com (вручную)
 
 В конце каждого набора печатается строка вида «36 passed, 0 failed».

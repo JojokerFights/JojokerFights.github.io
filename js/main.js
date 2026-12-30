@@ -2029,6 +2029,7 @@
   window.addEventListener("load", function () {
     if (!location.hash || /^#(story|tale|genre|club)-/.test(location.hash)) return;
     var target = document.getElementById(location.hash.slice(1));
+    if (target && target.nodeName === "DETAILS") target.open = true; // a question of the FAQ
     if (target) target.scrollIntoView({ behavior: "instant" });
   });
 })();
