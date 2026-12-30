@@ -58,7 +58,8 @@
 - Та же сборка вписывает карточки историй в `index.html` и `stories.html`; их вид
   (`card`) должен совпадать с `cardHTML` в `js/main.js`.
 - Картинки превью лежат в `images/covers/`. После новой классики или правки обложек
-  в `js/art.js` запустить `node tools/covers.mjs`.
+  в `js/art.js` запустить `node tools/covers.mjs`. У каждой классической истории своя
+  сцена в `CLASSICS` (`js/art.js`, по номеру); без неё она получит общую сцену жанра.
 - Проверить локально, в копии папки: `node tools/build-pages.mjs --no-tales`.
 
 ## Тесты
