@@ -662,11 +662,11 @@ async function createProfile(user) {
   // The name is taken in the same batch; a name already in use gets a number
   // (a Google name or the default "Reader" often is).
   const base = cleanName(keptName(user) || user.displayName || (user.email || "").split("@")[0]);
-  let lastError;
+  let lastError, taken = 0;
   for (let i = 0; i < 6; i++) {
-    const name = i === 0 ? base : (base.slice(0, 34) + " " + (100 + Math.floor(Math.random() * 9900)));
+    const name = taken === 0 ? base : (base.slice(0, 34) + " " + (100 + Math.floor(Math.random() * 9900)));
     const owner = await nameOwner(name).catch(() => null);
-    if (owner && owner !== user.uid) continue;
+    if (owner && owner !== user.uid) { taken++; continue; }
     const batch = F.writeBatch(db);
     batch.set(ref, { name, avatar: photo ? "photo" : "sigil-" + (hash(user.uid) % 8), photoURL: photo, createdAt: F.serverTimestamp() });
     if (!owner) batch.set(nameRef(name), { uid: user.uid });
@@ -674,7 +674,9 @@ async function createProfile(user) {
     // Confirming the email (a new token) or a short disconnect can cut off the answer to a write
     // that went through; Firestore then sends it again and is refused, as the profile is there.
     if (await F.getDoc(ref).then((snap) => snap.exists(), () => false)) { keepPendingName("", ""); return; }
-    // otherwise the name was taken a moment ago: the next number
+    // refused: the name was taken a moment ago, so the next try has a number;
+    // a lost connection says nothing about the name, which is tried again as it is
+    if (lastError.code === "permission-denied") taken++;
   }
   throw lastError || new Error("no free name");
 }
