@@ -611,6 +611,7 @@
     return /^[A-Za-z0-9]{20}$/.test(d.id) && LANGS.indexOf(d.lang) >= 0 && GENRES.indexOf(d.genre) >= 0 &&
       (typeof d.body === "string" ? ["own", "folk", "classic", "retelling", "translation"].indexOf(d.sourceType) >= 0 : typeof d.words === "number");
   }
+  var COVER_RE = /^(epic|fairy|dark|myth)-[0-4][0-2]$/;
   function taleStory(d) {
     var full = typeof d.body === "string";
     var words = full ? storyWords(d.body) : d.words;
@@ -623,6 +624,7 @@
       date: isoDay(published), time: published, minutes: Math.max(1, Math.round(words / 180)), likes: 0,
       uid: d.uid, sourceType: d.sourceType || "own", sourceNote: d.sourceNote || "", ai: d.ai === true,
       place: typeof d.place === "string" && /^[a-z]{2,20}$/.test(d.place) ? d.place : "",
+      cover: COVER_RE.test(d.cover) ? d.cover : "", // the scene its author picked (js/art.js), or ""
       sender: origin ? d.authorName : "",
       ru: { title: d.title, author: origin || d.authorName, text: d.summary, body: paragraphs }
     };
@@ -651,7 +653,7 @@
   }
   function cardHTML(story) {
     return '<a class="card" href="' + storyHref(story) + '">' +
-      '<div class="card-art">' + (ART ? ART.cover(story.genre, story.seed, 400, 220) : "") + "</div>" +
+      '<div class="card-art">' + (ART ? ART.cover(story.genre, story.seed, 400, 220, story.cover) : "") + "</div>" +
       '<div class="card-body"><span class="card-tags"><span class="genre g-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</span>" + langBadge(story) + aiBadge(story) + "</span>" +
       "<h3" + langAttrs(story) + ">" + esc(field(story, "title")) + "</h3><p" + langAttrs(story) + ">" + esc(field(story, "text")) + "</p>" + metaHTML(story) + "</div></a>";
   }
@@ -926,10 +928,11 @@
     // What the build wrote into a reader's story's page (tale-<id>.html): its text and genre
     var ownText = /^tale-/.test(document.body.getAttribute("data-story") || "") && box.querySelector("[data-text]").innerHTML.trim();
     var ownGenre = GENRES.filter(function (g) { return box.querySelector("[data-genre-link] .g-" + g); })[0];
-    function drawCover(key, genre, seed) {
-      if (!cover || !ART || coverKey === key + genre) return;
-      coverKey = key + genre;
-      cover.innerHTML = ART.cover(genre, seed, 1200, 360);
+    var ownCover = document.body.getAttribute("data-story-cover") || "";
+    function drawCover(key, genre, seed, pick) {
+      if (!cover || !ART || coverKey === key + genre + pick) return;
+      coverKey = key + genre + pick;
+      cover.innerHTML = ART.cover(genre, seed, 1200, 360, pick);
     }
     // Classics by number, then readers' stories from the oldest.
     function readingOrder() {
@@ -947,7 +950,7 @@
       notFound.hidden = index >= 0 || waiting || builtIn;
       if (loading) loading.hidden = !waiting || builtIn;
       if (cover) cover.hidden = box.hidden;
-      if (builtIn && ownGenre) drawCover(key, ownGenre, taleSeed(key.slice(5)));
+      if (builtIn && ownGenre) drawCover(key, ownGenre, taleSeed(key.slice(5)), ownCover);
       if (index < 0 || waiting) { story = null; if (!builtIn) coverKey = ""; return; }
       story = order[index];
       // Another classic asked for by #hash on a story's own page, which has no other texts: go to its page.
@@ -958,7 +961,7 @@
       }
       prev = order[(index - 1 + order.length) % order.length];
       next = order[(index + 1) % order.length];
-      drawCover(story.key, story.genre, story.seed);
+      drawCover(story.key, story.genre, story.seed, story.cover || "");
       // community.js shows the comments of the thread named here
       var thread = document.querySelector("#thread");
       if (thread && thread.getAttribute("data-thread") !== story.key) {
@@ -1873,6 +1876,7 @@
     storyHTML: storyHTML,
     storyWords: storyWords,
     storyHref: storyHref,
+    taleSeed: taleSeed,
     /* Where a comment thread lives: { title, href }, or null while a reader's story is not loaded yet. */
     place: function (thread) {
       var club = /^club-([a-z]+)$/.exec(thread || "");

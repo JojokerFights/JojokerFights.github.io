@@ -2188,6 +2188,7 @@ function catalogEntry(tale) {
     lang: tale.lang, genre: tale.genre, title: tale.title, summary: tale.summary, uid: tale.uid,
     authorName: tale.authorName, words: taleWords(tale.body), publishedAt: tale.publishedAt, updatedAt: tale.updatedAt,
     ai: tale.ai === true, place: tale.place || "",
+    ...(tale.cover ? { cover: tale.cover } : {}), // only if its author picked one
     // a classic sent by a reader is signed by its author
     ...(tale.sourceType === "classic" && tale.origin ? { origin: tale.origin } : {})
   };

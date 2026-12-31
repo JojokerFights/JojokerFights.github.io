@@ -179,7 +179,8 @@ try {
   const TALE = "PagesTaleAAAAAAAAA01", NEW_TALE = "PagesTaleNotBuilt002";
   const at = new Date("2026-12-10T10:00:00Z");
   const body = ["## Начало", "Жила-была **ведьма** у болота. " + "Слова ".repeat(60), "<script>alert(1)</script> осталось текстом.", "## Конец", "И всё."].join("\n");
-  await put("tales/" + TALE, { uid: "AuthorUidAuthorUid01", authorName: "Мара", lang: "ru", genre: "dark", title: "Ведьма с болота", summary: "Короткая история о ведьме, которая жила у болота.", body, sourceType: "own", sourceNote: "", ai: false, place: "", publishedAt: at, updatedAt: at, from: "x" });
+  const STORY = { uid: "AuthorUidAuthorUid01", authorName: "Мара", lang: "ru", genre: "dark", title: "Ведьма с болота", summary: "Короткая история о ведьме, которая жила у болота.", body, sourceType: "own", sourceNote: "", ai: false, place: "", publishedAt: at, updatedAt: at, from: "x" };
+  await put("tales/" + TALE, STORY);
   await put("catalog/tales", { last: TALE, items: { [TALE]: { lang: "ru", genre: "dark", title: "Ведьма с болота", summary: "Короткая история о ведьме, которая жила у болота.", uid: "AuthorUidAuthorUid01", authorName: "Мара", words: 70, publishedAt: at, updatedAt: at, ai: false, place: "" } } });
 
   await check("the build writes a page for every classic in each language and for the reader's story", async () => {
@@ -253,6 +254,21 @@ try {
       [...new Set(Array.from({ length: 300 }, (_, i) => { const l = window.JOJO_ART.look(g, i + 1); return g + "-" + l.scene + l.sky; }))]));
     assert(looks.length === 60, "looks: " + looks.length);
     for (const l of looks) assert(fs.existsSync(path.join(SITE, "images/covers/" + l + ".png")), l + ".png: run node tools/covers.mjs");
+  });
+
+  await check("a cover picked by the author is on the story's page, its card and its link preview", async () => {
+    await put("tales/" + TALE, { ...STORY, cover: "myth-21" });
+    execFileSync("node", [path.join(SITE, "tools/build-pages.mjs"), "--site=" + SERVED], { env: { ...process.env, FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080", GCLOUD_PROJECT: PROJECT }, encoding: "utf8" });
+    const { html } = await rawPage("tale-" + TALE + ".html");
+    assert(meta(html, "og:image") === "https://jojoing.com/images/covers/myth-21.png", meta(html, "og:image"));
+    assert(html.includes('data-story-cover="myth-21"'), "the page names it");
+    const page = await newPage();
+    await page.goto(BASE + "tale-" + TALE + ".html");
+    await page.waitForSelector("[data-cover] svg");
+    // names inside a drawing start with its genre, the story's id and its look
+    assert(/jjmyth\d+p21w/.test(await page.innerHTML("[data-cover]")), "the reading page draws it");
+    assert(/jjmyth\d+p21w/.test((await rawPage("stories.html")).html), "the built card draws it");
+    await put("tales/" + TALE, STORY);
   });
 
   await check("a story's own page does not load the texts of the other stories", async () => {

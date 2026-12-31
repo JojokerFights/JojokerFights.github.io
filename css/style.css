@@ -755,6 +755,21 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .tf-type input { margin: 3px 0 0; accent-color: var(--forest); flex: none; }
 .tf-type span { display: grid; gap: 2px; }
 .tf-type small { color: var(--muted); font-size: .85rem; }
+.tf-cover-now { min-height: 88px; display: flex; align-items: center; gap: 14px; }
+.tf-cover-now > .tf-scene-pic { width: 160px; flex: none; }
+.tf-cover-now > span:last-child { display: grid; gap: 8px; justify-items: start; }
+.tf-cover-choice { display: grid; gap: 16px; }
+.tf-cover-choice[hidden] { display: none; }
+.tf-cover-choice .label { margin: 0 0 8px; }
+.tf-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.tf-scenes.tf-skies { grid-template-columns: repeat(3, minmax(0, 170px)); }
+.tf-scene { position: relative; display: grid; gap: 4px; align-content: start; font-size: .85rem; cursor: pointer; }
+.tf-scene-pic { display: grid; place-items: center; aspect-ratio: 400 / 220; border-radius: 10px; overflow: hidden; background: var(--mist); color: var(--forest); font-size: 1.6rem; }
+.tf-scene-pic[hidden] { display: none; }
+.tf-scene-pic svg { display: block; width: 100%; height: 100%; }
+.tf-scene input:checked + .tf-scene-pic { outline: 3px solid var(--forest); outline-offset: 2px; }
+.tf-scene input:checked ~ span:last-child { font-weight: 600; }
+.tf-scene input:focus-visible + .tf-scene-pic { outline: 3px solid var(--glow); outline-offset: 2px; }
 .tf-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .tale-editing { padding: 12px 16px; border-radius: 12px; background: var(--mist); border-inline-start: 4px solid var(--glow); font-size: .95rem; }
 .tale-editing .tale-reason { display: block; margin-top: 6px; }

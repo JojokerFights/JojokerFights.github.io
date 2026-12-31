@@ -132,6 +132,25 @@
               <p class="field-hint" id="tf-body-hint"><span data-i18n="add.bodyHint">Каждый абзац с новой строки. От 300 знаков. Кнопки над полем добавят главы, курсив и разделители.</span> <span class="tf-count" data-count></span></p>
             </div>
 
+            <fieldset class="tf-source" data-cover-field>
+              <legend data-i18n="add.cover">Обложка</legend>
+              <p class="field-hint" data-i18n="add.coverHint">Выберите картинку, которая подходит к сюжету. Можно не выбирать: тогда сайт подберёт её по жанру.</p>
+              <div class="tf-cover-now">
+                <span class="tf-scene-pic" data-cover-now aria-hidden="true" hidden></span>
+                <span><b data-cover-name></b><button class="btn btn-quiet btn-sm" type="button" data-cover-open aria-expanded="false" aria-controls="tf-cover-choice"></button></span>
+              </div>
+              <div class="tf-cover-choice" id="tf-cover-choice" data-cover-choice hidden>
+                <div>
+                  <p class="label" id="tf-scene-label" data-i18n="add.coverScene">Сцена</p>
+                  <div class="tf-scenes" role="radiogroup" aria-labelledby="tf-scene-label" data-cover-scenes></div>
+                </div>
+                <div data-cover-sky hidden>
+                  <p class="label" id="tf-sky-label" data-i18n="add.coverSky">Небо</p>
+                  <div class="tf-scenes tf-skies" role="radiogroup" aria-labelledby="tf-sky-label" data-cover-skies></div>
+                </div>
+              </div>
+            </fieldset>
+
             <fieldset class="tf-source">
               <legend data-i18n="add.source">Источник</legend>
               <p class="field-hint" data-i18n="add.sourceHint">Укажите, откуда эта история. Без источника модератор её не опубликует.</p>
