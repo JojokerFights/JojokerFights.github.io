@@ -24,6 +24,8 @@ const PACE_MS = 60000; // the rules allow one submission a minute
 const DAY_SENDS = 5, DAY_MS = 864e5; // and at most 5 sends (new or again) in 24 hours
 const ID_RE = /^[A-Za-z0-9]{20}$/; // automatic document ids; anything else is not shown
 const COVER_RE = /^(epic|fairy|dark|myth)-[0-4][0-2]$/; // the same in firestore.rules
+const GENRES = ["epic", "fairy", "dark", "myth"];
+const COVER_SCENES = GENRES.flatMap((g) => [0, 1, 2, 3, 4].map((i) => g + "-" + i));
 const FIELDS = ["lang", "genre", "title", "summary", "body", "sourceType", "sourceNote"];
 
 export function start(ctx) {
@@ -156,7 +158,7 @@ export function start(ctx) {
     box.innerHTML = html();
   }
   function renderCovers() {
-    const art = window.JOJO_ART, lang = ctx.site.lang(), genre = el("genre").value;
+    const art = window.JOJO_ART, lang = ctx.site.lang(), genre = GENRES.find((g) => g === el("genre").value) || "epic";
     form.querySelector("[data-cover-field]").hidden = !art;
     if (!art) return;
     const scene = cover.slice(0, -1), sky = cover.slice(-1) || "0", known = mode.kind !== "new";
@@ -167,7 +169,7 @@ export function start(ctx) {
     form.querySelector("[data-cover-open]").textContent = t(coverBox.hidden ? "add.coverChange" : "add.coverHide");
     if (coverBox.hidden) return;
     // the scenes of the story's genre come first
-    const genres = [genre].concat(["epic", "fairy", "dark", "myth"].filter((g) => g !== genre));
+    const genres = [genre].concat(GENRES.filter((g) => g !== genre));
     redraw("scenes", [genre, sky, lang].join(), coverBox.querySelector("[data-cover-scenes]"), () =>
       coverOption("coverScene", "", !cover, "✻", t("add.coverAuto")) +
       genres.map((g) => [0, 1, 2, 3, 4].map((i) =>
@@ -188,9 +190,10 @@ export function start(ctx) {
     form.querySelector("[data-cover-open]").addEventListener("click", () => { openCovers(coverBox.hidden); renderCovers(); });
     // before the form's own listeners, which save the draft and redraw
     coverBox.addEventListener("input", (e) => {
-      const v = e.target.value;
-      if (e.target.name === "coverScene") cover = v ? v + (cover.slice(-1) || "0") : "";
-      else if (e.target.name === "coverSky") cover = cover.slice(0, -1) + v;
+      // taken from our own lists, never from the page: the value goes on into HTML
+      const scene = COVER_SCENES.find((x) => x === e.target.value), sky = ["0", "1", "2"].find((x) => x === e.target.value);
+      if (e.target.name === "coverScene") cover = scene ? scene + (cover.slice(-1) || "0") : "";
+      else if (e.target.name === "coverSky" && sky) cover = cover.slice(0, -1) + sky;
     });
   }
 
