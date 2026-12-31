@@ -287,6 +287,26 @@ try {
     assert(await author.isHidden("[data-preview]"), "hidden again");
     assert(await author.evaluate(() => document.activeElement.hasAttribute("data-preview-open")), "focus back on the button");
   });
+  await check("the author picks a cover: a scene, then its sky; the draft keeps it", async () => {
+    assert((await author.textContent("[data-cover-name]")) === "На выбор сайта", "no cover at first");
+    await author.click("[data-cover-open]");
+    assert((await author.$$("[data-cover-scenes] input")).length === 21, "20 scenes and the site's choice");
+    assert(await author.isHidden("[data-cover-sky]"), "no sky before a scene");
+    const genre = await author.inputValue("#tf-genre");
+    assert((await author.$eval("[data-cover-scenes] label:nth-child(2) input", (i) => i.value)) === genre + "-0", "the story's genre first");
+    await author.click("[data-cover-scenes] label:has-text('Глаза в лесу')");
+    await author.click("[data-cover-skies] label:nth-child(3)");
+    assert((await author.textContent("[data-cover-name]")) === "Глаза в лесу", "name");
+    // the keyboard stays where it is while the pictures follow
+    assert(await author.evaluate(() => document.activeElement.name === "coverSky"), "focus kept");
+    await author.click("[data-cover-scenes] label:has-text('Маяк')");
+    assert(await author.isChecked("[data-cover-skies] input[value='2']"), "the sky stays with another scene");
+    await shot(author, "t01c-cover");
+    const now = await author.$eval("[data-cover-now]", (e) => e.innerHTML);
+    await author.reload();
+    await author.waitForSelector("#tale-form:not([hidden])");
+    assert((await author.textContent("[data-cover-name]")) === "Маяк" && (await author.$eval("[data-cover-now]", (e) => e.innerHTML)) === now, "kept in the draft");
+  });
   await check("the rights box is required", async () => {
     await author.click("[data-send]");
     await author.waitForSelector("#tale-form [data-error]:has-text('Подтвердите')");
@@ -298,7 +318,8 @@ try {
     await author.waitForSelector("#tale-form [data-note]:has-text('История отправлена')");
     assert((await author.inputValue("#tf-title")) === "", "form cleared");
     const subs = await list("submissions");
-    assert(subs.length === 1 && subs[0].status === "pending" && subs[0].sourceType === "folk", JSON.stringify(subs));
+    assert(subs.length === 1 && subs[0].status === "pending" && subs[0].sourceType === "folk" && subs[0].cover === "dark-42", JSON.stringify(subs));
+    assert((await author.textContent("[data-cover-name]")) === "На выбор сайта", "cover cleared");
     subId = subs[0].id;
     await author.click("a[href='add.html#mine']");
     await author.waitForSelector("[data-mine] .tale-item:has-text('Перевозчик') .st-pending:text('На проверке')");
@@ -402,7 +423,7 @@ try {
     taleId = tales[0].id;
     const items = await catalogItems();
     const e = items && items[taleId];
-    assert(e && e.title === "Перевозчик" && e.authorName === "Сказитель" && +e.words > 50 && !("body" in e), "catalog entry: " + JSON.stringify(items));
+    assert(e && e.cover === "dark-42" && tales[0].cover === "dark-42" && e.title === "Перевозчик" && e.authorName === "Сказитель" && +e.words > 50 && !("body" in e), "catalog entry: " + JSON.stringify(items));
   });
   await check("the author hears that the story is published, once", async () => {
     await author.goto(BASE + "index.html");
@@ -446,6 +467,12 @@ try {
     await v.waitForSelector("[data-catalog] .card:has-text('Перевозчик') .lang-badge:text('RU')");
     assert((await v.$$("[data-catalog] .card")).length === 15, "15 cards");
     assert((await v.textContent("[data-catalog] .card:first-child h3")) === "Перевозчик", "newest first");
+    const art = (card) => card.evaluate((c, [id, pick]) => {
+      const box = document.createElement("div");
+      box.innerHTML = window.JOJO_ART.cover("myth", window.JOJO_SITE.taleSeed(id), 400, 220, pick);
+      return c.innerHTML === box.innerHTML;
+    }, [taleId, "dark-42"]);
+    assert(await art(await v.$("[data-catalog] .card:first-child .card-art")), "the card has the picked cover");
     await shot(v, "t04-catalog");
     await v.selectOption("#story-lang", "en");
     await v.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 14);
@@ -498,6 +525,9 @@ try {
     await author.waitForSelector("[data-editing]:has-text('опубликованную историю')");
     await author.fill("#tf-title", "Перевозчик и река");
     await author.selectOption("#tf-place", "abbey"); // a place on the world map
+    assert((await author.textContent("[data-cover-name]")) === "Маяк", "the edit starts with the story's cover");
+    await author.click("[data-cover-open]");
+    await author.click("[data-cover-scenes] label:has-text('На выбор сайта')");
     await author.check("#tale-form input[name=rights]");
     await author.click("[data-send]");
     await author.waitForSelector("#tale-form [data-note]:has-text('Правка отправлена')");
@@ -521,6 +551,7 @@ try {
     const e = (await catalogItems())[taleId];
     assert(e && e.title === "Перевозчик и река" && e.publishedAt === before, "catalog entry follows: " + JSON.stringify(e));
     assert(tale.place.stringValue === "abbey" && e.place === "abbey", "the place goes with the story: " + JSON.stringify(e));
+    assert(!("cover" in tale) && !("cover" in e), "the picked cover was taken off: " + JSON.stringify(e));
   });
   await check("the story is on the world map; finishing it stamps the passport in the account", async () => {
     await author.goto(BASE + "map.html#place-abbey");
@@ -696,11 +727,22 @@ try {
     await mod.waitForSelector("#team:not([hidden]) .team-item");
     assert(!(await mod.$("#team form[data-form=addMod]")), "a moderator without the owner role cannot add");
     await makeAdmin(modUid, "owner");
+    let release;
+    const held = new Promise((r) => { release = r; });
+    await mod.route(/documents:runQuery/, async (r) => { if (/"dmFlags"/.test(r.request().postData() || "")) await held; await r.continue(); });
     await mod.reload();
     await mod.waitForSelector("#team .team-item:has-text('владелец')");
+    await mod.waitForLoadState("load");
+    await mod.waitForTimeout(500); // everything else has come
     await mod.fill("#team-uid", authorUid);
+    // the last of the page's data comes while the owner is typing: the list is drawn again, the typed id stays
+    await mod.$eval("#team .team-list", (el) => { el.dataset.old = "1"; });
+    release();
+    await mod.waitForFunction(() => !document.querySelector("#team .team-list").dataset.old);
+    assert((await mod.inputValue("#team-uid")) === authorUid && (await mod.evaluate(() => document.activeElement.id)) === "team-uid", "the typed id and the focus stay");
     await mod.click("#team form[data-form=addMod] [type=submit]");
     await mod.waitForSelector("#team .team-item:has-text('Сказитель')");
+    await mod.waitForFunction(() => document.querySelector("#team-uid").value === "");
     await author.goto(BASE + "add.html#team");
     await author.reload(); // the role is read when the page loads
     await author.waitForSelector("#team:not([hidden]) .team-item:has-text('Хранитель')");

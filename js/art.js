@@ -3,8 +3,9 @@
  * so it looks the same on every visit.
  *   JOJO_ART.hero()                - the home page twilight forest with the castle
  *   JOJO_ART.strip(kind)           - a band of forest: "page" (bottom of a night band) or "footer"
- *   JOJO_ART.cover(genre, seed, W, H) - a cover for a story card or the reading page: a classic's own
- *                                    scene (seed = its number) or one of its genre's scenes
+ *   JOJO_ART.cover(genre, seed, W, H, pick) - a cover for a story card or the reading page: the one its
+ *                                    author picked ("<genre>-<scene><sky>"), a classic's own scene
+ *                                    (seed = its number) or one of its genre's scenes
  *   JOJO_ART.look(genre, seed)     - which of its genre's scenes and skies a cover gets
  *   JOJO_ART.book()                - the open book with a forest growing out of it (about page)
  *   JOJO_ART.divider()             - a small ornament between story and notes
@@ -380,6 +381,8 @@
   }
 
   /* Scenes readers' stories and clubs share, five for each genre. */
+  // Authors pick covers by these positions ("dark-42" is kept in the database and checked in
+  // firestore.rules): add new scenes at the end of a genre, never reorder them.
   var SCENES = {
     epic: [
       function castleOnHill(c, p) {
@@ -778,12 +781,21 @@
     return { scene: scene, sky: sky, flip: (scene + sky) & 1 };
   }
 
-  function cover(genre, seed, W, H) {
+  // The author's pick, "<genre>-<scene><sky>", as { genre, scene, sky, flip }; null for anything else.
+  function picked(pick) {
+    var m = /^([a-z]+)-(\d)([0-2])$/.exec(pick || "");
+    if (!m || !SCENES.hasOwnProperty(m[1]) || !SCENES[m[1]][+m[2]]) return null;
+    return { genre: m[1], scene: +m[2], sky: +m[3], flip: (+m[2] + +m[3]) & 1 };
+  }
+
+  function cover(genre, seed, W, H, pick) {
     W = W || 400; H = H || 220;
     if (!SCENES[genre]) genre = "epic";
-    var own = CLASSICS[seed], l = look(genre, seed), wide = W * 220 / H, A = 200 - wide / 2;
+    var l = picked(pick), own = l ? null : CLASSICS[seed];
+    if (l) genre = l.genre; else l = look(genre, seed);
+    var wide = W * 220 / H, A = 200 - wide / 2;
     // the same story always gives the same picture, so its gradients can share a name wherever it stands
-    var c = pen(rng(mix(seed) % 2147483000 + 1), A, A + wide, own ? own[0] : SKIES[genre][l.sky], "jj" + genre + seed + "w" + Math.round(wide));
+    var c = pen(rng(mix(seed) % 2147483000 + 1), A, A + wide, own ? own[0] : SKIES[genre][l.sky], "jj" + genre + seed + (pick ? "p" + l.scene + l.sky : "") + "w" + Math.round(wide));
     (own ? own[1] : SCENES[genre][l.scene])(c, c.p);
     return '<svg viewBox="' + n(A) + " 0 " + n(wide) + ' 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">' +
       (!own && l.flip ? '<g transform="matrix(-1 0 0 1 400 0)">' + c.s + "</g>" : c.s) + "</svg>";

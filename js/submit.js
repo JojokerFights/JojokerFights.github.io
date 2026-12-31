@@ -7,6 +7,7 @@
  *   with a required source: own / folk / retelling / translation and a note,
  *   and a required answer whether AI helped write it ("ai": such stories go
  *   to their own section of the catalog, stories.html#ai).
+ *   The author may pick a cover among the site's scenes ("cover", see js/art.js).
  *   A new story's draft is kept in localStorage until it is sent.
  * - #edit-<submission id> edits a submission that is waiting or was rejected;
  *   #tale-<story id> proposes an edit of a published story (it goes through
@@ -22,6 +23,9 @@ const LIMITS = { title: [3, 120], summary: [20, 400], body: [300, 100000], note:
 const PACE_MS = 60000; // the rules allow one submission a minute
 const DAY_SENDS = 5, DAY_MS = 864e5; // and at most 5 sends (new or again) in 24 hours
 const ID_RE = /^[A-Za-z0-9]{20}$/; // automatic document ids; anything else is not shown
+const COVER_RE = /^(epic|fairy|dark|myth)-[0-4][0-2]$/; // the same in firestore.rules
+const GENRES = ["epic", "fairy", "dark", "myth"];
+const COVER_SCENES = GENRES.flatMap((g) => [0, 1, 2, 3, 4].map((i) => g + "-" + i));
 const FIELDS = ["lang", "genre", "title", "summary", "body", "sourceType", "sourceNote"];
 
 export function start(ctx) {
@@ -38,6 +42,7 @@ export function start(ctx) {
 
   let mySubs = null, myTales = null, stops = [], watchedUid = null;
   let mode = { kind: "new" }, modeKey = "", gateKey = "", busy = false;
+  let cover = ""; // the picked cover, or ""
   const rejecting = new Set(); // queue items with the reason form open
   const reasons = {};          // typed rejection reasons, kept across re-renders
 
@@ -63,7 +68,8 @@ export function start(ctx) {
       sourceType: sourceType(), sourceNote: trimmed("sourceNote").replace(/\s+/g, " "), ai: aiAnswer() === "yes",
       // the author of someone else's classic; its name goes under the title
       ...(sourceType() === "classic" ? { origin: trimmed("origin").replace(/\s+/g, " ") } : {}),
-      place: el("place").value // a place on the world map (map.html), or "" for none
+      place: el("place").value, // a place on the world map (map.html), or "" for none
+      ...(cover ? { cover } : {}) // a picked cover; without one the site chooses by the story's id
     };
   }
 
@@ -74,6 +80,8 @@ export function start(ctx) {
     const asked = mode.kind === "new" && !d.place ? new URLSearchParams(location.search).get("place") : "";
     el("place").value = d.place || asked || "";
     if (el("place").selectedIndex < 0) el("place").value = "";
+    cover = COVER_RE.test(d.cover || "") ? d.cover : "";
+    openCovers(false);
     ["title", "summary", "body", "sourceNote", "origin"].forEach((n) => { el(n).value = d[n] || ""; });
     form.querySelectorAll('input[name="sourceType"]').forEach((r) => { r.checked = r.value === d.sourceType; });
     // drafts keep the answer as "yes"/"no"; stories as true/false (older ones have none: ask again)
@@ -125,7 +133,68 @@ export function start(ctx) {
       banner.innerHTML = esc(t(s.status === "rejected" ? "add.editingRejected" : "add.editingPending")) +
         (s.status === "rejected" && s.reason ? '<span class="tale-reason">' + esc(t("add.reason", { reason: s.reason })) + "</span>" : "");
     }
+    renderCovers();
     if (preview && !preview.hidden) renderPreview();
+  }
+
+  /* ---------- The cover: one of the site's scenes under one of three skies ----------
+     Kept as "<genre>-<scene><sky>", the name of its link-preview picture (images/covers). */
+
+  const coverBox = form && form.querySelector("[data-cover-choice]");
+  const drawn = {}; // what each part shows now, so that typing in the form redraws nothing
+
+  // The seed the published story will have; a new story gets its id only when it is sent.
+  function coverSeed() {
+    const id = mode.kind === "tale" ? mode.id : mode.kind === "sub" ? mode.data.storyId || mode.id : "";
+    return id ? ctx.site.taleSeed(id) : 7;
+  }
+  function coverOption(group, value, checked, pic, name) {
+    return '<label class="tf-scene"><input class="visually-hidden" type="radio" name="' + group + '" value="' + value + '"' + (checked ? " checked" : "") + ">" +
+      '<span class="tf-scene-pic" aria-hidden="true">' + pic + "</span><span>" + esc(name) + "</span></label>";
+  }
+  function redraw(part, key, box, html) {
+    if (drawn[part] === key) return;
+    drawn[part] = key;
+    box.innerHTML = html();
+  }
+  function renderCovers() {
+    const art = window.JOJO_ART, lang = ctx.site.lang(), genre = GENRES.find((g) => g === el("genre").value) || "epic";
+    form.querySelector("[data-cover-field]").hidden = !art;
+    if (!art) return;
+    const scene = cover.slice(0, -1), sky = cover.slice(-1) || "0", known = mode.kind !== "new";
+    form.querySelector("[data-cover-name]").textContent = cover ? t("cover." + scene) : t("add.coverAuto");
+    const now = form.querySelector("[data-cover-now]");
+    now.hidden = !cover && !known;
+    redraw("now", [cover, genre, coverSeed()].join(), now, () => art.cover(genre, coverSeed(), 400, 220, cover));
+    form.querySelector("[data-cover-open]").textContent = t(coverBox.hidden ? "add.coverChange" : "add.coverHide");
+    if (coverBox.hidden) return;
+    // the scenes of the story's genre come first
+    const genres = [genre].concat(GENRES.filter((g) => g !== genre));
+    redraw("scenes", [genre, sky, lang].join(), coverBox.querySelector("[data-cover-scenes]"), () =>
+      coverOption("coverScene", "", !cover, "✻", t("add.coverAuto")) +
+      genres.map((g) => [0, 1, 2, 3, 4].map((i) =>
+        coverOption("coverScene", g + "-" + i, scene === g + "-" + i, art.cover(g, 7, 400, 220, g + "-" + i + sky), t("cover." + g + "-" + i))).join("")).join(""));
+    coverBox.querySelector("[data-cover-sky]").hidden = !cover;
+    if (cover) {
+      redraw("skies", [scene, lang].join(), coverBox.querySelector("[data-cover-skies]"), () =>
+        [0, 1, 2].map((i) => coverOption("coverSky", i, sky === String(i), art.cover(genre, 8, 400, 220, scene + i), t("add.coverSkyN", { n: i + 1 }))).join(""));
+    }
+    coverBox.querySelectorAll("input").forEach((r) => { r.checked = r.value === (r.name === "coverSky" ? sky : scene); });
+  }
+  function openCovers(open) {
+    if (!coverBox) return;
+    coverBox.hidden = !open;
+    form.querySelector("[data-cover-open]").setAttribute("aria-expanded", String(open));
+  }
+  if (form) {
+    form.querySelector("[data-cover-open]").addEventListener("click", () => { openCovers(coverBox.hidden); renderCovers(); });
+    // before the form's own listeners, which save the draft and redraw
+    coverBox.addEventListener("input", (e) => {
+      // taken from our own lists, never from the page: the value goes on into HTML
+      const scene = COVER_SCENES.find((x) => x === e.target.value), sky = ["0", "1", "2"].find((x) => x === e.target.value);
+      if (e.target.name === "coverScene") cover = scene ? scene + (cover.slice(-1) || "0") : "";
+      else if (e.target.name === "coverSky" && sky) cover = cover.slice(0, -1) + sky;
+    });
   }
 
   /* ---------- Preview: the story as the reading page will show it ---------- */
@@ -139,10 +208,10 @@ export function start(ctx) {
     const words = ctx.site.storyWords(v.body);
     const body = ctx.site.storyHTML(paragraphs(v.body)).html;
     const art = window.JOJO_ART;
-    const coverKey = v.genre + "|" + mode.kind;
+    const coverKey = [v.genre, cover, coverSeed()].join();
     if (art && coverKey !== previewCover) {
       previewCover = coverKey;
-      preview.querySelector("[data-preview-cover]").innerHTML = art.cover(v.genre, 7, 720, 160);
+      preview.querySelector("[data-preview-cover]").innerHTML = art.cover(v.genre, coverSeed(), 720, 160, cover);
     }
     const author = v.origin || (me.profile && me.profile.name) || t("add.previewYou");
     const source = v.sourceType
@@ -269,7 +338,7 @@ export function start(ctx) {
       const batch = F.writeBatch(db);
       const content = Object.assign({}, v, { authorName: me.profile.name, status: "pending", reason: "", updatedAt: now });
       if (mode.kind === "sub") {
-        if (!("origin" in v) && "origin" in mode.data) content.origin = F.deleteField();
+        ["origin", "cover"].forEach((f) => { if (!(f in v) && f in mode.data) content[f] = F.deleteField(); });
         batch.update(F.doc(db, "submissions", mode.id), content);
       } else {
         const ref = F.doc(F.collection(db, "submissions"));
@@ -422,7 +491,8 @@ export function start(ctx) {
       '<span class="lang-badge">' + esc(t("lang." + d.lang)) + "</span>" +
       (d.ai === true ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "") +
       "<span>" + esc(t("src." + d.sourceType)) + (d.origin ? " (" + esc(d.origin) + ")" : "") + (d.sourceNote ? ": " + esc(d.sourceNote) : "") + "</span>" +
-      (placeName(d.place) ? '<span class="place-tag">' + esc(placeName(d.place)) + "</span>" : "") + "</p>";
+      (placeName(d.place) ? '<span class="place-tag">' + esc(placeName(d.place)) + "</span>" : "") +
+      (COVER_RE.test(d.cover || "") ? "<span>" + esc(t("add.cover") + ": " + t("cover." + d.cover.slice(0, -1))) + "</span>" : "") + "</p>";
   }
   function placeName(id) {
     const place = ((window.JOJO_WORLD || {}).places || []).find((p) => p.id === id);
@@ -526,6 +596,7 @@ export function start(ctx) {
     if (s.origin) tale.origin = s.origin; // only a classic has it
     tale.ai = s.ai === true; // submissions sent before the AI mark have none
     tale.place = typeof s.place === "string" ? s.place : ""; // and before the map, no place
+    if (s.cover) tale.cover = s.cover; // only if its author picked one
     const listed = await ctx.catalogState(); // the story's catalog entry goes in the same batch
     const batch = F.writeBatch(db);
     batch.set(ref, tale);

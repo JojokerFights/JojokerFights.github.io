@@ -755,6 +755,29 @@ await seed();
   });
 }
 
+// the cover an author picks for a story
+{
+  await seed();
+  const CID = "CoVeRcOvErCoVeRcOv01", CID2 = "CoVeRcOvErCoVeRcOv02";
+  await t("submit with a cover ok", () => assertSucceeds(send(db("bob"), "bob", CID, sub("bob", "Боб", { cover: "dark-42" }))));
+  for (const cover of ["dark-52", "dark-43", "space-00", "", "dark-42\"><b>", 5, null]) {
+    await t("submit with the cover " + JSON.stringify(cover) + " denied", async () => {
+      await unpace("alice");
+      await assertFails(send(db("alice"), "alice", CID2, sub("alice", "Алиса", { cover })));
+    });
+  }
+  const publish = (extra) => {
+    const d = db("mod"), b = writeBatch(d);
+    b.set(doc(d, "tales", CID), tale("bob", "Боб", { from: CID, ...extra }));
+    b.delete(doc(d, "submissions", CID));
+    b.set(doc(collection(d, "taleLog")), logEntry("publish", CID, { author: "bob" }));
+    return b.commit();
+  };
+  await t("mod cannot change the cover when publishing", () => assertFails(publish({ cover: "dark-41" })));
+  await t("mod cannot drop the cover when publishing", () => assertFails(publish({})));
+  await t("mod publishes with the cover", () => assertSucceeds(publish({ cover: "dark-42" })));
+}
+
 // the world map edited by the team, Dec 2026
 await seed();
 {

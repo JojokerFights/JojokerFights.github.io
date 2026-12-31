@@ -179,7 +179,9 @@ service cloud.firestore {
         // stories from before the mark existed count as written without AI
         && d.get('ai', false) is bool
         // where the story happens on the world map, or '' (stories from before the map have none)
-        && (d.get('place', '') == '' || d.get('place', '') in placeIds());
+        && (d.get('place', '') == '' || d.get('place', '') in placeIds())
+        // the cover its author picked, "<genre>-<scene><sky>" (js/art.js); without one the site picks
+        && (!('cover' in d) || (d.cover is string && d.cover.matches('^(epic|fairy|dark|myth)-[0-4][0-2]$')));
     }
 
     // A like list may change only by the signed-in reader adding or removing themselves.
@@ -839,7 +841,7 @@ service cloud.firestore {
           : (after.sendsFrom == before.sendsFrom && after.sends == before.sends + 1 && after.sends <= 5));
     }
     function validSubmission(d) {
-      return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'cover', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
         && d.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
         && validContent(d)
         && d.uid == me() && d.authorName == get(userPath(me())).data.name
@@ -874,7 +876,7 @@ service cloud.firestore {
       // only moderators publish, and only a reader's waiting submission (named in "from"),
       // exactly as sent, under its author; the submission goes in the same batch
       allow create, update: if isAdmin() && id.matches('^[A-Za-z0-9]{20}$')
-        && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
+        && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'cover', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
         && request.resource.data.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
         && validContent(request.resource.data)
         && request.resource.data.updatedAt == request.time
@@ -904,6 +906,7 @@ service cloud.firestore {
         && d.get('origin', '') == s.get('origin', '')
         && d.get('ai', false) == s.get('ai', false)
         && d.get('place', '') == s.get('place', '')
+        && d.get('cover', '') == s.get('cover', '')
         && (d.authorName == s.authorName || d.authorName == get(userPath(s.uid)).data.get('name', ''));
     }
 

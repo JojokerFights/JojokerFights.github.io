@@ -662,11 +662,11 @@ async function createProfile(user) {
   // The name is taken in the same batch; a name already in use gets a number
   // (a Google name or the default "Reader" often is).
   const base = cleanName(keptName(user) || user.displayName || (user.email || "").split("@")[0]);
-  let lastError;
+  let lastError, taken = 0;
   for (let i = 0; i < 6; i++) {
-    const name = i === 0 ? base : (base.slice(0, 34) + " " + (100 + Math.floor(Math.random() * 9900)));
+    const name = taken === 0 ? base : (base.slice(0, 34) + " " + (100 + Math.floor(Math.random() * 9900)));
     const owner = await nameOwner(name).catch(() => null);
-    if (owner && owner !== user.uid) continue;
+    if (owner && owner !== user.uid) { taken++; continue; }
     const batch = F.writeBatch(db);
     batch.set(ref, { name, avatar: photo ? "photo" : "sigil-" + (hash(user.uid) % 8), photoURL: photo, createdAt: F.serverTimestamp() });
     if (!owner) batch.set(nameRef(name), { uid: user.uid });
@@ -674,7 +674,9 @@ async function createProfile(user) {
     // Confirming the email (a new token) or a short disconnect can cut off the answer to a write
     // that went through; Firestore then sends it again and is refused, as the profile is there.
     if (await F.getDoc(ref).then((snap) => snap.exists(), () => false)) { keepPendingName("", ""); return; }
-    // otherwise the name was taken a moment ago: the next number
+    // refused: the name was taken a moment ago, so the next try has a number;
+    // a lost connection says nothing about the name, which is tried again as it is
+    if (lastError.code === "permission-denied") taken++;
   }
   throw lastError || new Error("no free name");
 }
@@ -1052,7 +1054,12 @@ function renderTeam() {
       '<button class="btn btn-primary btn-sm" type="submit">' + esc(t("team.addBtn")) + "</button></div>" +
       '<p class="form-note">' + esc(t("team.addHint")) + "</p></form>"
     : '<p class="form-note">' + esc(t("team.ownerOnly")) + "</p>";
+  // the list is drawn again with every news from the database: keep the id the owner is typing
+  const old = box.querySelector("#team-uid"), typed = old ? old.value : "", focused = !!old && old === document.activeElement;
   box.innerHTML = '<ul class="team-list">' + rows + "</ul>" + add;
+  const field = box.querySelector("#team-uid");
+  if (field && typed) field.value = typed;
+  if (field && focused) field.focus();
 }
 
 /* ---------- Blocks and silences ----------
@@ -2188,6 +2195,7 @@ function catalogEntry(tale) {
     lang: tale.lang, genre: tale.genre, title: tale.title, summary: tale.summary, uid: tale.uid,
     authorName: tale.authorName, words: taleWords(tale.body), publishedAt: tale.publishedAt, updatedAt: tale.updatedAt,
     ai: tale.ai === true, place: tale.place || "",
+    ...(tale.cover ? { cover: tale.cover } : {}), // only if its author picked one
     // a classic sent by a reader is signed by its author
     ...(tale.sourceType === "classic" && tale.origin ? { origin: tale.origin } : {})
   };
@@ -2969,7 +2977,8 @@ document.addEventListener("submit", async (e) => {
     if (!user.exists()) { toast(t("team.errUid")); return; }
     if (!confirm(t("team.makeAsk", { name: user.data().name || uid }))) return;
     await addModerator(uid);
-    form.reset();
+    const field = document.querySelector("#team-uid"); // the form may have been drawn again meanwhile
+    if (field) field.value = "";
     toast(t("team.added"));
   } catch (err) {
     toast(errorText(err));

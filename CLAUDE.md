@@ -38,6 +38,10 @@
 - Версия Firebase в `js/community.js` (`SDK`) и `tests/package.json` должна совпадать.
 - Список клубов есть и в `js/main.js` (`CLUBS`), и в `firestore.rules`
   (`validThread`); места карты в `js/world.js` и в `firestore.rules` (`placeIds`).
+- Обложка, которую выбрал автор, хранится как `<жанр>-<сцена><небо>` (`dark-42`): это номер сцены
+  в `SCENES` (`js/art.js`) и имя картинки в `images/covers/`. Сцены не переставлять, новые добавлять
+  в конец и тогда же править проверку в `firestore.rules`, `js/main.js`, `js/submit.js`,
+  `tools/build-pages.mjs` и названия `cover.*` в переводах.
 - Разметка текста истории повторена в `js/main.js` и `tools/build-pages.mjs` (`storyHTML`).
 - Конкурс (`contest.html`) не хранится в базе отдельно: в нём истории читателей без
   метки «ИИ» с местом `pass`. Даты и место в `CONTEST` в `js/main.js`; надписи
