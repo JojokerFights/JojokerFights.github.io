@@ -1202,6 +1202,13 @@
   "contest.askBtn": "Open the club",
   "home.contestTitle": "Contest",
   "home.contestText": "The Winter Legend: send a story by January 31 →",
+  "ny.eve": "The New Year is almost here!",
+  "ny.new": "Happy New Year!",
+  "ny.eveWish": "May the last page of the old year end well, and the new one begin with a wonder.",
+  "ny.newWish": "May this year leave you time for good stories, and may the kindest of them happen to you.",
+  "ny.left": "Until the New Year",
+  "ny.send": "Send this card",
+  "ny.copied": "Link copied",
   "footer.contest": "The Winter Legend contest",
   "add.contestHint": "To enter the <a href=\"contest.html\">Winter Legend contest</a>, choose “The Northern Pass”.",
 
