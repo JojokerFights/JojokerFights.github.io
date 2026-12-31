@@ -243,6 +243,43 @@ a.status:hover { border-color: var(--s-accent); color: var(--s-ink); }
 }
 @keyframes snowfall { from { transform: translateY(0); } to { transform: translateY(900px); } }
 
+/* ---------- The New Year card (js/new-year.js, 29 December to 7 January) ----------
+   The first screen is the card: always the night scene, the greeting instead of the usual words,
+   the castle under them. The search and the contest stay below the greeting. */
+[data-new-year] .hero { color-scheme: dark; }
+[data-new-year] .hero-text { z-index: 1; display: flex; flex-direction: column; align-items: flex-start; }
+[data-new-year] .hero-text > * { width: 100%; }
+[data-new-year] .hero h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+[data-new-year] .hero-lead, [data-new-year] .hero-links a[href="stories.html"] { display: none; }
+/* right to left, the words stand on the right: the castle moves to the left */
+[data-new-year][dir="rtl"] .hero-scene { transform: scaleX(-1); }
+[data-new-year] .hero .status { order: 1; width: auto; margin: 22px 0 0; }
+.ny-card h2 { margin: 0; color: var(--s-ink); font-size: clamp(2.3rem, 4.6vw, 3.7rem); line-height: 1.08; text-wrap: balance; }
+.ny-year { margin: .06em 0 .1em; font: 700 clamp(5.4rem, 11vw, 9rem)/.95 var(--display); font-variant-numeric: lining-nums; letter-spacing: .02em; color: var(--s-accent); text-shadow: 0 0 44px color-mix(in srgb, var(--s-accent) 45%, transparent); }
+.ny-wish { max-width: 460px; text-wrap: pretty; margin: 0; font-size: 1.18rem; color: var(--s-ink); }
+.ny-clock { margin: 18px 0 0; color: var(--s-soft); }
+.ny-clock strong { display: inline-block; margin-inline-start: 6px; color: var(--s-ink); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.ny-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 0; }
+.ny-actions .btn-primary { background: var(--s-accent); color: var(--s-on-accent); border-color: var(--s-accent); }
+.ny-actions .btn-quiet { color: var(--s-ink); border-color: var(--s-field-line); background: color-mix(in srgb, var(--s-field) 70%, transparent); }
+.ny-copied { margin: 0; min-height: 1.5em; font-size: .92rem; color: var(--s-soft); }
+.ny-fireworks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+@media (max-width: 1100px) {
+  [data-new-year] .hero-scene { position: absolute; inset: auto 0 0; height: 560px; -webkit-mask-image: linear-gradient(#0000, #000 45%); mask-image: linear-gradient(#0000, #000 45%); }
+  [data-new-year] .hero-text { padding-block: 40px 420px; }
+}
+@media (max-width: 600px) {
+  [data-new-year] .hero-scene { height: 420px; }
+  [data-new-year] .hero-text { padding-block: 26px 376px; }
+  /* the castle right under the greeting; the search is one tap away, in "Read stories" */
+  [data-new-year] .hero-search, [data-new-year] .hero-links { display: none; }
+  .ny-actions { gap: 8px; }
+  .ny-actions .btn { padding: 0 15px; font-size: .95rem; }
+  .ny-copied { min-height: 0; }
+  .ny-card h2 { font-size: 2.2rem; }
+  .ny-wish { font-size: 1.08rem; }
+}
+
 /* ---------- Inner page header (night band) ---------- */
 .page-hero { position: relative; background: linear-gradient(180deg, var(--s-sky0) 0%, var(--s-sky1) 70%, var(--s-sky2) 100%); }
 .page-hero .wrap { position: relative; padding-block: clamp(40px, 6vw, 72px) clamp(110px, 12vw, 150px); }

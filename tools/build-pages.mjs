@@ -398,6 +398,29 @@ const listed = pages.filter((p) => GENRES.includes(p.genre) && (p.tale || p.page
 putCards("index.html", 'data-latest="3"', listed.slice(0, 3));
 putCards("stories.html", "data-catalog", listed);
 
+/* ---------- The New Year card's link preview, 29 December to 7 January (js/new-year.js) ---------- */
+// Messengers keep a preview for days, so its words suit both the eve and the New Year itself.
+// Only the published copy of index.html changes: the first build after 7 January brings the usual one back.
+// --today=2026-12-31 builds as on that day (tests).
+{
+  const today = process.argv.find((a) => a.startsWith("--today="))?.slice(8) || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+  const [y, m, d] = today.split("-").map(Number);
+  const year = m === 12 && d >= 29 ? y + 1 : m === 1 && d <= 7 ? y : 0;
+  const picture = "images/new-year-" + year + ".jpg"; // drawn once a winter by tools/covers.mjs
+  if (year && fs.existsSync(path.join(SITE, picture))) {
+    const og = {
+      "og:title": "Вам новогодняя открытка: с " + year + " годом!",
+      "og:description": "Откройте: внутри ночной замок, снег и поздравление для вас.",
+      "og:image": ORIGIN + picture,
+      "og:image:alt": year + ": салют над заснеженным замком"
+    };
+    let html = read("index.html");
+    for (const [k, v] of Object.entries(og)) html = html.replace(new RegExp('<meta property="' + k + '" content="[^"]*">'), () => '<meta property="' + k + '" content="' + esc(v) + '">');
+    fs.writeFileSync(path.join(SITE, "index.html"), html);
+    console.log("New Year link preview: " + year);
+  } else if (year) console.warn("no " + picture + ": run node tools/covers.mjs for the New Year link preview");
+}
+
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 const entries = pages.map((p) => {
   const alt = p.alternates

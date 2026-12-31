@@ -32,6 +32,7 @@
   <!-- The Content-Security-Policy above allows this script by its sha256 hash: if it changes, update the hash. -->
   <script>try{var t=localStorage.getItem("jojo-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
   <script src="js/lang.js?v=dev"></script>
+  <script src="js/new-year.js?v=dev"></script>
   <link rel="stylesheet" href="css/fonts.css?v=dev">
   <!-- The first screen's fonts (Russian is the default language): fetched at once instead of after the CSS -->
   <link rel="preload" href="fonts/alegreya-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
@@ -52,6 +53,15 @@
     <section class="hero night">
       <div class="hero-scene" data-art="hero"></div>
       <div class="wrap hero-text">
+        <!-- The New Year card, 29 December to 7 January: js/new-year.js -->
+        <div class="ny-card" data-new-year-card hidden>
+          <h2 aria-live="polite"><span data-ny="eve" data-i18n="ny.eve">С наступающим Новым годом!</span><span data-ny="new" data-i18n="ny.new" hidden>С Новым годом!</span></h2>
+          <p class="ny-year" data-ny-year aria-hidden="true"></p>
+          <p class="ny-wish"><span data-ny="eve" data-i18n="ny.eveWish">Пусть последняя страница старого года закончится хорошо, а новая начнётся с чуда.</span><span data-ny="new" data-i18n="ny.newWish" hidden>Пусть в этом году найдётся время для хороших историй, и самая добрая из них случится с вами.</span></p>
+          <p class="ny-clock" data-ny-clock hidden><span data-i18n="ny.left">До Нового года</span> <strong data-ny-left dir="ltr"></strong></p>
+          <p class="ny-actions"><a class="btn btn-primary" href="stories.html" data-i18n="home.ctaRead">Читать истории</a><button class="btn btn-quiet" type="button" data-ny-share data-i18n="ny.send">Отправить открытку</button></p>
+          <p class="ny-copied" role="status"><span data-ny-copied data-i18n="ny.copied" hidden>Ссылка скопирована</span></p>
+        </div>
         <a class="status" href="contest.html" data-contest-phase="open"><strong data-i18n="home.contestTitle">Конкурс</strong><span data-i18n="home.contestText">«Зимняя легенда»: пришлите историю до 31 января →</span></a>
         <a class="status" href="map.html" data-contest-phase="vote done" hidden><strong data-i18n="home.badgeTitle">Новое</strong><span data-i18n="home.badgeText">Карта мира: путешествуйте по историям →</span></a>
         <h1 data-i18n="home.title">Мир историй и легенд</h1>

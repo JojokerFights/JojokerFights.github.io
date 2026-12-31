@@ -57,4 +57,21 @@ await scene.evaluate(() => { document.body.innerHTML = '<div class="hero night">
 await scene.evaluate(() => document.fonts.ready);
 await scene.screenshot({ path: path.join(SITE, "images/contest.jpg"), type: "jpeg", quality: 86 });
 console.log("images/contest.jpg");
+// images/new-year-<year>.jpg, the link preview of the home page in the New Year days (tools/build-pages.mjs)
+const today = new Date(), year = today.getFullYear() + (today.getMonth() > 5 ? 1 : 0);
+await scene.addStyleTag({ content: "#year{position:absolute;left:52px;top:150px;font:700 236px/1 Alegreya,serif;font-variant-numeric:lining-nums;color:#f0b36a;text-shadow:0 0 60px rgba(240,179,106,.5)}" +
+  "#fire{position:absolute;inset:0}" });
+await scene.evaluate((y) => {
+  let s = "";
+  [[1090, 130, 105, "#ffd59a", "#f4a6c8"], [640, 105, 80, "#9fd8ff", "#fff3d6"], [905, 70, 52, "#f4a6c8", "#c9b6ff"]].forEach(([x, cy, r, a, b]) => {
+    for (let i = 0; i < 40; i++) {
+      const w = Math.PI * 2 * i / 40, near = i % 2, to = near ? r * 0.55 : r, from = to * 0.62;
+      s += `<path d="M${x + Math.cos(w) * from} ${cy + Math.sin(w) * from}L${x + Math.cos(w) * to} ${cy + Math.sin(w) * to}" stroke="${near ? b : a}"/>`;
+    }
+  });
+  document.body.insertAdjacentHTML("beforeend", `<svg id=fire viewBox="0 0 1200 630" stroke-width=3 stroke-linecap=round>${s}</svg><div id=year>${y}</div>`);
+}, year);
+await scene.evaluate(() => document.fonts.ready);
+await scene.screenshot({ path: path.join(SITE, `images/new-year-${year}.jpg`), type: "jpeg", quality: 86 });
+console.log(`images/new-year-${year}.jpg`);
 await browser.close();
