@@ -727,11 +727,22 @@ try {
     await mod.waitForSelector("#team:not([hidden]) .team-item");
     assert(!(await mod.$("#team form[data-form=addMod]")), "a moderator without the owner role cannot add");
     await makeAdmin(modUid, "owner");
+    let release;
+    const held = new Promise((r) => { release = r; });
+    await mod.route(/documents:runQuery/, async (r) => { if (/"dmFlags"/.test(r.request().postData() || "")) await held; await r.continue(); });
     await mod.reload();
     await mod.waitForSelector("#team .team-item:has-text('владелец')");
+    await mod.waitForLoadState("load");
+    await mod.waitForTimeout(500); // everything else has come
     await mod.fill("#team-uid", authorUid);
+    // the last of the page's data comes while the owner is typing: the list is drawn again, the typed id stays
+    await mod.$eval("#team .team-list", (el) => { el.dataset.old = "1"; });
+    release();
+    await mod.waitForFunction(() => !document.querySelector("#team .team-list").dataset.old);
+    assert((await mod.inputValue("#team-uid")) === authorUid && (await mod.evaluate(() => document.activeElement.id)) === "team-uid", "the typed id and the focus stay");
     await mod.click("#team form[data-form=addMod] [type=submit]");
     await mod.waitForSelector("#team .team-item:has-text('Сказитель')");
+    await mod.waitForFunction(() => document.querySelector("#team-uid").value === "");
     await author.goto(BASE + "add.html#team");
     await author.reload(); // the role is read when the page loads
     await author.waitForSelector("#team:not([hidden]) .team-item:has-text('Хранитель')");

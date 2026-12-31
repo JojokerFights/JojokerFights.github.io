@@ -1054,7 +1054,12 @@ function renderTeam() {
       '<button class="btn btn-primary btn-sm" type="submit">' + esc(t("team.addBtn")) + "</button></div>" +
       '<p class="form-note">' + esc(t("team.addHint")) + "</p></form>"
     : '<p class="form-note">' + esc(t("team.ownerOnly")) + "</p>";
+  // the list is drawn again with every news from the database: keep the id the owner is typing
+  const old = box.querySelector("#team-uid"), typed = old ? old.value : "", focused = !!old && old === document.activeElement;
   box.innerHTML = '<ul class="team-list">' + rows + "</ul>" + add;
+  const field = box.querySelector("#team-uid");
+  if (field && typed) field.value = typed;
+  if (field && focused) field.focus();
 }
 
 /* ---------- Blocks and silences ----------
@@ -2972,7 +2977,8 @@ document.addEventListener("submit", async (e) => {
     if (!user.exists()) { toast(t("team.errUid")); return; }
     if (!confirm(t("team.makeAsk", { name: user.data().name || uid }))) return;
     await addModerator(uid);
-    form.reset();
+    const field = document.querySelector("#team-uid"); // the form may have been drawn again meanwhile
+    if (field) field.value = "";
     toast(t("team.added"));
   } catch (err) {
     toast(errorText(err));
