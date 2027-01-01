@@ -303,7 +303,13 @@ try {
     await rest(veraUid);
     await vera.reload();
     await openProfile(vera);
-    await choose(vera, await jpegFile(vera, 900, 700, "#7f5f9f"));
+    const buffer = await jpegFile(vera, 900, 700, "#7f5f9f");
+    // news from the server draws the dialog again while the reader is still looking for the file
+    const [chooser] = await Promise.all([vera.waitForEvent("filechooser"), vera.click(".modal .photo-pick")]);
+    await vera.evaluate(() => document.querySelector(".modal .photo-pick").setAttribute("data-old", ""));
+    await rest(veraUid);
+    await vera.waitForSelector(".modal .photo-pick:not([data-old])");
+    await chooser.setFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer });
     await vera.click('.modal [data-act="photoSend"]');
     await vera.waitForSelector(".modal [data-photo-says=wait]");
     await owner.reload();

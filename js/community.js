@@ -1822,6 +1822,7 @@ const dialog = {
   pickPhoto(input) {
     const file = input.files && input.files[0];
     if (!file) return;
+    input.value = ""; // the same file can be picked again
     return this.run(null, async () => {
       this.draft.photo = await (await photos()).shrink(file);
       this.show("profile", true);
@@ -1855,7 +1856,11 @@ const dialog = {
     if (!keep) { this.dirty = false; if (view !== this.view) this.draft = {}; }
     this.view = view;
     this.el.querySelector(".modal-close").setAttribute("aria-label", t("auth.close"));
+    const picker = keep && this.el.querySelector("[data-photo-file]");
     this.el.querySelector(".modal-body").innerHTML = VIEWS[view]();
+    // the reader may be looking for a file right now: it comes to the field they pressed, so that one stays
+    const fresh = picker && this.el.querySelector("[data-photo-file]");
+    if (fresh) fresh.replaceWith(picker);
     Object.keys(values).forEach((name) => {
       const input = this.el.querySelector('input[name="' + name + '"]:not([type=radio])');
       if (input && input.type !== "checkbox") { input.value = values[name]; input.setAttribute("data-typed", ""); }
