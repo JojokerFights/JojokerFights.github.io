@@ -26,6 +26,8 @@
   временем она отвергает.
 - Без фреймворков и сборщиков: обычные HTML, CSS и JS.
 - В конце работы предложить, что ещё можно улучшить.
+- Каждое заметное изменение сайта сразу отражать в текстах: F.A.Q., «О проекте», а если
+  касается, то и в правилах, политике конфиденциальности и README. На всех языках.
 
 ## Что легко сломать
 
@@ -52,6 +54,11 @@
 - Рассылка: `cloudflare/newsletter-worker.js` не выкладывается вместе с сайтом. После его
   правки пользователь вставляет файл в Cloudflare заново (`cloudflare/newsletter.md`).
   Письма: `tools/newsletter/letters.mjs`, вид писем общий, в самом воркере.
+- Фото профилей: `cloudflare/photos-worker.js` не выкладывается вместе с сайтом, после правки
+  пользователь вставляет его в Cloudflare заново (`cloudflare/photos.md`). Причины отказа
+  повторены в `js/photos.js`, `js/community.js` (`PHOTO_REASONS`) и `firestore.rules`
+  (`photoReasons`), рисованные лица в `js/community.js` (`FACES`), `images/avatars/` и
+  `firestore.rules` (`drawnAvatar`).
 
 ## Поиск и превью
 

@@ -34,6 +34,7 @@ jobs:
           - { name: shelf, suite: "test:shelf" }
           - { name: pages, suite: "test:pages" }
           - { name: messages, suite: "test:messages" }
+          - { name: photos, suite: "test:photos" }
           - { name: xss, suite: "test:xss" }
           - { name: checks, suite: checks }
     defaults:

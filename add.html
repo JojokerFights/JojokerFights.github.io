@@ -53,6 +53,7 @@
         <p class="hero-actions"><a class="btn btn-primary" href="write.html" data-i18n="desk.write">Написать новую историю</a></p>
         <nav class="desk-jump" data-desk-jump hidden data-i18n-attr="aria-label:desk.jump" aria-label="Разделы для команды">
           <a href="#queue" data-i18n="add.queueTitle">Очередь на проверку</a>
+          <a href="#photos" data-i18n="photo.queueTitle">Фото на проверку</a>
           <a href="#reports" data-i18n="add.reportsTitle">Жалобы читателей</a>
           <a href="#sanctions" data-i18n="add.sanctionsTitle">Нарушители</a>
           <a href="#log" data-i18n="add.logTitle">Журнал модерации</a>
@@ -77,10 +78,18 @@
       </div>
     </section>
 
+    <section class="band" id="photos" hidden>
+      <div class="wrap narrow">
+        <h2 data-i18n="photo.queueTitle">Фото на проверку</h2>
+        <p class="lede" data-i18n="photo.queueLead">Фото профилей, которые прислали читатели. До одобрения их видят только автор и команда. Не одобряйте непристойное, чужие снимки, кадры из фильмов и рекламу.</p>
+        <div class="reports-page" data-photos></div>
+      </div>
+    </section>
+
     <section class="band band-mist" id="reports" hidden>
       <div class="wrap narrow">
         <h2 data-i18n="add.reportsTitle">Жалобы читателей</h2>
-        <p class="lede" data-i18n="add.reportsLead">Жалобы на истории и комментарии, а также личные сообщения, которые отметила автопроверка или получатель (угрозы — первыми). «Открыть» ведёт к ним; «Отклонить жалобы» и «Всё в порядке» убирают их из списка.</p>
+        <p class="lede" data-i18n="add.reportsLead">Жалобы на истории, комментарии и фото профилей, а также личные сообщения, которые отметила автопроверка или получатель (угрозы — первыми). «Открыть» ведёт к ним; «Отклонить жалобы» и «Всё в порядке» убирают их из списка.</p>
         <div class="reports-page" data-reports></div>
       </div>
     </section>

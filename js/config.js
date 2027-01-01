@@ -6,6 +6,10 @@
  *   through Brevo (cloudflare/newsletter-worker.js, setup in
  *   cloudflare/newsletter.md). While it is empty the site offers no subscription.
  *
+ * Photos: the address of the Cloudflare Worker that keeps readers' profile photos
+ *   (cloudflare/photos-worker.js, setup in cloudflare/photos.md). While it is
+ *   empty readers pick a drawn avatar or their Google photo.
+ *
  * Firebase (accounts, comments, likes):
  *   Firebase console → Project settings → Your apps → Web app → SDK setup and
  *   configuration → Config. Copy apiKey, authDomain, projectId and appId here.
@@ -29,6 +33,7 @@
  */
 window.JOJO_CONFIG = {
   newsletter: "/api/newsletter",
+  photos: "/api/photos",
   support: {
     kofi: "https://ko-fi.com/jojoing",
     books: {

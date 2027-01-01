@@ -586,6 +586,22 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .avatar-pick input:checked + span + .avatar { outline-color: var(--glow); }
 .avatar-pick input:focus-visible + span + .avatar { outline-color: var(--forest); }
 
+/* The reader's own photo in the profile dialog, and photos on the team's page */
+.own-photo { gap: 8px; }
+.photo-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.photo-says { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--mist); font-size: .93rem; }
+.photo-pick { position: relative; cursor: pointer; }
+.photo-pick:focus-within { outline: 2px solid var(--forest); outline-offset: 2px; }
+.photo-draft { display: flex; gap: 16px; align-items: center; }
+.photo-draft .field-hint { margin-bottom: 10px; }
+.photo-big, .avatar.photo-big { display: grid; place-items: center; width: 112px; height: 112px; border-radius: 50%; object-fit: cover; flex: none; background: var(--mist); }
+.photo-none { padding: 12px; font-size: .8rem; text-align: center; color: var(--muted); }
+.photo-item { display: flex; gap: 16px; align-items: center; }
+.photo-side { flex: 1; min-width: 0; }
+.photo-item label { display: grid; gap: 4px; font-size: .9rem; }
+.photo-item select { max-width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+.profile-follow .photo-flag, .photo-reported { color: var(--muted); font-size: .88rem; font-weight: 500; }
+
 /* Toast */
 .toast { position: fixed; z-index: 100; inset-inline: 0; bottom: 24px; width: max-content; max-width: calc(100% - 32px); margin-inline: auto; padding: 12px 18px; border-radius: 12px; background: var(--ink); color: var(--bg); font-size: .95rem; box-shadow: 0 12px 30px rgb(0 0 0 / .25); opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .2s, transform .2s; }
 .toast.show { opacity: 1; transform: none; }

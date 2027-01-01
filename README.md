@@ -14,6 +14,8 @@ Ukrainian.
   главы с оглавлением и оформление текста;
 - аккаунты (email или Google), уникальные имена, профили и значки ролей,
   комментарии, ответы, лайки и ссылки в комментариях;
+- аватары: рисованные знаки и лица (`images/avatars/`), фото из Google или своё фото
+  (`js/photos.js`): сжатие в браузере, проверка модератором, жалобы;
 - закладки, «Продолжить чтение», подписка на авторов, колокольчик уведомлений;
 - личные сообщения (`messages.html`, `js/messages.js`): проверка словарём в браузере (`js/filter.js`),
   сигналы команде, блокировка собеседника; сообщения старше 30 дней стирает браузер
@@ -37,11 +39,12 @@ Ukrainian.
 | Страницы | `*.html` в корне, без сборки и фреймворков |
 | Стили, шрифты | `css/style.css`, `css/fonts.css`, `fonts/` (свои, без Google Fonts) |
 | Скрипты | `js/main.js` (страницы, каталог), `js/community.js` (аккаунты, комментарии, лайки, модерация), `js/submit.js` (истории читателей), `js/lang.js` (выбор языка), `js/translations-<язык>.js` (переводы, грузится только нужный) |
-| Настройки сервисов | `js/config.js` — Firebase, App Check (ключи публичные), рассылка, адрес страницы Ko-fi |
+| Настройки сервисов | `js/config.js` — Firebase, App Check (ключи публичные), рассылка, фото профилей, адрес страницы Ko-fi |
 | База данных | Google Firebase (Auth + Firestore); права доступа — `firestore.rules` |
 | Хостинг | GitHub Pages из ветки `Jojoing.com` (`.github/workflows/static.yml`) |
 | Перед сайтом | Cloudflare: HTTPS, заголовки безопасности, страницы входа — см. `cloudflare/` |
 | Рассылка | `newsletter.html`, обработчик `cloudflare/newsletter-worker.js`, письма `tools/newsletter/`; настройка — `cloudflare/newsletter.md` |
+| Фото профилей | обработчик `cloudflare/photos-worker.js`, файлы в закрытом бакете R2 `jojoing-photos`, решения в `photos/{uid}`; настройка — `cloudflare/photos.md` |
 | Тесты | `tests/` — см. `tests/README.txt` |
 
 ## Запустить у себя

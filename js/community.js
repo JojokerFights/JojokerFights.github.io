@@ -25,7 +25,9 @@ const SDK = "https://www.gstatic.com/firebasejs/13.5.1/";
 const MAX_LEN = 2000;
 const PAGE = 100; // comments of a thread read at a time
 const WAIT_MS = 16000; // the rules allow one comment every 15 s
-const PHOTO_RE = /^https:\/\/lh[0-9]\.googleusercontent\.com\/.{1,500}$/;
+const PHOTO_RE = /^https:\/\/lh[0-9]\.googleusercontent\.com\/.{1,500}$/; // the Google account's photo
+const OWN_PHOTO_RE = /^\/api\/photos\/[A-Za-z0-9]{1,128}\/[A-Za-z0-9]{20}\.jpg$/; // one the reader sent and a moderator approved
+const PHOTOS = (window.JOJO_CONFIG || {}).photos || ""; // the Worker that keeps them; empty: readers cannot send photos
 const ID_RE = /^[A-Za-z0-9]{20}$/; // automatic document ids; anything else is not shown
 
 let A, F, auth, db; // Firebase Auth and Firestore modules, then their instances
@@ -63,7 +65,7 @@ window.addEventListener("pageshow", (e) => { if (e.persisted) catchUp(); });
 const t = (key, vars) => site.t(key, vars);
 const esc = (s) => site.esc(s == null ? "" : String(s));
 
-/* ---------- Avatars: eight drawn sigils, or the Google profile photo ---------- */
+/* ---------- Avatars: drawn signs and faces, the Google profile photo or the reader's own ---------- */
 
 const SIGILS = [
   { c: "#4f6f45", d: "M12 2.5l2.7 5.8 6.3.7-4.7 4.3 1.3 6.3L12 16.4l-5.6 3.2 1.3-6.3L3 9l6.3-.7z", fill: 1 },              // star
@@ -75,6 +77,9 @@ const SIGILS = [
   { c: "#5c5f6e", d: "M7 21V9.5L5.8 4.5H9v2h2v-2h2v2h2v-2h3.2L17 9.5V21zM10.5 21v-4a1.5 1.5 0 0 1 3 0v4", fill: 1 },           // tower
   { c: "#8a6d2c", d: "M4 18l-1.2-10 5.2 4.2L12 4.5l4 7.7 5.2-4.2L20 18z", fill: 1 }                                              // crown
 ];
+
+// Drawn faces, images/avatars/<name>.svg; the same list in firestore.rules (drawnAvatar).
+const FACES = ["dragon", "wizard", "fox", "owl", "cat", "raven", "knight", "mushroom"];
 
 function hash(s) {
   let h = 0;
@@ -89,18 +94,25 @@ function sigilSVG(index, cls) {
     '<g transform="translate(5.5 5.5) scale(.875)" ' + ink + ' fill-rule="evenodd"><path d="' + s.d + '"/></g></svg>';
 }
 
-/* person: { avatar: "sigil-3" | "photo", photoURL, uid } */
+const isOwnPhoto = (url) => OWN_PHOTO_RE.test(url || "");
+const ownPhoto = (uid, id) => "/api/photos/" + uid + "/" + id + ".jpg";
+const drawnFor = (uid) => "sigil-" + (hash(uid) % 8); // the sign a reader has until they pick one
+
+/* person: { avatar: "sigil-3" | "face-fox" | "photo", photoURL, uid } */
 function avatarHTML(person) {
   const cls = "avatar" + (person && isSupporter(person.uid) ? " is-supporter" : ""); // supporters have a ring
-  if (person && person.avatar === "photo" && PHOTO_RE.test(person.photoURL || "")) {
-    return '<img class="' + cls + '" src="' + esc(person.photoURL) + '" alt="" referrerpolicy="no-referrer" loading="lazy" data-sigil="' +
+  const face = FACES.indexOf(String((person && person.avatar) || "").replace(/^face-/, ""));
+  const src = face >= 0 ? "images/avatars/" + FACES[face] + ".svg"
+    : person && person.avatar === "photo" && (PHOTO_RE.test(person.photoURL || "") || isOwnPhoto(person.photoURL)) ? person.photoURL : "";
+  if (src) {
+    return '<img class="' + cls + '" src="' + esc(src) + '" alt="" referrerpolicy="no-referrer" loading="lazy" data-sigil="' +
       (hash(person.uid || "") % 8) + '">';
   }
   const m = /^sigil-(\d)$/.exec((person && person.avatar) || "");
   return sigilSVG(m ? +m[1] : hash((person && person.uid) || "") % 8, cls);
 }
 
-// A Google photo that fails to load turns into a sigil.
+// A photo that fails to load (or was deleted) turns into a sigil.
 document.addEventListener("error", (e) => {
   const img = e.target;
   if (img && img.matches && img.matches("img.avatar[data-sigil]")) img.outerHTML = sigilSVG(+img.getAttribute("data-sigil"), img.getAttribute("class"));
@@ -369,7 +381,9 @@ function cleanName(s) {
   return nameProblem(name, false) ? t("auth.defaultName") : name;
 }
 
+/* The Google account's photo, unless a moderator took it down. */
 function googlePhoto(user) {
+  if (me.photo && me.photo.googleOff) return null;
   const g = (user.providerData || []).find((p) => p.providerId === "google.com");
   const url = (g && g.photoURL) || user.photoURL || "";
   return PHOTO_RE.test(url) ? url : null;
@@ -407,7 +421,14 @@ const ERRORS = {
   "jojo/long": "c.tooLong",
   "jojo/links": "c.tooManyLinks",
   "jojo/linksNew": "c.linksNew",
-  "jojo/deleteLater": "err.deleteLater"
+  "jojo/deleteLater": "err.deleteLater",
+  "jojo/photoFile": "photo.err.file",
+  "jojo/photoSmall": "photo.err.small",
+  "jojo/photoPause": "photo.err.pause",
+  "jojo/photoEmail": "photo.err.email",
+  "jojo/photoBlocked": "c.banned",
+  "jojo/photoDown": "photo.err.down",
+  "jojo/photoDelete": "photo.err.delete"
 };
 const SILENT = ["auth/popup-closed-by-user", "auth/cancelled-popup-request"];
 
@@ -440,7 +461,7 @@ function toast(message) {
 
 /* ---------- The signed-in reader ---------- */
 
-const me = { user: null, profile: null, verified: false, admin: false, owner: false, ban: null, mute: null, known: false };
+const me = { user: null, profile: null, verified: false, admin: false, owner: false, ban: null, mute: null, photo: null, known: false };
 // bans/{uid} and mutes/{uid} hold the reason and the end ("until", null = for good);
 // one past its end no longer counts (the rules check the same)
 function inForce(d) { return !!d && (d.until == null || millis(d.until) > Date.now()); }
@@ -478,6 +499,11 @@ let taleReports = [];       // for moderators: every open report on a published 
 let reportedTales = {};     // for moderators: the reported stories, by id (null once gone)
 let myTaleReports = {};     // story ids this reader has reported
 const TALE_REASONS = ["source", "abuse", "warning", "spam", "other"];
+let pendingPhotos = null;   // for moderators: photos waiting for a check (photos/{uid})
+let photoReports = [];      // for moderators: every open report on a profile photo
+let photoPeople = {};       // for moderators: the readers whose photos are reported, by uid (null once gone)
+let myPhotoReports = {};    // uid → the photo this reader has reported (on profile pages)
+const PHOTO_REASONS = ["indecent", "person", "rights", "spam", "other"]; // the same in js/photos.js
 let pendingSubs = null;     // for moderators: stories waiting for a check
 let dmChats = null;         // the reader's private conversations (dms), null while loading
 let dmFlags = [];           // for moderators: open flags on private messages (dmFlags)
@@ -495,7 +521,7 @@ async function onUser(user) {
   stopWatches();
   nameClash = false;
   clashChecked = "";
-  Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, owner: false, ban: null, mute: null, known: true });
+  Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, owner: false, ban: null, mute: null, photo: null, known: true });
   team = null;
   teamFresh = false;
   rolesRefused = false;
@@ -507,6 +533,10 @@ async function onUser(user) {
   taleReports = [];
   myTaleReports = {};
   pendingSubs = null;
+  pendingPhotos = null;
+  photoReports = [];
+  photoPeople = {};
+  myPhotoReports = {};
   dmChats = null;
   dmFlags = [];
   mine = { subs: null, tales: null };
@@ -546,6 +576,18 @@ async function onUser(user) {
   }, () => {}));
   watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.ban = snap.exists() ? snap.data() : null; changed(); }, () => {}));
   watches.push(watch(F.doc(db, "mutes", user.uid), (snap) => { me.mute = snap.exists() ? snap.data() : null; changed(); }, () => {}));
+  watches.push(watch(F.doc(db, "photos", user.uid), (snap) => {
+    me.photo = snap.exists() ? snap.data({ serverTimestamps: "estimate" }) : null;
+    tellPhotoNews();
+    changed();
+  }, (e) => console.warn("[community] photo", e)));
+  if (document.querySelector("[data-profile]")) {
+    watches.push(watch(F.query(F.collection(db, "photoReports"), F.where("uid", "==", user.uid)), (snap) => {
+      myPhotoReports = {};
+      snap.docs.forEach((d) => { myPhotoReports[d.data().target] = d.data().photo; });
+      changed();
+    }, () => {}));
+  }
   loadSeen(user.uid, gen);
   watches.push(watchReplies(user.uid));
   watches.push(watch(F.query(F.collection(db, "dms"), F.where("members", "array-contains", user.uid)), (snap) => {
@@ -619,6 +661,16 @@ async function onUser(user) {
       loadReportedTales();
       changed();
     }, (e) => console.warn("[community] story reports", e)));
+    watches.push(watch(F.collection(db, "photoReports"), (snap) => {
+      photoReports = snap.docs.map((d) => Object.assign({ id: d.id }, d.data())).filter((r) => UID_RE.test(r.target || ""));
+      loadPhotoPeople();
+      changed();
+    }, (e) => console.warn("[community] photo reports", e)));
+    watches.push(watch(F.query(F.collection(db, "photos"), F.where("status", "==", "wait")), (snap) => {
+      pendingPhotos = snap.docs.filter((d) => UID_RE.test(d.id)).map((d) => Object.assign({ uid: d.id }, d.data({ serverTimestamps: "estimate" })))
+        .filter((p) => ID_RE.test(p.id || ""));
+      changed();
+    }, (e) => console.warn("[community] photo queue", e)));
     watches.push(watch(F.query(F.collection(db, "submissions"), F.where("status", "==", "pending")), (snap) => {
       pendingSubs = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
       changed();
@@ -1013,6 +1065,8 @@ async function checkStillTeam() {
   reports = [];
   taleReports = [];
   pendingSubs = null;
+  pendingPhotos = null;
+  photoReports = [];
   taleLog = null;
   changed();
 }
@@ -1171,13 +1225,104 @@ function taleReportHTML(id) {
     '<button class="btn btn-quiet btn-sm" type="button" data-act="dismissTale" data-id="' + esc(id) + '">' + esc(t("c.dismiss")) + "</button></p></li>";
 }
 
+/* ---------- Profile photos (js/photos.js) ---------- */
+
+let photoTools = null;
+function photos() {
+  photoTools = photoTools || import("./photos.js?v=dev").then((m) => Object.assign({ shrink: m.shrink }, m.start({
+    F, db, me, t, esc, toast, errorText, relTime, millis, site, refresh, profileHref, copyPerson,
+    api: PHOTOS, isOwnPhoto, ownPhoto, drawnFor,
+    waiting: () => pendingPhotos, reportsOn: photoReportsFor,
+    onChange: (fn) => changeHooks.push(fn)
+  }))).catch((e) => { photoTools = null; throw e; });
+  return photoTools;
+}
+
+/* A moderator's decision is told once in each browser; the profile keeps showing it. */
+const PHOTO_SEEN = "jojo-photo-seen";
+function tellPhotoNews() {
+  const p = me.photo;
+  if (!p || ["ok", "no", "off"].indexOf(p.status) < 0) return;
+  const key = p.status + ":" + millis(p.at);
+  try {
+    if (localStorage.getItem(PHOTO_SEEN) === key) return;
+    localStorage.setItem(PHOTO_SEEN, key);
+  } catch (e) { return; }
+  toast(photoSays(p));
+}
+function photoSays(p) {
+  return p.status === "wait" ? t("photo.waiting") : p.status === "ok" ? t("photo.isOk")
+    : p.status === "no" ? t("photo.isNo", { reason: t("photo.why." + p.reason) })
+    : p.status === "off" ? t("photo.isOff", { reason: t("photo.why." + p.reason) }) : "";
+}
+
+/* The profile dialog: the reader's own photo, from choosing a file to the decision. */
+function ownPhotoHTML() {
+  if (!PHOTOS) return me.photo && me.photo.status === "off" ? '<p class="field-hint">' + esc(photoSays(me.photo)) + "</p>" : "";
+  const p = me.photo, draft = dialog.draft.photo;
+  const btn = (act, key, cls) => '<button class="btn ' + (cls || "btn-quiet") + ' btn-sm" type="button" data-act="' + act + '">' + esc(t(key)) + "</button>";
+  const pick = (key) => '<label class="btn btn-quiet btn-sm photo-pick">' + esc(t(key)) +
+    '<input class="visually-hidden" type="file" data-photo-file accept="image/jpeg,image/png,image/webp"></label>';
+  let html;
+  if (!me.verified) html = '<p class="field-hint">' + esc(t("photo.err.email")) + "</p>";
+  else if (me.banned) html = "";
+  else if (draft) {
+    html = '<div class="photo-draft"><img class="photo-big" src="' + esc(draft.url) + '" alt="' + esc(t("photo.preview")) + '"><div><p class="field-hint">' + esc(t("photo.previewHint")) + "</p>" +
+      '<p class="photo-acts">' + btn("photoSend", "photo.send", "btn-primary") + btn("photoDrop", "auth.cancel") + "</p></div></div>";
+  } else {
+    const says = p ? photoSays(p) : "";
+    html = (says ? '<p class="photo-says" data-photo-says="' + esc(p.status) + '">' + esc(says) + "</p>" : "") +
+      '<p class="field-hint">' + esc(t("photo.hint")) + "</p>" +
+      '<p class="photo-acts">' + pick(p && (p.shown || p.status === "wait") ? "photo.pickOther" : "photo.pick") +
+      (p && p.status === "wait" ? btn("photoWithdraw", "photo.withdraw") : "") +
+      (p && p.shown ? btn("photoRemove", "photo.remove") : "") + "</p>";
+  }
+  return html ? '<div class="field own-photo"><span class="label">' + esc(t("photo.title")) + "</span>" + html + "</div>" : "";
+}
+
+function photoReportsFor(uid) { return photoReports.filter((r) => r.target === uid); }
+function reportedPhotoIds() { return [...new Set(photoReports.map((r) => r.target))]; }
+async function loadPhotoPeople() {
+  const missing = reportedPhotoIds().filter((uid) => !(uid in photoPeople));
+  if (!missing.length) return;
+  await Promise.all(missing.map(async (uid) => {
+    try {
+      const snap = await F.getDoc(F.doc(db, "users", uid));
+      photoPeople[uid] = snap.exists() ? snap.data() : null;
+    } catch (e) { photoPeople[uid] = null; }
+  }));
+  changed();
+}
+function dismissPhotoReports(uid) {
+  const batch = F.writeBatch(db);
+  photoReportsFor(uid).forEach((r) => batch.delete(F.doc(db, "photoReports", r.id)));
+  return batch.commit().then(() => { delete photoPeople[uid]; refresh(); });
+}
+function photoReportHTML(uid) {
+  const list = photoReportsFor(uid), u = photoPeople[uid];
+  // the reader may have changed the photo since
+  const still = !!u && u.avatar === "photo" && list.some((r) => r.photo === u.photoURL);
+  const reasons = PHOTO_REASONS.filter((r) => list.some((x) => x.reason === r))
+    .map((r) => { const n = list.filter((x) => x.reason === r).length; return t("photo.why." + r) + (n > 1 ? " ×" + n : ""); }).join(", ");
+  const notes = list.filter((x) => x.note).map((x) => '<li>«' + esc(x.note) + "»</li>").join("");
+  return '<li class="report-item photo-item">' + (still ? avatarHTML(Object.assign({ uid }, u)).replace('class="avatar', 'class="avatar photo-big') : "") +
+    '<div class="photo-side"><p class="report-where"><span class="report-kind">' + esc(t("photo.kind")) + "</span> " +
+    esc(u === undefined ? "…" : !u ? t("profile.missing") : u.name) + ' · <b>' + esc(plural("c.flags", list.length)) + "</b></p>" +
+    (u !== undefined && !still ? '<p class="report-text">' + esc(t("photo.changed")) + "</p>" : "") +
+    '<p class="report-why">' + esc(reasons) + "</p>" + (notes ? '<ul class="report-notes">' + notes + "</ul>" : "") +
+    '<p class="report-actions">' + (still ? '<button class="btn btn-danger btn-sm" type="button" data-act="photoDown" data-id="' + esc(uid) + '">' + esc(t("photo.takeDown")) + "</button>" : "") +
+    (u ? '<a class="btn btn-quiet btn-sm" href="' + profileHref(uid) + '">' + esc(t("auth.reportsOpen")) + "</a>" : "") +
+    '<button class="btn btn-quiet btn-sm" type="button" data-act="dismissPhoto" data-id="' + esc(uid) + '">' + esc(t("c.dismiss")) + "</button></p></div></li>";
+}
+
 /* Every open report, stories first: in the moderator's profile and on add.html#reports. */
 function reportsListHTML() {
   const ids = reportedIds();
   const tales = reportedTaleIds();
   const dms = dmFlaggedIds().sort((a, b) => dmRank(dmFlags.filter((f) => f.msg === a)) - dmRank(dmFlags.filter((f) => f.msg === b)));
-  if (!ids.length && !tales.length && !dms.length) return '<p class="modal-lede">' + esc(t("auth.reportsNone")) + "</p>";
-  return '<ul class="report-list">' + dms.map(dmFlagHTML).join("") + tales.map(taleReportHTML).join("") + ids.map((id) => {
+  const faces = reportedPhotoIds();
+  if (!ids.length && !tales.length && !dms.length && !faces.length) return '<p class="modal-lede">' + esc(t("auth.reportsNone")) + "</p>";
+  return '<ul class="report-list">' + dms.map(dmFlagHTML).join("") + faces.map(photoReportHTML).join("") + tales.map(taleReportHTML).join("") + ids.map((id) => {
     const list = reportsFor(id);
     const c = reportedComments[id];
     const link = threadLink(list[0].thread);
@@ -1475,11 +1620,12 @@ function renderAccount() {
     return;
   }
   const name = (me.profile && me.profile.name) || "";
-  const flagged = me.admin ? reportedIds().length + reportedTaleIds().length + dmFlaggedIds().length : 0;
+  const flagged = me.admin ? reportedIds().length + reportedTaleIds().length + reportedPhotoIds().length + dmFlaggedIds().length : 0;
   const waiting = me.admin && pendingSubs ? pendingSubs.length : 0;
-  const open = flagged + waiting + news.length;
+  const faces = me.admin && pendingPhotos ? pendingPhotos.length : 0;
+  const open = flagged + waiting + faces + news.length;
   const label = t("auth.profileOf", { name }) + (flagged ? ", " + t("auth.reportsBadge", { n: flagged }) : "") +
-    (waiting ? ", " + t("auth.queueBadge", { n: waiting }) : "") + (news.length ? ", " + t("news.badge", { n: news.length }) : "");
+    (waiting ? ", " + t("auth.queueBadge", { n: waiting }) : "") + (faces ? ", " + t("photo.badge", { n: faces }) : "") + (news.length ? ", " + t("news.badge", { n: news.length }) : "");
   const unread = unreadReplies().length;
   const bell = '<button class="icon-btn bell-btn" type="button" data-act="bell" aria-label="' +
     esc(t("bell.title") + (unread ? ", " + t("bell.unread", { n: unread }) : "")) + '" title="' + esc(t("bell.title")) + '">' + BELL +
@@ -1564,17 +1710,21 @@ const VIEWS = {
     if (!me.user) return VIEWS.signin();
     const p = me.profile || {};
     const photo = googlePhoto(me.user);
-    const options = (photo ? ["photo"] : []).concat(SIGILS.map((s, i) => "sigil-" + i));
-    const chosen = dialog.draft.avatar || p.avatar || "sigil-0";
+    const own = me.photo && me.photo.shown ? ownPhoto(me.user.uid, me.photo.shown) : null;
+    // "own" and "photo" are both the avatar "photo" in the database, with different addresses
+    const options = (own ? ["own"] : []).concat(photo ? ["photo"] : [], FACES.map((f) => "face-" + f), SIGILS.map((s, i) => "sigil-" + i));
+    const chosen = dialog.draft.avatar || (p.avatar === "photo" && isOwnPhoto(p.photoURL) ? "own" : p.avatar) || "sigil-0";
+    const says = (a) => a === "own" ? t("photo.title") : a === "photo" ? t("auth.avatarPhoto")
+      : a.indexOf("face-") === 0 ? t("avatar." + a.slice(5)) : t("auth.avatarN", { n: +a.slice(6) + 1 });
     return '<h2 id="modal-title">' + esc(t("auth.profileTitle")) + "</h2>" +
       (nameClash ? '<p class="modal-lede name-clash" role="note">' + esc(t("auth.nameClash", { name: p.name || "" })) + "</p>" : "") +
       '<form data-form="profile" novalidate>' +
       field("name", "text", "auth.name", { auto: "nickname", max: 40, value: dialog.draft.name != null ? dialog.draft.name : p.name || "", hint: "auth.nameHint" }) +
       '<fieldset class="avatars"><legend>' + esc(t("auth.avatar")) + "</legend>" +
       options.map((a) => '<label class="avatar-pick"><input type="radio" name="avatar" value="' + a + '"' + (a === chosen ? " checked" : "") + ">" +
-        '<span class="visually-hidden">' + esc(a === "photo" ? t("auth.avatarPhoto") : t("auth.avatarN", { n: +a.slice(6) + 1 })) + "</span>" +
-        avatarHTML({ avatar: a, photoURL: photo, uid: me.user.uid }) + "</label>").join("") +
-      "</fieldset>" +
+        '<span class="visually-hidden">' + esc(says(a)) + "</span>" +
+        avatarHTML({ avatar: a === "own" ? "photo" : a, photoURL: a === "own" ? own : photo, uid: me.user.uid }) + "</label>").join("") +
+      "</fieldset>" + ownPhotoHTML() +
       '<div class="field"><span class="label">' + esc(t("auth.email")) + '</span><p class="modal-email" dir="ltr">' + esc(me.user.email) +
       (me.verified ? "" : ' <span class="badge">' + esc(t("auth.unverified")) + "</span>") + "</p>" +
       (me.verified ? "" : go("verify", "auth.verifyOpen")) + "</div>" +
@@ -1585,7 +1735,8 @@ const VIEWS = {
       '<a class="btn btn-quiet btn-sm" href="add.html#mine">' + esc(t("auth.myStories")) + "</a>" +
       (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#users">' + esc(t("auth.usersLink")) + "</a>" : "") +
       (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#queue">' + esc(t("auth.queueLink", { n: pendingSubs ? pendingSubs.length : 0 })) + "</a>" +
-        '<a class="btn btn-quiet btn-sm" href="add.html#reports">' + esc(t("auth.reportsLink", { n: reportedIds().length + reportedTaleIds().length })) + "</a>" : "") + "</p>" +
+        (PHOTOS || (pendingPhotos || []).length ? '<a class="btn btn-quiet btn-sm" href="add.html#photos">' + esc(t("photo.queueLink", { n: (pendingPhotos || []).length })) + "</a>" : "") +
+        '<a class="btn btn-quiet btn-sm" href="add.html#reports">' + esc(t("auth.reportsLink", { n: reportedIds().length + reportedTaleIds().length + reportedPhotoIds().length })) + "</a>" : "") + "</p>" +
       (me.admin ? reportsHTML() : "") +
       '<div class="modal-foot"><button class="btn btn-quiet" type="button" data-act="signout">' + esc(t("auth.signout")) + "</button>" +
       go("delete", "auth.deleteLink") + "</div>";
@@ -1601,6 +1752,11 @@ const VIEWS = {
     status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("c.reportSend")) + "</button>" +
     '<button class="btn btn-quiet btn-block" type="button" data-act="close">' + esc(t("auth.cancel")) + "</button></form>",
 
+  photoReport: () => photoReasonView("photoReport", "photo.reportTitle", "photo.reportLede",
+    field("note", "text", "c.reportNote", { max: 300 }), '<button class="btn btn-primary btn-block" type="submit">' + esc(t("c.reportSend")) + "</button>"),
+  photoDown: () => photoReasonView("photoDown", "photo.downTitle", "photo.downLede",
+    "", '<button class="btn btn-danger btn-block" type="submit">' + esc(t("photo.takeDown")) + "</button>"),
+
   bell: () => !me.user ? VIEWS.signin() :
     '<h2 id="modal-title">' + esc(t("bell.title")) + "</h2>" +
     '<p class="modal-lede">' + esc(t("bell.lede")) + "</p>" + bellHTML(),
@@ -1615,13 +1771,25 @@ const VIEWS = {
     '<button class="btn btn-quiet btn-block" type="button" data-go="profile">' + esc(t("auth.cancel")) + "</button></form>"
 };
 
+/* One reason to pick: a reader's report on a photo, or a moderator taking it down. */
+function photoReasonView(kind, title, lede, extra, button) {
+  return !me.user ? VIEWS.signin() :
+    '<h2 id="modal-title">' + esc(t(title)) + "</h2>" +
+    '<p class="modal-lede">' + esc(t(lede)) + "</p>" +
+    '<form data-form="' + kind + '" novalidate><fieldset class="report-reasons"><legend class="visually-hidden">' + esc(t(title)) + "</legend>" +
+    PHOTO_REASONS.map((r) => '<label class="check"><input type="radio" name="reason" value="' + r + '"' + (dialog.draft.reason === r ? " checked" : "") + "> <span>" +
+      esc(t("photo.why." + r)) + "</span></label>").join("") + "</fieldset>" + extra + status + button +
+    '<button class="btn btn-quiet btn-block" type="button" data-act="close">' + esc(t("auth.cancel")) + "</button></form>";
+}
+
 const dialog = {
   el: null,
   view: null,
   busy: false,
   dirty: false,
   draft: {}, // profile form values kept across re-renders
-  target: null, // the story being reported
+  target: null, // the story being reported, or the reader whose photo it is
+  targetPhoto: "", // the reported photo's address
 
   build() {
     if (this.el) return;
@@ -1638,12 +1806,38 @@ const dialog = {
     el.addEventListener("close", () => { this.view = null; this.draft = {}; });
     el.addEventListener("submit", (e) => { e.preventDefault(); this.submit(e.target); });
     el.addEventListener("input", (e) => {
+      if (e.target.type === "file") return;
       this.dirty = true;
       e.target.setAttribute("data-typed", "");
       if (e.target.name === "name" || e.target.name === "avatar") this.draft[e.target.name] = e.target.value;
     });
-    el.addEventListener("change", (e) => { if (e.target.name === "avatar" || e.target.name === "reason") this.draft[e.target.name] = e.target.value; });
+    el.addEventListener("change", (e) => {
+      if (e.target.hasAttribute("data-photo-file")) this.pickPhoto(e.target);
+      if (e.target.name === "avatar" || e.target.name === "reason") this.draft[e.target.name] = e.target.value;
+    });
     this.el = el;
+  },
+
+  /* The chosen picture, cut and shrunk, is shown before it is sent. */
+  pickPhoto(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    input.value = ""; // the same file can be picked again
+    return this.run(null, async () => {
+      this.draft.photo = await (await photos()).shrink(file);
+      this.show("profile", true);
+    }).then(() => { const b = this.el.querySelector('[data-act="photoSend"]'); if (b) b.focus(); });
+  },
+  /* One step with the reader's own photo; the job returns what photos/{uid} holds now. */
+  photoStep(button, job, note) {
+    return this.run(button, async () => {
+      me.photo = await job(await photos());
+      delete this.draft.photo;
+      delete this.draft.avatar;
+      refresh();
+      this.show("profile", true);
+      this.setStatus("", t(note));
+    });
   },
 
   open(view) {
@@ -1662,7 +1856,11 @@ const dialog = {
     if (!keep) { this.dirty = false; if (view !== this.view) this.draft = {}; }
     this.view = view;
     this.el.querySelector(".modal-close").setAttribute("aria-label", t("auth.close"));
+    const picker = keep && this.el.querySelector("[data-photo-file]");
     this.el.querySelector(".modal-body").innerHTML = VIEWS[view]();
+    // the reader may be looking for a file right now: it comes to the field they pressed, so that one stays
+    const fresh = picker && this.el.querySelector("[data-photo-file]");
+    if (fresh) fresh.replaceWith(picker);
     Object.keys(values).forEach((name) => {
       const input = this.el.querySelector('input[name="' + name + '"]:not([type=radio])');
       if (input && input.type !== "checkbox") { input.value = values[name]; input.setAttribute("data-typed", ""); }
@@ -1773,7 +1971,7 @@ const dialog = {
       await saveProfile(name, checked ? checked.value : "sigil-0");
       refresh();
       this.dirty = false;
-      this.draft = {};
+      this.draft = this.draft.photo ? { photo: this.draft.photo } : {};
       this.setStatus("", t("auth.saved"));
     });
 
@@ -1789,6 +1987,27 @@ const dialog = {
       changed();
       this.close();
       toast(t("c.reportThanks"));
+    });
+
+    if (kind === "photoReport" || kind === "photoDown") return this.run(btn, async () => {
+      const checked = form.querySelector('input[name="reason"]:checked');
+      if (!checked) fail("c.reportPick");
+      const uid = this.target;
+      if (kind === "photoReport") {
+        const photo = this.targetPhoto;
+        await F.setDoc(F.doc(db, "photoReports", uid + "_" + me.user.uid), {
+          target: uid, uid: me.user.uid, photo, reason: checked.value, note: v("note").replace(/\s+/g, " ").trim().slice(0, 300), at: F.serverTimestamp()
+        });
+        myPhotoReports = Object.assign({}, myPhotoReports, { [uid]: photo });
+      } else {
+        await (await photos()).takeDown(uid, checked.value);
+        delete photoPeople[uid];
+        refresh();
+        document.dispatchEvent(new CustomEvent("jojo:photo", { detail: uid }));
+      }
+      changed();
+      this.close();
+      toast(t(kind === "photoReport" ? "c.reportThanks" : "photo.downDone"));
     });
 
     if (kind === "delete") return this.run(btn, async () => {
@@ -1822,6 +2041,25 @@ const dialog = {
       button.disabled = true;
       return task().catch((e) => { button.disabled = false; toast(errorText(e)); });
     }
+    if (name === "photoSend") { const d = this.draft.photo; return d && this.photoStep(button, (p) => p.send(d.blob), "photo.sent"); }
+    if (name === "photoDrop") { delete this.draft.photo; return this.show("profile", true); }
+    if (name === "photoWithdraw") return this.photoStep(button, (p) => p.withdraw(), "photo.withdrawn");
+    if (name === "photoRemove") {
+      if (!confirm(t("photo.removeAsk"))) return;
+      return this.photoStep(button, (p) => p.remove(), "photo.removed");
+    }
+    if (name === "photoReport" || name === "photoDown") {
+      if (!canWrite()) return;
+      if (name === "photoReport" && me.banned) { toast(t("c.banned")); return; }
+      this.build();
+      this.target = button.getAttribute("data-id");
+      this.targetPhoto = button.getAttribute("data-photo") || "";
+      return this.open(name);
+    }
+    if (name === "dismissPhoto") {
+      button.disabled = true;
+      return dismissPhotoReports(button.getAttribute("data-id")).then(() => toast(t("c.dismissDone")), (e) => { button.disabled = false; toast(errorText(e)); });
+    }
     if (name === "newsSeen") { markNewsSeen(); return; }
     if (name === "lift") { // the list of blocks and silences on add.html
       const kind = button.getAttribute("data-kind") === "ban" ? "ban" : "mute";
@@ -1846,13 +2084,16 @@ const dialog = {
   }
 };
 
+/* avatar: a drawn one, "photo" (from Google) or "own" (the reader's approved photo). */
 async function saveProfile(name, avatar) {
   const user = auth.currentUser;
-  const photo = googlePhoto(user);
-  if (avatar === "photo" && !photo) avatar = "sigil-0";
+  const photoURL = avatar === "own" ? (me.photo && me.photo.shown ? ownPhoto(user.uid, me.photo.shown) : null)
+    : avatar === "photo" ? googlePhoto(user) : null;
+  if (avatar === "own") avatar = "photo";
+  if (avatar === "photo" && !photoURL) avatar = "sigil-0";
   const old = (me.profile && me.profile.name) || "";
   const batch = F.writeBatch(db);
-  batch.update(F.doc(db, "users", user.uid), { name, avatar, photoURL: photo });
+  batch.update(F.doc(db, "users", user.uid), { name, avatar, photoURL });
   if (name !== old) {
     // the new name is taken and the old one let go, together with the profile
     if (await nameOwner(name) !== user.uid) batch.set(nameRef(name), { uid: user.uid });
@@ -1860,19 +2101,7 @@ async function saveProfile(name, avatar) {
   }
   await batch.commit();
   nameClash = false;
-  // Comments carry a copy of the author's name and avatar: bring them up to date.
-  const mine = await F.getDocs(F.query(F.collection(db, "comments"), F.where("uid", "==", user.uid)));
-  const stale = mine.docs.filter((d) => {
-    const c = d.data();
-    return c.name !== name || c.avatar !== avatar || c.photoURL !== photo;
-  });
-  await inBatches(stale, (batch, d) => batch.update(d.ref, { name, avatar, photoURL: photo }));
-  // and their club topics
-  try {
-    const topics = await F.getDocs(F.query(F.collection(db, "topics"), F.where("uid", "==", user.uid)));
-    const old = topics.docs.filter((d) => { const c = d.data(); return !c.deleted && (c.name !== name || c.avatar !== avatar || c.photoURL !== photo); });
-    await inBatches(old, (batch, d) => batch.update(d.ref, { name, avatar, photoURL: photo }));
-  } catch (e) { console.warn("[community] topics", e); }
+  await copyPerson(user.uid, { name, avatar, photoURL });
   // So do the reader's published stories and their catalog entries (one story a batch:
   // the rules let an author change one entry at a time).
   try {
@@ -1886,6 +2115,18 @@ async function saveProfile(name, avatar) {
       await batch.commit();
     }
   } catch (e) { console.warn("[community] story author names", e); }
+}
+
+/* Comments and club topics carry a copy of the author's name and avatar: brings them up to
+   date. A moderator's decision on a photo is copied the same way (no name then). */
+async function copyPerson(uid, fields) {
+  const differs = (c) => Object.keys(fields).some((k) => c[k] !== fields[k]);
+  const mine = await F.getDocs(F.query(F.collection(db, "comments"), F.where("uid", "==", uid)));
+  await inBatches(mine.docs.filter((d) => differs(d.data())), (batch, d) => batch.update(d.ref, fields));
+  try {
+    const topics = await F.getDocs(F.query(F.collection(db, "topics"), F.where("uid", "==", uid)));
+    await inBatches(topics.docs.filter((d) => !d.data().deleted && differs(d.data())), (batch, d) => batch.update(d.ref, fields));
+  } catch (e) { console.warn("[community] topics", e); }
 }
 
 /* The pace limits live in the profile, and the rules let it go only once they are over
@@ -1910,6 +2151,11 @@ async function deleteAccount(password) {
   else await A.reauthenticateWithPopup(user, new A.GoogleAuthProvider());
 
   const uid = user.uid;
+  // The photo's file goes first: if it cannot be deleted now, nothing is, and the reader tries again.
+  const photo = await F.getDoc(F.doc(db, "photos", uid));
+  if (photo.exists() && (photo.data().id || photo.data().shown)) {
+    try { await (await photos()).dropAll(); } catch (e) { throw { code: "jojo/photoDelete" }; }
+  }
   const mine = await F.getDocs(F.query(F.collection(db, "comments"), F.where("uid", "==", uid)));
   await inBatches(mine.docs, (batch, d) => batch.update(d.ref, { deleted: true, text: "", name: "", photoURL: null }));
   try {
@@ -1936,7 +2182,7 @@ async function deleteAccount(password) {
   for (const coll of ["shelf", "follows"]) {
     try { await F.deleteDoc(F.doc(db, coll, uid)); } catch (e) { console.warn("[community] " + coll, e); }
   }
-  for (const coll of ["reports", "taleReports", "submissions"]) {
+  for (const coll of ["reports", "taleReports", "photoReports", "submissions"]) {
     try {
       const own = await F.getDocs(F.query(F.collection(db, coll), F.where("uid", "==", uid)));
       await inBatches(own.docs, (batch, d) => batch.delete(d.ref));
@@ -1972,6 +2218,7 @@ async function deleteAccount(password) {
     batch.delete(F.doc(db, "users", uid));
     if (freeName) batch.delete(nameRef(name));
     batch.delete(F.doc(db, "dmBlocks", uid));
+    if (photo.exists()) batch.delete(F.doc(db, "photos", uid));
     if (withMessages) {
       dm.blank.slice(0, DM_DELETE_MAX).forEach((ref) => batch.update(ref, { last: "" }));
       dm.mine.slice(0, DM_DELETE_MAX - Math.min(dm.blank.length, DM_DELETE_MAX)).forEach((ref) => batch.delete(ref));
@@ -1987,7 +2234,7 @@ async function deleteAccount(password) {
   }
   await A.deleteUser(user);
 }
-const DM_DELETE_MAX = 490; // a batch holds 500 writes; the profile, name and blocks take three
+const DM_DELETE_MAX = 490; // a batch holds 500 writes; the profile, name, blocks and photo take four
 
 async function inBatches(docs, add) {
   for (let i = 0; i < docs.length; i += 400) {
@@ -3089,6 +3336,7 @@ async function main() {
       catalogState, catalogPut, catalogDrop
     });
   }
+  if (document.querySelector("[data-photos]")) photos().catch((e) => console.warn("[community] photos", e));
   if (document.querySelector("[data-club]")) {
     const topics = await import("./topics.js?v=dev");
     topics.start({
@@ -3117,6 +3365,8 @@ async function main() {
       TERMS, termText, untilText, applySanction, liftSanction, addModerator, removeModerator,
       supporters, isSupporter, giveSupport, endSupport,
       openProfile: () => dialog.open("profile"),
+      hasPhoto: (u) => !!u && u.avatar === "photo" && (PHOTO_RE.test(u.photoURL || "") || isOwnPhoto(u.photoURL)),
+      photoReported: (uid, u) => !!myPhotoReports[uid] && myPhotoReports[uid] === u.photoURL,
       catalogItems: () => (catalog.exists ? catalog.items : talesFallback && talesFallback.list) || null
     });
   }

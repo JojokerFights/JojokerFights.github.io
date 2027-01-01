@@ -9,6 +9,12 @@ rules_version = '2';
 //                       from followed authors), showStamps (the passport on the
 //                       profile page, off unless the reader turns it on); lastCommentAt and lastSubmitAt for
 //                       the rate limits; sends + sendsFrom count story sends in 24 hours
+//   photos/{uid}        the reader's own photo (js/photos.js): id + status: 'wait' for a moderator, 'ok',
+//                       'no' (not accepted), 'off' (taken down) or 'none'; reason (a code); shown = the
+//                       id of the approved photo or ''; googleOff = their Google photo was taken down.
+//                       Only they and the team read it. The files are in Cloudflare R2
+//                       (cloudflare/photos-worker.js)
+//   photoReports/{target_uid}  a reader's report on someone's profile photo
 //   comments/{id}       thread ("story-3", "project" or a club, "club-epic"), parent (null or a top-level comment id),
 //                       author copy (uid, name, avatar, photoURL), text, likedBy[], hidden, deleted
 //   stories/{storyId}   likes: the story's like count, read by everyone
@@ -116,8 +122,25 @@ service cloud.firestore {
     function nameHeld(n) {
       return existsAfter(namePath(nameKey(n))) && getAfter(namePath(nameKey(n))).data.uid == me();
     }
-    function validAvatar(a) { return a in ['sigil-0', 'sigil-1', 'sigil-2', 'sigil-3', 'sigil-4', 'sigil-5', 'sigil-6', 'sigil-7', 'photo']; }
-    function validPhoto(p) { return p == null || (p is string && p.matches('^https://lh[0-9]\\.googleusercontent\\.com/.{1,500}$')); }
+    // The drawn avatars: signs (SIGILS in js/community.js) and faces (FACES there, images/avatars/).
+    function drawnAvatar(a) {
+      return a in ['sigil-0', 'sigil-1', 'sigil-2', 'sigil-3', 'sigil-4', 'sigil-5', 'sigil-6', 'sigil-7',
+        'face-dragon', 'face-wizard', 'face-fox', 'face-owl', 'face-cat', 'face-raven', 'face-knight', 'face-mushroom'];
+    }
+    function validAvatar(a) { return a == 'photo' || drawnAvatar(a); }
+    // A photo's address: the reader's Google photo or their own approved one.
+    function googlePhoto(p) { return p is string && p.matches('^https://lh[0-9]\\.googleusercontent\\.com/.{1,500}$'); }
+    function photosPath(uid) { return /databases/$(database)/documents/photos/$(uid); }
+    function ownPhoto(uid, id) { return '/api/photos/' + uid + '/' + id + '.jpg'; }
+    function validPhoto(p) { return p == null || googlePhoto(p) || (p is string && p.matches('^/api/photos/[A-Za-z0-9]{1,128}/[A-Za-z0-9]{20}[.]jpg$')); }
+    // What a reader may put on: a Google photo unless the team took it down, or their own
+    // photo that a moderator approved.
+    function photoAllowed(uid, d) {
+      return d.avatar != 'photo'
+        || (googlePhoto(d.photoURL) && (!exists(photosPath(uid)) || get(photosPath(uid)).data.googleOff == false))
+        || (existsAfter(photosPath(uid)) && getAfter(photosPath(uid)).data.shown != ''
+          && d.photoURL == ownPhoto(uid, getAfter(photosPath(uid)).data.shown));
+    }
     // Web addresses in a comment or topic (anti-spam, the same as js/main.js): at most 3
     // (MAX_LINKS), and only from readers who signed up a day ago or more (LINKS_AFTER), or the team.
     function linkCount(t) { return t.lower().split('(https?://)?www[.]|https?://').size() - 1; }
@@ -208,7 +231,7 @@ service cloud.firestore {
         && nameHeld(request.resource.data.name)
         && validAvatar(request.resource.data.avatar)
         && validPhoto(request.resource.data.photoURL)
-        && (request.resource.data.avatar != 'photo' || request.resource.data.photoURL != null)
+        && photoAllowed(uid, request.resource.data)
         && request.resource.data.createdAt == request.time
         && (!('lastCommentAt' in request.resource.data) || request.resource.data.lastCommentAt == request.time)
         && (!('lastSubmitAt' in request.resource.data) || request.resource.data.lastSubmitAt == request.time)
@@ -222,15 +245,24 @@ service cloud.firestore {
         && (!('name' in changed()) || (freshName(request.resource.data.name) && nameHeld(request.resource.data.name)))
         && validAvatar(request.resource.data.avatar)
         && validPhoto(request.resource.data.photoURL)
-        && (request.resource.data.avatar != 'photo' || request.resource.data.photoURL != null)
+        && (!changed().hasAny(['avatar', 'photoURL']) || photoAllowed(uid, request.resource.data))
         && (!('lastCommentAt' in changed()) || request.resource.data.lastCommentAt == request.time)
         && (!('lastSubmitAt' in changed()) || request.resource.data.lastSubmitAt == request.time)
         && (!('lastTopicAt' in changed()) || request.resource.data.lastTopicAt == request.time)
         && (!('lastDmAt' in changed()) || request.resource.data.lastDmAt == request.time)
         && (!('lastChatAt' in changed()) || request.resource.data.lastChatAt == request.time);
+      // A moderator's decision on a photo changes the avatar in the same batch: an approved
+      // photo goes on, one taken down gives way to a drawn avatar.
+      allow update: if isAdmin() && changed().hasOnly(['avatar', 'photoURL'])
+        && existsAfter(photosPath(uid)) && photoDecided(uid, request.resource.data, getAfter(photosPath(uid)).data);
       // The pace limits live in the profile, so it may go only once they are over:
       // otherwise deleting and creating it again would start them afresh.
       allow delete: if signedIn() && me() == uid && pacesOver(resource.data);
+    }
+    function photoDecided(uid, d, p) {
+      return p.at == request.time && p.by == me()
+        && ((p.status == 'ok' && p.shown != '' && d.avatar == 'photo' && d.photoURL == ownPhoto(uid, p.shown))
+          || (p.status == 'off' && drawnAvatar(d.avatar) && d.photoURL == null));
     }
     function pacesOver(d) {
       return (!('lastCommentAt' in d) || request.time > d.lastCommentAt + duration.value(15, 's'))
@@ -238,6 +270,56 @@ service cloud.firestore {
         && (!('sendsFrom' in d) || request.time > d.sendsFrom + duration.value(24, 'h'))
         && (!('lastTopicAt' in d) || request.time > d.lastTopicAt + duration.value(60, 's'))
         && (!('lastChatAt' in d) || request.time > d.lastChatAt + duration.value(60, 's'));
+    }
+
+    // ---------- The reader's own photo ----------
+    // The file goes to the Worker (cloudflare/photos-worker.js), which shows it to nobody but
+    // the reader and the team until a moderator approves it; here is what was decided.
+    function photoReasons() { return ['indecent', 'person', 'rights', 'spam', 'other']; }
+    match /photos/{uid} {
+      allow read: if isAdmin() || (signedIn() && me() == uid);
+      // the reader sends a photo: the first one, or another (at most one a minute)
+      allow create: if verified() && !banned() && me() == uid && exists(userPath(uid))
+        && photoShape(request.resource.data) && photoSent(request.resource.data)
+        && request.resource.data.shown == '' && request.resource.data.googleOff == false;
+      allow update: if verified() && !banned() && me() == uid
+        && photoShape(request.resource.data) && photoSent(request.resource.data)
+        && !changed().hasAny(['shown', 'googleOff'])
+        && request.time > resource.data.at + duration.value(60, 's');
+      // the reader takes back the waiting photo, or deletes the one they have
+      allow update: if signedIn() && me() == uid && photoShape(request.resource.data)
+        && changed().hasOnly(['id', 'status', 'reason', 'by', 'shown'])
+        && request.resource.data.id == '' && request.resource.data.status == 'none'
+        && request.resource.data.reason == '' && request.resource.data.by == ''
+        && request.resource.data.shown in [resource.data.shown, ''];
+      // a moderator approves the waiting photo or does not accept it
+      allow update: if isAdmin() && resource.data.status == 'wait' && photoShape(request.resource.data)
+        && changed().hasOnly(['status', 'reason', 'by', 'at', 'shown'])
+        && request.resource.data.by == me() && request.resource.data.at == request.time
+        && ((request.resource.data.status == 'ok' && request.resource.data.reason == ''
+              && request.resource.data.shown == resource.data.id)
+          || (request.resource.data.status == 'no' && request.resource.data.reason in photoReasons()
+              && request.resource.data.shown == resource.data.shown));
+      // a moderator takes a photo down, the reader's own or the one from Google
+      allow create: if isAdmin() && exists(userPath(uid))
+        && photoShape(request.resource.data) && photoTakenDown(request.resource.data);
+      allow update: if isAdmin() && photoShape(request.resource.data) && photoTakenDown(request.resource.data)
+        && (request.resource.data.googleOff == true || resource.data.googleOff == false);
+      // it goes with the account
+      allow delete: if signedIn() && me() == uid && leavingNow();
+    }
+    function photoShape(d) {
+      return d.keys().hasOnly(['id', 'status', 'reason', 'by', 'at', 'shown', 'googleOff'])
+        && d.keys().hasAll(['id', 'status', 'reason', 'by', 'at', 'shown', 'googleOff'])
+        && d.googleOff is bool;
+    }
+    function photoSent(d) {
+      return d.id is string && d.id.matches('^[A-Za-z0-9]{20}$') && d.status == 'wait'
+        && d.reason == '' && d.by == '' && d.at == request.time;
+    }
+    function photoTakenDown(d) {
+      return d.status == 'off' && d.id == '' && d.shown == '' && d.reason in photoReasons()
+        && d.by == me() && d.at == request.time;
     }
 
     // ---------- Names: one name, one reader ----------
@@ -310,6 +392,10 @@ service cloud.firestore {
           && request.resource.data.name == get(userPath(me())).data.name
           && request.resource.data.avatar == get(userPath(me())).data.avatar
           && request.resource.data.photoURL == get(userPath(me())).data.photoURL)
+        // a moderator's decision on the author's photo is copied the same way
+        || (isAdmin() && changed().hasOnly(['avatar', 'photoURL'])
+          && request.resource.data.avatar == get(userPath(resource.data.uid)).data.avatar
+          && request.resource.data.photoURL == get(userPath(resource.data.uid)).data.photoURL)
         // any verified reader likes or unlikes
         || (verified() && changed().hasOnly(['likedBy'])
           && likeToggled(resource.data.likedBy, request.resource.data.likedBy))
@@ -533,6 +619,10 @@ service cloud.firestore {
           && request.resource.data.name == get(userPath(me())).data.name
           && request.resource.data.avatar == get(userPath(me())).data.avatar
           && request.resource.data.photoURL == get(userPath(me())).data.photoURL)
+        // a moderator's decision on the author's photo is copied the same way
+        || (isAdmin() && changed().hasOnly(['avatar', 'photoURL'])
+          && request.resource.data.avatar == get(userPath(resource.data.uid)).data.avatar
+          && request.resource.data.photoURL == get(userPath(resource.data.uid)).data.photoURL)
         // a new reply: written with a comment in the same batch (that batch stamps lastCommentAt)
         || (verified() && !banned() && !muted()
           && resource.data.hidden == false && resource.data.deleted == false
@@ -796,6 +886,26 @@ service cloud.firestore {
         && target().uid != me()
         && target().thread == request.resource.data.thread
         && target().deleted == false && target().hidden == false;
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+    }
+
+    // One report per reader on someone's profile photo (the id is "<target>_<uid>"); it names
+    // the photo it is about, so a report on an old photo is not taken for one on the new.
+    match /photoReports/{reportId} {
+      function person() { return get(userPath(request.resource.data.target)).data; }
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow create: if verified() && !banned()
+        && request.resource.data.keys().hasOnly(['target', 'uid', 'photo', 'reason', 'note', 'at'])
+        && request.resource.data.keys().hasAll(['target', 'uid', 'photo', 'reason', 'note', 'at'])
+        && request.resource.data.uid == me()
+        && request.resource.data.target is string
+        && request.resource.data.target.matches('^[A-Za-z0-9]{1,128}$')
+        && request.resource.data.target != me()
+        && reportId == request.resource.data.target + '_' + me()
+        && request.resource.data.reason in photoReasons()
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300
+        && request.resource.data.at == request.time
+        && person().avatar == 'photo' && person().photoURL == request.resource.data.photo;
       allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
     }
 
