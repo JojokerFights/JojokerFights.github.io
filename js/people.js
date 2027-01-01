@@ -43,6 +43,8 @@ const profile = {
     document.addEventListener("jojo:lang", () => this.render());
     document.addEventListener("jojo:data", () => this.render());
     document.addEventListener("jojo:stamps", () => this.render());
+    // a photo went on or was taken down: read the profile again
+    document.addEventListener("jojo:photo", (e) => { if (e.detail === this.uid) { this.user = undefined; this.load(); } });
     C.onRoles(() => this.render());
     C.onChange(() => { if (this.wanted() !== this.uid) this.load(); else this.render(); });
     this.box.addEventListener("click", (e) => this.click(e));
@@ -142,6 +144,15 @@ const profile = {
     else if (act === "stamps") this.toggleShown(btn);
   },
 
+  // on someone's page: report their photo; the team takes it down
+  photoActs(u) {
+    if (!C.hasPhoto(u)) return "";
+    if (C.photoReported(this.uid, u) && !C.me.admin) return '<span class="photo-reported">' + esc(t("c.reported")) + "</span>";
+    const act = C.me.admin ? "photoDown" : "photoReport";
+    return '<button class="link-btn photo-flag" type="button" data-act="' + act + '" data-id="' + esc(this.uid) + '" data-photo="' + esc(u.photoURL) + '">' +
+      esc(t(C.me.admin ? "photo.takeDown" : "photo.report")) + "</button>";
+  },
+
   stories() {
     if (!this.uid) return [];
     return C.site.storiesBy ? C.site.storiesBy(this.uid) : [];
@@ -188,7 +199,7 @@ const profile = {
       '<p class="profile-meta">' + C.roleMark(this.uid) + (u.createdAt ? "<span>" + esc(sinceText(u.createdAt)) + "</span>" : "") +
       "<span>" + esc(counts.join(" · ")) + "</span></p>" +
       (mine ? "" : '<p class="profile-follow"><span data-follow-slot="' + esc(this.uid) + '"></span>' +
-        '<a class="btn btn-quiet btn-sm dm-write" href="messages.html#with-' + esc(this.uid) + '">' + esc(t("dm.writeTo")) + "</a></p>") + tools + "</div></div>";
+        '<a class="btn btn-quiet btn-sm dm-write" href="messages.html#with-' + esc(this.uid) + '">' + esc(t("dm.writeTo")) + "</a>" + this.photoActs(u) + "</p>") + tools + "</div></div>";
     document.dispatchEvent(new CustomEvent("jojo:follow-slots"));
 
     // stories

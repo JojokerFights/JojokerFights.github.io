@@ -1243,6 +1243,113 @@ await seed();
   });
 }
 
+// ---------- Profile photos (js/photos.js, cloudflare/photos-worker.js) ----------
+{
+  await seed();
+  const ID1 = "PhotoOneAaaaaaaaaaaa", ID2 = "PhotoTwoBbbbbbbbbbbb", GOOGLE = "https://lh3.googleusercontent.com/a/x";
+  const own = (uid, id) => `/api/photos/${uid}/${id}.jpg`;
+  const sent = (extra = {}) => ({ id: ID1, status: "wait", reason: "", by: "", at: serverTimestamp(), shown: "", googleOff: false, ...extra });
+  const stored = (uid, extra = {}) => env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "photos", uid), { ...sent(), at: longAgo, ...extra }));
+  const user = (uid, extra) => env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "users", uid), extra));
+  const P = (d, uid) => doc(d, "photos", uid);
+  const wear = (d, uid, avatar, photoURL) => updateDoc(doc(d, "users", uid), { avatar, photoURL });
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "admins", "helper"), { role: "moderator" }));
+
+  await t("photo: drawn face ok", () => assertSucceeds(wear(db("alice"), "alice", "face-owl", null)));
+  await t("photo: unknown face denied", () => assertFails(wear(db("alice"), "alice", "face-evil", null)));
+  await t("photo: own address without approval denied", () => assertFails(wear(db("alice"), "alice", "photo", own("alice", ID1))));
+  await t("photo: email not confirmed denied", () => assertFails(setDoc(P(db("alice", false), "alice"), sent())));
+  await t("photo: blocked reader denied", () => assertFails(setDoc(P(db("evil"), "evil"), sent())));
+  await t("photo: for someone else denied", () => assertFails(setDoc(P(db("alice"), "bob"), sent())));
+  await t("photo: sent as approved denied", () => assertFails(setDoc(P(db("alice"), "alice"), sent({ status: "ok", shown: ID1 }))));
+  await t("photo: sent as waiting but shown denied", () => assertFails(setDoc(P(db("alice"), "alice"), sent({ shown: ID1 }))));
+  await t("photo: odd id denied", () => assertFails(setDoc(P(db("alice"), "alice"), sent({ id: "../x" }))));
+  await t("photo: extra field denied", () => assertFails(setDoc(P(db("alice"), "alice"), sent({ note: "x" }))));
+  await t("photo: sent ok", () => assertSucceeds(setDoc(P(db("alice"), "alice"), sent())));
+  await t("photo: another within a minute denied", () => assertFails(updateDoc(P(db("alice"), "alice"), { id: ID2, at: serverTimestamp() })));
+  await t("photo: waiting one cannot be worn", () => assertFails(wear(db("alice"), "alice", "photo", own("alice", ID1))));
+  await t("photo: self-approval denied", () => assertFails(updateDoc(P(db("alice"), "alice"), { status: "ok", shown: ID1, by: "alice", at: serverTimestamp() })));
+  await t("photo: reader sees theirs", () => assertSucceeds(getDoc(P(db("alice"), "alice"))));
+  await t("photo: others do not", () => assertFails(getDoc(P(db("bob"), "alice"))));
+  await t("photo: readers cannot list the queue", () => assertFails(getDocs(query(collection(db("bob"), "photos"), where("status", "==", "wait")))));
+  await t("photo: the team lists the queue", () => assertSucceeds(getDocs(query(collection(db("helper"), "photos"), where("status", "==", "wait")))));
+
+  const decide = (d, who, uid, p, u) => {
+    const b = writeBatch(d);
+    b.update(P(d, uid), { by: who, at: serverTimestamp(), ...p });
+    if (u) b.update(doc(d, "users", uid), u);
+    return b.commit();
+  };
+  const ok = (id) => ({ status: "ok", reason: "", shown: id });
+  await t("photo: moderator cannot approve another photo", () => assertFails(decide(db("helper"), "helper", "alice", ok(ID2))));
+  await t("photo: refusal needs a known reason", () => assertFails(decide(db("helper"), "helper", "alice", { status: "no", reason: "ugly" })));
+  await t("photo: refusal signed by another denied", () => assertFails(decide(db("helper"), "mod", "alice", { status: "no", reason: "rights" })));
+  await t("photo: moderator cannot change an avatar on a whim", () => assertFails(wear(db("helper"), "alice", "sigil-3", null)));
+  await t("photo: approval cannot put on another address", () => assertFails(decide(db("helper"), "helper", "alice", ok(ID1), { avatar: "photo", photoURL: GOOGLE })));
+  await t("photo: approval cannot touch the name", () => assertFails(decide(db("helper"), "helper", "alice", ok(ID1), { avatar: "photo", photoURL: own("alice", ID1), name: "Другая" })));
+  await t("photo: moderator approves", () => assertSucceeds(decide(db("helper"), "helper", "alice", ok(ID1), { avatar: "photo", photoURL: own("alice", ID1) })));
+  await t("photo: a decision is not changed afterwards", () => assertFails(decide(db("helper"), "helper", "alice", { status: "no", reason: "rights" })));
+  const copy = (d, avatar, photoURL) => updateDoc(doc(d, "comments", "CommentOneAaaaaaaaaa"), { avatar, photoURL });
+  await t("photo: a reader cannot copy it onto others' comments", () => assertFails(copy(db("bob"), "photo", own("alice", ID1))));
+  await t("photo: a moderator copies only what the profile has", () => assertFails(copy(db("helper"), "photo", GOOGLE)));
+  await t("photo: a moderator copies it onto the author's comments", () => assertSucceeds(copy(db("helper"), "photo", own("alice", ID1))));
+  await t("photo: reader puts on a sign and the photo again", () => assertSucceeds(wear(db("alice"), "alice", "sigil-2", null).then(() => wear(db("alice"), "alice", "photo", own("alice", ID1)))));
+  await t("photo: nobody else wears it", () => assertFails(wear(db("bob"), "bob", "photo", own("alice", ID1))));
+  await t("photo: comments still go with a photo on", () => assertSucceeds(post(db("alice"), "alice", comment("alice", "Алиса", { avatar: "photo", photoURL: own("alice", ID1) }))));
+
+  // reports
+  const report = (d, uid, target, extra = {}) => setDoc(doc(d, "photoReports", target + "_" + uid), { target, uid, photo: own("alice", ID1), reason: "person", note: "", at: serverTimestamp(), ...extra });
+  await t("photo report: email not confirmed denied", () => assertFails(report(db("bob", false), "bob", "alice")));
+  await t("photo report: blocked reader denied", () => assertFails(report(db("evil"), "evil", "alice")));
+  await t("photo report: another photo denied", () => assertFails(report(db("bob"), "bob", "alice", { photo: GOOGLE })));
+  await t("photo report: unknown reason denied", () => assertFails(report(db("bob"), "bob", "alice", { reason: "ugly" })));
+  await t("photo report: on oneself denied", () => assertFails(report(db("alice"), "alice", "alice")));
+  await t("photo report: on a drawn avatar denied", () => assertFails(report(db("alice"), "alice", "bob", { photo: null })));
+  await t("photo report ok", () => assertSucceeds(report(db("bob"), "bob", "alice")));
+  await t("photo report: twice denied", () => assertFails(report(db("bob"), "bob", "alice")));
+  await t("photo report: its target cannot read it", () => assertFails(getDoc(doc(db("alice"), "photoReports", "alice_bob"))));
+  await t("photo report: the team reads them", () => assertSucceeds(getDocs(collection(db("helper"), "photoReports"))));
+
+  // taking down
+  const off = { id: "", status: "off", reason: "person", shown: "", googleOff: false };
+  await t("photo: a reader cannot take down another's", () => assertFails(decide(db("bob"), "bob", "alice", off)));
+  await t("photo: down with a drawn avatar and the report", () => assertSucceeds((() => {
+    const d = db("helper"), b = writeBatch(d);
+    b.update(P(d, "alice"), { ...off, by: "helper", at: serverTimestamp() });
+    b.update(doc(d, "users", "alice"), { avatar: "sigil-4", photoURL: null });
+    b.delete(doc(d, "photoReports", "alice_bob"));
+    return b.commit();
+  })()));
+  await t("photo: taken down cannot be worn", () => assertFails(wear(db("alice"), "alice", "photo", own("alice", ID1))));
+  await t("photo: Google one still can", () => assertSucceeds(wear(db("alice"), "alice", "photo", GOOGLE)));
+  await t("photo: Google one is taken down", () => assertSucceeds(decide(db("helper"), "helper", "alice", { ...off, googleOff: true }, { avatar: "sigil-4", photoURL: null })));
+  await t("photo: and cannot be worn", () => assertFails(wear(db("alice"), "alice", "photo", GOOGLE)));
+  await t("photo: the reader cannot lift that", () => assertFails(updateDoc(P(db("alice"), "alice"), { googleOff: false })));
+  await t("photo: nor by deleting the record", () => assertFails(deleteDoc(P(db("alice"), "alice"))));
+  await t("photo: nor by sending a new one", () => assertFails(stored("alice", { googleOff: true }).then(() => updateDoc(P(db("alice"), "alice"), sent({ id: ID2 })))));
+  await t("photo: first decision may be a take-down", () => assertSucceeds(user("bob", { avatar: "photo", photoURL: GOOGLE }).then(() => {
+    const d = db("helper"), b = writeBatch(d);
+    b.set(P(d, "bob"), { ...off, googleOff: true, by: "helper", at: serverTimestamp() });
+    b.update(doc(d, "users", "bob"), { avatar: "sigil-1", photoURL: null });
+    return b.commit();
+  })));
+
+  // the reader's own steps
+  const none = { id: "", status: "none", reason: "", by: "" };
+  await t("photo: a new one after a minute, the shown one stays", () => assertSucceeds(stored("alice", { status: "ok", shown: ID1, by: "mod" })
+    .then(() => updateDoc(P(db("alice"), "alice"), { id: ID2, status: "wait", reason: "", by: "", at: serverTimestamp() }))));
+  await t("photo: taking it back does not free the pause", () => assertFails(updateDoc(P(db("alice"), "alice"), { ...none, at: longAgo })));
+  await t("photo: taken back, the shown one stays", () => assertSucceeds(updateDoc(P(db("alice"), "alice"), none)));
+  await t("photo: taking back cannot show another", () => assertFails(updateDoc(P(db("alice"), "alice"), { ...none, shown: ID2 })));
+  await t("photo: deleted by the reader", () => assertSucceeds(updateDoc(P(db("alice"), "alice"), { ...none, shown: "" })));
+  await t("photo: goes with the account", () => assertSucceeds((() => {
+    const d = db("bob"), b = writeBatch(d);
+    b.delete(doc(d, "users", "bob"));
+    b.delete(P(d, "bob"));
+    return b.commit();
+  })()));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);

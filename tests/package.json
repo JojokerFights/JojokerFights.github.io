@@ -3,18 +3,19 @@
   "private": true,
   "description": "Tests for jojoing.com: Firestore rules and browser tests against the Firebase emulators",
   "scripts": {
-    "test": "npm run test:rules && npm run test:comments && npm run test:tales && npm run test:people && npm run test:topics && npm run test:shelf && npm run test:pages && npm run test:messages && npm run test:xss",
+    "test": "npm run test:rules && npm run test:comments && npm run test:tales && npm run test:people && npm run test:topics && npm run test:shelf && npm run test:pages && npm run test:messages && npm run test:photos && npm run test:xss",
     "test:rules": "node copy-rules.cjs && firebase emulators:exec --only firestore --project demo-jojo \"node rules.test.mjs\"",
     "test:comments": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node comments.e2e.mjs\"",
     "test:tales": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node tales.e2e.mjs\"",
     "test:xss": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node xss.e2e.mjs\"",
     "check:i18n": "node checks/i18n-check.cjs",
     "check:theme": "node checks/theme-check.cjs",
-    "checks": "npm run check:i18n && npm run check:theme && npm run check:appcheck && npm run check:fonts && npm run check:build && npm run check:newsletter && npm run check:listen && npm run check:newyear",
+    "checks": "npm run check:i18n && npm run check:theme && npm run check:appcheck && npm run check:fonts && npm run check:build && npm run check:newsletter && npm run check:photos && npm run check:listen && npm run check:newyear",
     "check:appcheck": "node checks/appcheck-check.cjs",
     "check:build": "node checks/build-check.cjs",
     "check:fonts": "node checks/fonts-check.cjs",
     "check:newsletter": "node checks/newsletter-check.mjs",
+    "check:photos": "node checks/photos-check.mjs",
     "check:listen": "node checks/listen-check.cjs",
     "check:newyear": "node checks/new-year-check.cjs",
     "check:headers": "node checks/headers-check.cjs",
@@ -22,7 +23,8 @@
     "test:topics": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node topics.e2e.mjs\"",
     "test:shelf": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node shelf.e2e.mjs\"",
     "test:pages": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node pages.e2e.mjs\"",
-    "test:messages": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node messages.e2e.mjs\""
+    "test:messages": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node messages.e2e.mjs\"",
+    "test:photos": "node copy-rules.cjs && firebase emulators:exec --only auth,firestore --project demo-jojo \"node photos.e2e.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",
