@@ -170,9 +170,10 @@ async function readBody(request, most) {
   return out;
 }
 
+/* 32 letters, so that five bits of each byte pick one and all are equally likely. */
 const newId = () => {
-  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-  return [...crypto.getRandomValues(new Uint8Array(20))].map((n) => abc[n % abc.length]).join("");
+  const abc = "abcdefghijkmnpqrstuvwxyz23456789";
+  return [...crypto.getRandomValues(new Uint8Array(20))].map((n) => abc[n & 31]).join("");
 };
 
 /* ---------- The bucket ---------- */
