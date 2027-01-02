@@ -10,7 +10,7 @@ const WANT = {
   "content-security-policy": (v) => /frame-ancestors\s+('self'|'none')/.test(v),
   "x-frame-options": (v) => /^(sameorigin|deny)$/i.test(v),
   "referrer-policy": (v) => /strict-origin-when-cross-origin|same-origin|no-referrer/.test(v),
-  "permissions-policy": (v) => /camera=\(\)/.test(v)
+  "permissions-policy": (v) => /camera=\(\)/.test(v) && /microphone=\(self\)/.test(v) // recording: cloudflare/voice.md
 };
 (async () => {
   const problems = [];

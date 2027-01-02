@@ -28,6 +28,7 @@ const WAIT_MS = 16000; // the rules allow one comment every 15 s
 const PHOTO_RE = /^https:\/\/lh[0-9]\.googleusercontent\.com\/.{1,500}$/; // the Google account's photo
 const OWN_PHOTO_RE = /^\/api\/photos\/[A-Za-z0-9]{1,128}\/[A-Za-z0-9]{20}\.jpg$/; // one the reader sent and a moderator approved
 const PHOTOS = (window.JOJO_CONFIG || {}).photos || ""; // the Worker that keeps them; empty: readers cannot send photos
+const VOICE = (window.JOJO_CONFIG || {}).voice || ""; // the Worker that keeps voice messages and authors' readings; empty: neither
 const ID_RE = /^[A-Za-z0-9]{20}$/; // automatic document ids; anything else is not shown
 
 let A, F, auth, db; // Firebase Auth and Firestore modules, then their instances
@@ -428,7 +429,19 @@ const ERRORS = {
   "jojo/photoEmail": "photo.err.email",
   "jojo/photoBlocked": "c.banned",
   "jojo/photoDown": "photo.err.down",
-  "jojo/photoDelete": "photo.err.delete"
+  "jojo/photoDelete": "photo.err.delete",
+  "jojo/voiceMic": "voice.err.mic",
+  "jojo/voiceNoMic": "voice.err.noMic",
+  "jojo/voiceMutual": "voice.err.mutual",
+  "jojo/voiceFile": "voice.err.file",
+  "jojo/voiceShort": "voice.err.short",
+  "jojo/voiceLong": "voice.err.long",
+  "jojo/voicePause": "voice.err.pause",
+  "jojo/voiceEmail": "voice.err.email",
+  "jojo/voiceBlocked": "c.banned",
+  "jojo/voiceGone": "voice.err.play",
+  "jojo/voiceDown": "voice.err.down",
+  "jojo/voiceDelete": "voice.err.delete"
 };
 const SILENT = ["auth/popup-closed-by-user", "auth/cancelled-popup-request"];
 
@@ -503,6 +516,9 @@ let pendingPhotos = null;   // for moderators: photos waiting for a check (photo
 let photoReports = [];      // for moderators: every open report on a profile photo
 let photoPeople = {};       // for moderators: the readers whose photos are reported, by uid (null once gone)
 let myPhotoReports = {};    // uid → the photo this reader has reported (on profile pages)
+let mySends = {};           // story id → voiceSends/{id}: readings this author sent
+let sendsWatched = false;
+let pendingVoices = null;   // for moderators: readings waiting for a check
 const PHOTO_REASONS = ["indecent", "person", "rights", "spam", "other"]; // the same in js/photos.js
 let pendingSubs = null;     // for moderators: stories waiting for a check
 let dmChats = null;         // the reader's private conversations (dms), null while loading
@@ -534,6 +550,9 @@ async function onUser(user) {
   myTaleReports = {};
   pendingSubs = null;
   pendingPhotos = null;
+  pendingVoices = null;
+  mySends = {};
+  sendsWatched = false;
   photoReports = [];
   photoPeople = {};
   myPhotoReports = {};
@@ -671,6 +690,11 @@ async function onUser(user) {
         .filter((p) => ID_RE.test(p.id || ""));
       changed();
     }, (e) => console.warn("[community] photo queue", e)));
+    if (VOICE) watches.push(watch(F.query(F.collection(db, "voiceSends"), F.where("status", "==", "wait")), (snap) => {
+      pendingVoices = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ story: d.id }, d.data({ serverTimestamps: "estimate" })))
+        .filter((s) => ID_RE.test(s.id || "") && UID_RE.test(s.uid || ""));
+      changed();
+    }, (e) => console.warn("[community] voice queue", e)));
     watches.push(watch(F.query(F.collection(db, "submissions"), F.where("status", "==", "pending")), (snap) => {
       pendingSubs = snap.docs.filter((d) => ID_RE.test(d.id)).map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })));
       changed();
@@ -793,6 +817,7 @@ function changed() {
     site.setViewer(me.user ? me.user.uid : null, me.admin, myTaleReports, me.owner);
     if (site.setWorldSaver) site.setWorldSaver(me.admin && window.JOJO_WORLD ? saveWorldPlace : null);
     changeHooks.forEach((fn) => fn());
+    syncVoice();
     renderFollowSlots();
     renderReportsPage();
     renderTaleLog();
@@ -859,6 +884,7 @@ function newsKey(item) { return item.kind === "rejected" ? "r:" + item.id + "|" 
 /* The author's own submissions and stories, from community.js or from add.html (submit.js). */
 function setMine(subs, tales) {
   mine = { subs, tales };
+  watchMySends();
   computeNews();
   changed();
 }
@@ -1066,6 +1092,7 @@ async function checkStillTeam() {
   taleReports = [];
   pendingSubs = null;
   pendingPhotos = null;
+  pendingVoices = null;
   photoReports = [];
   taleLog = null;
   changed();
@@ -1254,6 +1281,85 @@ function photoSays(p) {
   return p.status === "wait" ? t("photo.waiting") : p.status === "ok" ? t("photo.isOk")
     : p.status === "no" ? t("photo.isNo", { reason: t("photo.why." + p.reason) })
     : p.status === "off" ? t("photo.isOff", { reason: t("photo.why." + p.reason) }) : "";
+}
+
+/* ---------- Voices (js/voice.js): voice messages and stories read by their authors ---------- */
+
+let voiceTools = null;
+function voices() {
+  voiceTools = voiceTools || import("./voice.js?v=dev").then((m) => Object.assign(m.start({
+    F, db, me, t, esc, toast, errorText, millis, fullTime, site, refresh,
+    api: VOICE, waiting: () => pendingVoices, mySends: () => mySends, says: voiceSays,
+    voicesChanged: (story) => { if (story === reading.id) readVoice(story); refresh(); },
+    onChange: (fn) => changeHooks.push(fn)
+  }), { lib: m })).catch((e) => { voiceTools = null; throw e; });
+  return voiceTools;
+}
+function voiceSays(s) {
+  return s.status === "wait" ? t("voice.waiting") : s.status === "ok" ? t("voice.isOk")
+    : s.status === "no" ? t("voice.isNo", { reason: t("voice.why." + s.reason) })
+    : s.status === "off" ? t("voice.isOff", { reason: t("voice.why." + s.reason) }) : "";
+}
+/* Only authors of published stories have anything to read here. */
+function watchMySends() {
+  if (!VOICE || sendsWatched || !me.user || !mine.tales || !mine.tales.length) return;
+  sendsWatched = true;
+  watches.push(watch(F.query(F.collection(db, "voiceSends"), F.where("uid", "==", me.user.uid)), (snap) => {
+    mySends = {};
+    snap.docs.forEach((d) => { mySends[d.id] = d.data({ serverTimestamps: "estimate" }); });
+    tellVoiceNews();
+    changed();
+  }, (e) => console.warn("[community] my readings", e)));
+}
+/* A moderator's decision is told once in each browser; the story's page keeps showing it. */
+const VOICE_SEEN = "jojo-voice-seen";
+function tellVoiceNews() {
+  try {
+    const seen = JSON.parse(localStorage.getItem(VOICE_SEEN) || "{}"), now = {};
+    let fresh = null;
+    Object.keys(mySends).forEach((id) => {
+      const s = mySends[id];
+      if (s.status === "wait") return;
+      now[id] = s.status + ":" + millis(s.at);
+      if (seen[id] !== now[id]) fresh = s;
+    });
+    localStorage.setItem(VOICE_SEEN, JSON.stringify(now));
+    if (fresh) toast(voiceSays(fresh));
+  } catch (e) { /* storage off */ }
+}
+/* The reading page: the open story's approved reading goes to js/listen.js. */
+let voiced = null; // { uid, id, secs } of the open story
+function readVoice(id) {
+  const tell = (v) => {
+    voiced = v;
+    document.dispatchEvent(new CustomEvent("jojo:voice", { detail: v && { story: "tale-" + id, secs: v.secs, url: VOICE + "/story/" + v.uid + "/" + id + "/" + v.id } }));
+    syncVoice();
+  };
+  if (!id || !VOICE) { tell(null); return; }
+  F.getDoc(F.doc(db, "voices", id)).then((snap) => {
+    if (id !== reading.id) return;
+    const v = snap.exists() ? snap.data() : null;
+    tell(v && UID_RE.test(v.uid || "") && ID_RE.test(v.id || "") && v.secs > 0 ? v : null);
+  }, (e) => { console.warn("[community] reading", e); if (id === reading.id) tell(null); });
+}
+/* The panel for the story's author, or for a moderator when there is a reading to take down. */
+function syncVoice() {
+  if (!VOICE || !document.querySelector("[data-voice-panel]")) return;
+  const own = reading.id && reading.data && { id: reading.id, uid: reading.data.uid };
+  const needed = own && me.user && (me.user.uid === own.uid || (me.admin && voiced));
+  if (!needed && !voiceTools) return;
+  voices().then((v) => v.open(needed ? own : null, voiced), (e) => console.warn("[community] voice", e));
+}
+/* Before a story goes: its recordings. A moderator is not stopped by a Worker that is down. */
+async function dropVoices(story, uid) {
+  if (!VOICE) return;
+  try {
+    if (!(await F.getDoc(F.doc(db, "voices", story))).exists() && !(me.user.uid === uid && mySends[story]) && !(pendingVoices || []).some((s) => s.story === story)) return;
+    await (await voices()).removeAll(story, uid);
+  } catch (e) {
+    if (!me.admin) throw { code: "jojo/voiceDelete" };
+    console.warn("[community] recordings", e);
+  }
 }
 
 /* The profile dialog: the reader's own photo, from choosing a file to the decision. */
@@ -1579,7 +1685,7 @@ function dmFlagHTML(msgId) {
   const how = list.map((x) => x.source === "report"
     ? t("dm.byReport") + (x.reason ? ": " + reasonText(x.reason) : "")
     : t(x.by === x.uid ? "dm.bySender" : "dm.byReader"));
-  const text = String(f.text || "").replace(/\s+/g, " ");
+  const text = String(f.text || "").replace(/\s+/g, " ") || "🎤 " + t("voice.message"); // only a voice message has no text
   return '<li class="report-item report-dm' + (cats[0] === "threat" || cats[0] === "selfharm" ? " is-urgent" : "") + '"><p class="report-where"><span class="report-kind">' + esc(t("dm.kind")) + "</span> " +
     esc(t("dm.fromTo", { from: dmNames[f.uid] || "…", to: dmNames[f.to] || "…" })) + " · " + esc(relTime(millis(f.at))) + "</p>" +
     '<p class="report-text">' + esc(text.length > 200 ? text.slice(0, 197) + "…" : text) + "</p>" +
@@ -1623,9 +1729,10 @@ function renderAccount() {
   const flagged = me.admin ? reportedIds().length + reportedTaleIds().length + reportedPhotoIds().length + dmFlaggedIds().length : 0;
   const waiting = me.admin && pendingSubs ? pendingSubs.length : 0;
   const faces = me.admin && pendingPhotos ? pendingPhotos.length : 0;
-  const open = flagged + waiting + faces + news.length;
+  const spoken = me.admin && pendingVoices ? pendingVoices.length : 0;
+  const open = flagged + waiting + faces + spoken + news.length;
   const label = t("auth.profileOf", { name }) + (flagged ? ", " + t("auth.reportsBadge", { n: flagged }) : "") +
-    (waiting ? ", " + t("auth.queueBadge", { n: waiting }) : "") + (faces ? ", " + t("photo.badge", { n: faces }) : "") + (news.length ? ", " + t("news.badge", { n: news.length }) : "");
+    (waiting ? ", " + t("auth.queueBadge", { n: waiting }) : "") + (faces ? ", " + t("photo.badge", { n: faces }) : "") + (spoken ? ", " + t("voice.badge", { n: spoken }) : "") + (news.length ? ", " + t("news.badge", { n: news.length }) : "");
   const unread = unreadReplies().length;
   const bell = '<button class="icon-btn bell-btn" type="button" data-act="bell" aria-label="' +
     esc(t("bell.title") + (unread ? ", " + t("bell.unread", { n: unread }) : "")) + '" title="' + esc(t("bell.title")) + '">' + BELL +
@@ -1736,6 +1843,7 @@ const VIEWS = {
       (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#users">' + esc(t("auth.usersLink")) + "</a>" : "") +
       (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#queue">' + esc(t("auth.queueLink", { n: pendingSubs ? pendingSubs.length : 0 })) + "</a>" +
         (PHOTOS || (pendingPhotos || []).length ? '<a class="btn btn-quiet btn-sm" href="add.html#photos">' + esc(t("photo.queueLink", { n: (pendingPhotos || []).length })) + "</a>" : "") +
+        (VOICE ? '<a class="btn btn-quiet btn-sm" href="add.html#voices">' + esc(t("voice.queueLink", { n: (pendingVoices || []).length })) + "</a>" : "") +
         '<a class="btn btn-quiet btn-sm" href="add.html#reports">' + esc(t("auth.reportsLink", { n: reportedIds().length + reportedTaleIds().length + reportedPhotoIds().length })) + "</a>" : "") + "</p>" +
       (me.admin ? reportsHTML() : "") +
       '<div class="modal-foot"><button class="btn btn-quiet" type="button" data-act="signout">' + esc(t("auth.signout")) + "</button>" +
@@ -2137,6 +2245,7 @@ function deleteWaitMs(p) {
     millis(p && p.lastCommentAt) + 16e3 - now,
     millis(p && p.lastSubmitAt) + 61e3 - now,
     millis(p && p.lastTopicAt) + 61e3 - now,
+    millis(p && p.lastChatAt) + 61e3 - now,
     millis(p && p.sendsFrom) ? millis(p.sendsFrom) + 24 * 3600e3 + 60e3 - now : 0);
 }
 
@@ -2155,6 +2264,31 @@ async function deleteAccount(password) {
   const photo = await F.getDoc(F.doc(db, "photos", uid));
   if (photo.exists() && (photo.data().id || photo.data().shown)) {
     try { await (await photos()).dropAll(); } catch (e) { throw { code: "jojo/photoDelete" }; }
+  }
+  // Private messages: the reader's own go now, with the profile. The rules let a reader delete
+  // their own messages only in the batch that deletes their profile, so nobody can take back a
+  // message otherwise. The other reader's messages stay with them until their 30 days are up.
+  let recorded = false; // has this reader anything in the Worker's store
+  const dm = { mine: [], blank: [] };
+  try {
+    const chats = await F.getDocs(F.query(F.collection(db, "dms"), F.where("members", "array-contains", uid)));
+    for (const c of chats.docs) {
+      const own = await F.getDocs(F.query(F.collection(db, "dms", c.id, "msgs"), F.where("uid", "==", uid)));
+      own.docs.forEach((d) => { dm.mine.push(d.ref); if (d.data().voice) recorded = true; });
+      if (c.data().lastFrom === uid && c.data().last) dm.blank.push(c.ref); // the preview quotes their message
+    }
+  } catch (e) { console.warn("[community] messages", e); }
+  // Recordings go like the photo's file: first, or the reader tries again.
+  const readings = [];
+  if (VOICE) {
+    for (const coll of ["voices", "voiceSends"]) {
+      const own = await F.getDocs(F.query(F.collection(db, coll), F.where("uid", "==", uid)));
+      own.docs.forEach((d) => readings.push(d));
+    }
+    if (recorded || readings.length) {
+      try { await (await voices()).dropMine(); } catch (e) { throw { code: "jojo/voiceDelete" }; }
+      await inBatches(readings, (batch, d) => batch.delete(d.ref));
+    }
   }
   const mine = await F.getDocs(F.query(F.collection(db, "comments"), F.where("uid", "==", uid)));
   await inBatches(mine.docs, (batch, d) => batch.update(d.ref, { deleted: true, text: "", name: "", photoURL: null }));
@@ -2199,18 +2333,6 @@ async function deleteAccount(password) {
       await batch.commit();
     }
   } catch (e) { console.warn("[community] tales", e); }
-  // Private messages: the reader's own go now, with the profile. The rules let a reader delete
-  // their own messages only in the batch that deletes their profile, so nobody can take back a
-  // message otherwise. The other reader's messages stay with them until their 30 days are up.
-  const dm = { mine: [], blank: [] };
-  try {
-    const chats = await F.getDocs(F.query(F.collection(db, "dms"), F.where("members", "array-contains", uid)));
-    for (const c of chats.docs) {
-      const own = await F.getDocs(F.query(F.collection(db, "dms", c.id, "msgs"), F.where("uid", "==", uid)));
-      own.docs.forEach((d) => dm.mine.push(d.ref));
-      if (c.data().lastFrom === uid && c.data().last) dm.blank.push(c.ref); // the preview quotes their message
-    }
-  } catch (e) { console.warn("[community] messages", e); }
   const name = profile.exists() ? profile.data().name || "" : "";
   const freeName = name && await nameOwner(name).catch(() => null) === uid; // the name is free again
   const lastBatch = (withMessages) => {
@@ -2526,6 +2648,7 @@ function watchReading() {
   if (id === reading.id) return;
   if (reading.stop) reading.stop();
   Object.assign(reading, { id, data: undefined, stop: null });
+  readVoice(id);
   if (!id) { pushTales(); return; }
   reading.stop = watch(F.doc(db, "tales", id), (snap) => {
     reading.data = snap.exists() ? taleRow(id, snap.data({ serverTimestamps: "estimate" })) : null;
@@ -2545,6 +2668,7 @@ function pushTales() {
   }
   setWriters(list);
   site.setTales(list);
+  syncVoice();
 }
 
 /* The author or a moderator takes a story off the site (reading page). */
@@ -2553,6 +2677,7 @@ async function removeTale(button) {
   button.disabled = true;
   try {
     const id = button.getAttribute("data-tale-remove");
+    await dropVoices(id, (reading.data || {}).uid);
     const listed = await catalogState();
     const batch = me.admin ? dismissTaleReports(id, F.writeBatch(db)) : F.writeBatch(db);
     if (me.admin) logTale(batch, "takedown", id, reading.data || {});
@@ -3333,10 +3458,12 @@ async function main() {
       logTale,
       onChange: (fn) => changeHooks.push(fn),
       setMine, markNewsSeen, news: () => news,
+      voiceOn: !!VOICE, dropVoices,
       catalogState, catalogPut, catalogDrop
     });
   }
   if (document.querySelector("[data-photos]")) photos().catch((e) => console.warn("[community] photos", e));
+  if (VOICE && document.querySelector("[data-voices]")) voices().catch((e) => console.warn("[community] voices", e));
   if (document.querySelector("[data-club]")) {
     const topics = await import("./topics.js?v=dev");
     topics.start({
@@ -3351,7 +3478,8 @@ async function main() {
       F, db, me, t, esc, toast, errorText, relTime, millis, fullTime, site, watch,
       avatarHTML, roleMark, profileHref,
       onChange: (fn) => changeHooks.push(fn),
-      dmChats: () => dmChats, dmFlags: () => dmFlags, dmDismiss, dmCloseCase
+      dmChats: () => dmChats, dmFlags: () => dmFlags, dmDismiss, dmCloseCase,
+      voices: VOICE ? voices : null
     });
   }
   if (document.querySelector("[data-profile], [data-users]")) {

@@ -9,6 +9,8 @@
  * Every message is checked by js/filter.js twice: in the sender's browser before sending (a
  * warning, and a flag for the team when they send it anyway) and in the receiver's browser when
  * it arrives (a flag if the sender's check said nothing, and rude messages start hidden).
+ * Voice messages (up to a minute, js/voice.js) go only between two readers who follow each other.
+ * Nothing checks their sound: the receiver can report one, and then the team can listen to it.
  * firestore.rules (match /dms, /dmFlags, /dmCases, /dmBlocks) enforces who may do what.
  */
 import { check, WARN, BLUR } from "./filter.js?v=dev";
@@ -41,6 +43,13 @@ export function start(ctx) {
   const people = {};                  // uid → profile, null if gone
   const flaggedHere = new Set();      // messages this browser already flagged
 
+  let V = null;                       // js/voice.js, once it has loaded
+  let rec = null;                     // the microphone is on: a recording of js/voice.js
+  let asking = false;                 // the browser is asking for the microphone
+  let voice = null;                   // a recorded voice message not sent yet: { blob, secs, url }
+  const sounds = {};                  // message id → blob: address; "" while it loads
+  let player = null, playing = "";    // one player for all; playing: a message's id, or "draft"
+
   const pairId = (a, b) => (a < b ? a + "_" + b : b + "_" + a);
   const otherOf = (c) => (c.members || []).find((u) => u !== me.user.uid) || "";
   const canWrite = () => me.user && me.verified && !me.banned && !me.muted && me.profile;
@@ -72,6 +81,8 @@ export function start(ctx) {
     }
     if (next === chatId && team === asTeam) { render(); return; }
     chatId = next; other = nextOther; asTeam = team;
+    dropVoice();
+    hush();
     msgs = null; chat = undefined; warned = null; reporting = ""; draft = ""; sendError = "";
     if (stopMsgs) { stopMsgs(); stopMsgs = null; }
     if (stopChat) { stopChat(); stopChat = null; }
@@ -138,6 +149,138 @@ export function start(ctx) {
     }
   }
 
+  /* ---------- Voice messages ---------- */
+
+  const tools = () => ctx.voices().then((v) => { V = v; return v; });
+  const clock = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  function dropVoice() {
+    if (rec) { rec.cancel(); rec = null; }
+    if (voice) { URL.revokeObjectURL(voice.url); voice = null; }
+  }
+  function hush() {
+    playing = "";
+    if (player) player.pause();
+  }
+  async function startVoice() {
+    if (asking || rec || busy) return;
+    const here = chatId;
+    asking = true;
+    hush();
+    sendError = "";
+    render();
+    try {
+      const v = await tools();
+      await v.dm.allowed(here); // asked first, so that nobody records a minute in vain
+      const r = await v.lib.record({ most: v.lib.DM_SECS, bits: 32000, tick: drawRec, full: stopVoice });
+      if (chatId !== here || !me.user) r.cancel(); else rec = r;
+    } catch (e) { if (chatId === here) sendError = errorText(e); }
+    asking = false;
+    render();
+    const stop = box.querySelector('[data-dm-act="recStop"]');
+    if (stop) stop.focus();
+  }
+  async function stopVoice() {
+    const r = rec;
+    if (!r) return;
+    rec = null;
+    try {
+      const got = await r.stop();
+      if (me.user && chatId) voice = Object.assign(got, { url: URL.createObjectURL(got.blob) });
+    } catch (e) { sendError = errorText(e); }
+    render();
+    const go = box.querySelector('[data-dm-act="recSend"]');
+    if (go) go.focus();
+  }
+  function drawRec() {
+    const at = box.querySelector("[data-rec-at]");
+    if (at && rec) at.textContent = clock(rec.secs()) + " / " + clock(V.lib.DM_SECS);
+  }
+  // A quarter of a second of silence: iPhones let a page play sound later only from a player
+  // that was started by the tap itself, and the message still has to be fetched.
+  function silence() {
+    const b = new Uint8Array(44 + 2000).fill(128), v = new DataView(b.buffer);
+    [[0, "RIFF"], [8, "WAVE"], [12, "fmt "], [36, "data"]].forEach(([i, s]) => [...s].forEach((c, n) => { b[i + n] = c.charCodeAt(0); }));
+    [[4, 2036], [16, 16], [24, 8000], [28, 8000], [40, 2000]].forEach(([i, n]) => v.setUint32(i, n, true));
+    [[20, 1], [22, 1], [32, 1], [34, 8]].forEach(([i, n]) => v.setUint16(i, n, true));
+    return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+  }
+  async function toggleSound(id) {
+    if (playing === id) { hush(); drawSounds(); return; }
+    hush();
+    if (!player) {
+      player = new Audio();
+      player.addEventListener("timeupdate", drawSounds);
+      player.addEventListener("ended", () => { if (player.dataset.id === playing) playing = ""; drawSounds(); });
+      player.addEventListener("pause", () => { if (player.dataset.id === playing && !player.ended) playing = ""; drawSounds(); });
+      player.addEventListener("error", () => { if (player.dataset.id === playing && playing) { playing = ""; toast(t("voice.err.play")); drawSounds(); } });
+    }
+    playing = id;
+    let url = id === "draft" ? voice && voice.url : sounds[id];
+    if (!url) {
+      player.dataset.id = "";
+      player.src = silence();
+      player.play().catch(() => {});
+      drawSounds();
+      try {
+        const v = await tools();
+        url = sounds[id] = await v.dm.load(chatId, id);
+      } catch (e) {
+        if (playing === id) playing = "";
+        toast(errorText(e));
+        drawSounds();
+        return;
+      }
+      if (playing !== id) return; // another one was pressed meanwhile
+    }
+    player.dataset.id = id;
+    player.src = url;
+    player.play().catch((e) => { if (e && e.name === "NotAllowedError" && playing === id) playing = ""; drawSounds(); });
+    drawSounds();
+  }
+  // Only the buttons and lines change, so the page is not drawn again many times a second.
+  function drawSounds() {
+    box.querySelectorAll("[data-sound]").forEach((el) => {
+      const id = el.getAttribute("data-sound"), on = playing === id, secs = Number(el.getAttribute("data-secs")) || 1;
+      const at = on && player.dataset.id === id ? player.currentTime : 0;
+      el.classList.toggle("is-on", on);
+      el.querySelector("button").setAttribute("aria-label", t(on ? "listen.pause" : "voice.play", { time: clock(secs) }));
+      el.querySelector(".vm-bar").style.setProperty("--at", Math.min(100, at / secs * 100) + "%");
+      el.querySelector(".vm-time").textContent = clock(on && at ? at : secs);
+    });
+  }
+  function soundHTML(id, secs) {
+    return '<div class="vm" data-sound="' + esc(id) + '" data-secs="' + (Number(secs) || 1) + '" dir="ltr"><button type="button" data-dm-act="sound" data-id="' + esc(id) + '">' +
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path class="vm-play" d="M7 4.5v15l12-7.5z"/><path class="vm-pause" d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>' +
+      '<span class="vm-bar" aria-hidden="true"></span><span class="vm-time"></span></div>';
+  }
+  function voiceHTML() {
+    if (rec) {
+      return '<div class="dm-compose dm-rec" role="group" aria-label="' + esc(t("voice.recording")) + '"><span class="rec-dot" aria-hidden="true"></span><span class="rec-at" dir="ltr" data-rec-at></span>' +
+        '<button class="btn btn-quiet" type="button" data-dm-act="recDrop">' + esc(t("auth.cancel")) + "</button>" +
+        '<button class="btn btn-primary" type="button" data-dm-act="recStop">' + esc(t("voice.done")) + "</button></div>";
+    }
+    return '<div class="dm-compose dm-rec" role="group" aria-label="' + esc(t("voice.message")) + '">' + soundHTML("draft", voice.secs) +
+      '<button class="btn btn-quiet" type="button" data-dm-act="recDrop"' + (busy ? " disabled" : "") + ">" + esc(t("voice.discard")) + "</button>" +
+      '<button class="btn btn-primary" type="button" data-dm-act="recSend"' + (busy ? " disabled" : "") + ">" + esc(t(busy ? "voice.sending" : "dm.send")) + "</button></div>" +
+      '<p class="dm-rec-hint">' + esc(t("voice.dmHint", { n: KEEP_DAYS })) + "</p>";
+  }
+  async function submitVoice() {
+    if (!voice || busy) return;
+    busy = true;
+    sendError = "";
+    hush();
+    render();
+    const got = voice;
+    try {
+      const wasNew = !chat;
+      await send("", [], got);
+      if (voice === got) dropVoice();
+      if (wasNew) { chatId = ""; route(); }
+    } catch (e) { explain(e); }
+    busy = false;
+    render();
+  }
+
   /* ---------- Drawing ---------- */
 
   function render() {
@@ -160,6 +303,8 @@ export function start(ctx) {
     if (area) { area.value = draft; if (focus) { area.focus(); area.setSelectionRange(draft.length, draft.length); } }
     const scroller = box.querySelector(".dm-msgs");
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    drawSounds();
+    drawRec();
   }
 
   const fresh = (ts) => Date.now() - millis(ts) < KEEP_MS; // older ones wait for deletion: not shown
@@ -210,6 +355,8 @@ export function start(ctx) {
     let inner;
     if (rude && !mine && !shownAnyway.has(m.id)) {
       inner = '<p class="dm-hidden">' + esc(t("dm.hidden")) + ' <button class="link-btn" type="button" data-dm-act="show" data-id="' + esc(m.id) + '">' + esc(t("dm.show")) + "</button></p>";
+    } else if (m.voice) {
+      inner = soundHTML(m.id, m.voice);
     } else {
       inner = String(m.text).split(/\n+/).map((line) => "<p>" + site.linkHTML(line) + "</p>").join("");
     }
@@ -240,8 +387,11 @@ export function start(ctx) {
       '<p class="dm-warn-note">' + esc(t(warned.cats.indexOf("personal") >= 0 && warned.cats.length === 1 ? "dm.warnPersonal" : "dm.warnTeam")) + "</p>" +
       '<div class="c-form-row"><button class="btn btn-quiet btn-sm" type="button" data-dm-act="edit">' + esc(t("dm.warnEdit")) + "</button>" +
       '<button class="btn btn-sm btn-danger" type="button" data-dm-act="anyway">' + esc(t("dm.warnSend")) + "</button></div></div>" : "";
+    if (rec || voice) return voiceHTML() + '<p class="form-error" role="alert" data-dm-error>' + esc(sendError) + "</p>";
+    const mic = ctx.voices && window.MediaRecorder && navigator.mediaDevices ? '<button class="icon-btn dm-mic" type="button" data-dm-act="rec"' + (asking ? " disabled" : "") +
+      ' aria-label="' + esc(t("voice.start")) + '" title="' + esc(t("voice.start")) + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>' : "";
     return warn + '<form class="dm-compose" data-dm-form novalidate><label class="visually-hidden" for="dm-text">' + esc(t("dm.write")) + "</label>" +
-      '<textarea id="dm-text" data-dm-text rows="2" maxlength="' + MAX + '" placeholder="' + esc(t("dm.placeholder")) + '"></textarea>' +
+      '<textarea id="dm-text" data-dm-text rows="2" maxlength="' + MAX + '" placeholder="' + esc(t("dm.placeholder")) + '"></textarea>' + mic +
       '<button class="btn btn-primary" type="submit">' + esc(t("dm.send")) + "</button></form>" +
       '<p class="form-error" role="alert" data-dm-error>' + esc(sendError) + "</p>";
   }
@@ -260,7 +410,7 @@ export function start(ctx) {
       const isFlag = flagged.has(m.id);
       return '<div class="dm-msg' + (m.uid === a ? "" : " is-mine") + (isFlag ? " is-flagged" : "") + '" data-msg="' + esc(m.id) + '">' +
         '<p class="dm-who">' + esc(nameOf(m.uid)) + "</p>" +
-        '<div class="dm-bubble">' + String(m.text).split(/\n+/).map((line) => "<p>" + esc(line) + "</p>").join("") + "</div>" +
+        '<div class="dm-bubble">' + (m.voice ? soundHTML(m.id, m.voice) : "") + String(m.text).split(/\n+/).map((line) => "<p>" + esc(line) + "</p>").join("") + "</div>" +
         '<div class="dm-meta"><span>' + esc(fullTime(millis(m.createdAt))) + "</span>" +
         cats.map((k) => '<span class="dm-cat dm-cat-' + esc(k) + '">' + esc(t("dm.cat." + k)) + "</span>").join("") +
         (m.cleared ? '<span class="dm-cat">' + esc(t("dm.cleared")) + "</span>" : "") +
@@ -280,7 +430,7 @@ export function start(ctx) {
 
   /* ---------- Sending ---------- */
 
-  async function send(text, cats) {
+  async function send(text, cats, sound) {
     const uid = me.user.uid;
     const p = me.profile;
     const now = F.serverTimestamp();
@@ -289,7 +439,7 @@ export function start(ctx) {
     const batch = F.writeBatch(db);
     const ref = F.doc(F.collection(db, "dms", chatId, "msgs"));
     const expireAt = F.Timestamp.fromMillis(Date.now() + KEEP_MS); // the TTL policy deletes it then
-    const preview = text.replace(/\s+/g, " ").slice(0, 120);
+    const preview = sound ? "🎤 " + clock(sound.secs) : text.replace(/\s+/g, " ").slice(0, 120);
     const userStamp = { lastDmAt: now };
     if (!chat) {
       const lastChat = millis(p.lastChatAt);
@@ -299,12 +449,22 @@ export function start(ctx) {
     } else {
       batch.update(F.doc(db, "dms", chatId), { lastAt: now, lastFrom: uid, last: preview, ["read." + uid]: now, expireAt });
     }
-    batch.set(ref, { uid, text, createdAt: now, flags: cats, expireAt });
+    batch.set(ref, Object.assign({ uid, text, createdAt: now, flags: cats, expireAt }, sound ? { voice: sound.secs } : {}));
     batch.update(F.doc(db, "users", uid), userStamp);
     if (cats.length) writeFlag({ id: ref.id, uid, text }, cats, "auto", "", batch);
-    await batch.commit();
+    if (!sound) { await batch.commit(); return; }
+    // the sound first: a message must not arrive without it
+    const v = await tools(), chatNow = chatId;
+    await v.dm.send(chatNow, ref.id, sound.blob);
+    try { await batch.commit(); } catch (e) { v.drop({ uid, chat: chatNow, id: ref.id }).catch(() => {}); throw e; }
   }
 
+  function explain(e) {
+    if (e && e.code === "dm/pace") fail(t("dm.pace"));
+    else if (e && e.code === "dm/newPace") fail(t("dm.newPace", { n: e.n }));
+    else if (e && e.code === "permission-denied") fail(t(person(other) && person(other).dmFollowsOnly === true ? "dm.refusedFollow" : "dm.refused"));
+    else fail(errorText(e));
+  }
   function fail(text) { sendError = text; render(); }
   async function submit() {
     const text = draft.replace(/\r\n?/g, "\n").trim();
@@ -323,10 +483,7 @@ export function start(ctx) {
       if (wasNew) { chatId = ""; route(); }
       render();
     } catch (e) {
-      if (e && e.code === "dm/pace") fail(t("dm.pace"));
-      else if (e && e.code === "dm/newPace") fail(t("dm.newPace", { n: e.n }));
-      else if (e && e.code === "permission-denied") fail(t(person(other) && person(other).dmFollowsOnly === true ? "dm.refusedFollow" : "dm.refused"));
-      else fail(errorText(e));
+      explain(e);
     } finally {
       busy = false;
     }
@@ -363,7 +520,10 @@ export function start(ctx) {
   }
   async function teamRemove(msgId) {
     // the message goes first: the rules let the team delete it only while the case is open
+    const m = (msgs || []).find((x) => x.id === msgId), from = chatId;
     await F.deleteDoc(F.doc(db, "dms", chatId, "msgs", msgId));
+    // without the message nobody can open its sound any more; the file goes too
+    if (m && m.voice) tools().then((v) => v.drop({ uid: m.uid, chat: from, id: msgId })).catch((e) => console.warn("[dm] sound", e));
     await ctx.dmDismiss(chatId, msgId, null, true);
     toast(t("dm.removeDone"));
   }
@@ -431,6 +591,11 @@ export function start(ctx) {
     if (act === "report") { reporting = id; render(); return; }
     if (act === "noreport") { reporting = ""; render(); return; }
     if (act === "edit") { warned = null; render(); const a = box.querySelector("[data-dm-text]"); if (a) a.focus(); return; }
+    if (act === "sound") { toggleSound(id); return; }
+    if (act === "rec") { startVoice(); return; }
+    if (act === "recStop") { stopVoice(); return; }
+    if (act === "recDrop") { hush(); dropVoice(); sendError = ""; render(); return; }
+    if (act === "recSend") { submitVoice(); return; }
     if (act === "anyway") { if (!busy) submit(); return; }
     btn.disabled = true;
     try {

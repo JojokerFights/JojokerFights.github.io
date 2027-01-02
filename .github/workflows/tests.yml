@@ -35,6 +35,7 @@ jobs:
           - { name: pages, suite: "test:pages" }
           - { name: messages, suite: "test:messages" }
           - { name: photos, suite: "test:photos" }
+          - { name: voice, suite: "test:voice" }
           - { name: xss, suite: "test:xss" }
           - { name: checks, suite: checks }
     defaults:

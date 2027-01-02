@@ -538,6 +538,7 @@ export function start(ctx) {
       '<p class="tale-status"><span class="st st-published">' + esc(t("add.stPublished")) + "</span>" + newBadge(d.id) + " " +
       '<span class="tale-when">' + esc(relTime(ctx.millis(d.publishedAt))) + "</span></p>" +
       '<p class="tale-actions"><a class="btn btn-quiet btn-sm" href="write.html#tale-' + d.id + '">' + esc(t("add.edit")) + "</a>" +
+      (ctx.voiceOn ? '<a class="btn btn-quiet btn-sm" href="story.html#tale-' + d.id + '">' + esc(t("voice.deskLink")) + "</a>" : "") +
       '<button class="btn btn-quiet btn-sm" type="button" data-tale-act="takedown" data-id="' + d.id + '">' + esc(t("tale.remove")) + "</button></p></article>"));
     mineBox.innerHTML = items.length ? items.join("") : '<p class="discussion-placeholder">' + esc(t("add.mineEmpty")) + "</p>";
   }
@@ -623,6 +624,7 @@ export function start(ctx) {
     } else if (act === "takedown") {
       if (!confirm(t("tale.removeAsk"))) return;
       task = async () => {
+        await ctx.dropVoices(id, me.user.uid);
         const listed = await ctx.catalogState();
         const batch = F.writeBatch(db);
         batch.delete(F.doc(db, "tales", id));

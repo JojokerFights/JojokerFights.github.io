@@ -8,6 +8,9 @@
  *   - Chrome falls silent in the middle of anything longer than about 15 seconds;
  *   - pause() works as "stop" on Android, so a pause here is a stop, and "play"
  *     reads the current piece again from its beginning.
+ *
+ * When the author has recorded the story (js/voice.js), the same button and bar play that
+ * recording instead; community.js names it with the event "jojo:voice".
  */
 (function () {
   "use strict";
@@ -34,6 +37,8 @@
   var current = null;          // kept, or Chrome may lose the utterance together with its events
   var timer = 0, bar = null;
   var noteKey = "", noteFor = ""; // a problem to explain, and the text it is about
+  var later = null;               // a recording that came while the device's voice was reading
+  var rec = null, audio = null;   // the author's recording: { story, url, secs }, and what plays it
   var rate = 1;
   try { rate = RATES.indexOf(+localStorage.getItem(RATE_KEY)) >= 0 ? +localStorage.getItem(RATE_KEY) : 1; } catch (e) { /* private mode */ }
 
@@ -104,6 +109,7 @@
     clearTimeout(timer);
     current = null;
     if (able) synth.cancel();
+    if (audio) audio.pause();
   }
   function speak() {
     hush();
@@ -154,8 +160,38 @@
     if (before) follow();
   }
 
+  /* The author's recording. The sound goes on with the screen off, and a tap on a paragraph does nothing. */
+  function playRec() {
+    if (state === "off") { seen = signature(); units = []; }
+    if (!audio) {
+      var a = audio = new Audio(rec.url);
+      a.addEventListener("timeupdate", drawAt);
+      a.addEventListener("ended", function () { if (a === audio) stop(); });
+      // stopped from outside: headphones pulled out, a call, the lock screen
+      a.addEventListener("pause", function () { if (a === audio && state === "playing" && !a.ended) pause(); });
+      a.addEventListener("play", function () { if (a === audio && state === "paused") { state = "playing"; draw(); } });
+      a.addEventListener("error", function () {
+        if (a !== audio) return;
+        var was = state;
+        stop();
+        rec = audio = null; // the device's voice from now on
+        draw();
+        if (was !== "off") say("listen.recFailed");
+      });
+      if (navigator.mediaSession && window.MediaMetadata) {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: title ? title.textContent : "", artist: "JoJo ING" });
+      }
+    }
+    audio.playbackRate = rate;
+    state = "playing";
+    var started = audio.play();
+    if (started) started.catch(function (e) { if (e && e.name === "NotAllowedError" && state === "playing") pause(); });
+    draw();
+  }
+
   function play() {
     say("");
+    if (rec) { playRec(); return; }
     if (!able) { say("listen.noApi"); return; }
     voices = findVoices();
     // An empty list can mean "not loaded yet" or "not told" (some Android browsers): then we try.
@@ -170,10 +206,16 @@
   function stop() {
     state = "off";
     hush();
+    if (audio && audio.readyState) audio.currentTime = 0;
     units = [];
     mark();
     if (bar && bar.contains(document.activeElement)) btn.focus({ preventScroll: true });
-    draw();
+    if (later) take(later); else draw();
+  }
+  function skip(secs) {
+    if (!audio || !audio.readyState) return;
+    audio.currentTime = Math.max(0, Math.min(rec.secs, audio.currentTime + secs));
+    drawAt();
   }
   function go(to) {
     at = Math.max(0, Math.min(units.length - 1, to));
@@ -220,12 +262,13 @@
     drawNote();
   }
   function drawNote() {
-    var key = noteKey || (state === "off" ? "" : "listen.tip");
+    var key = noteKey || (rec ? "listen.tipAuthor" : state === "off" ? "" : "listen.tip");
     note.hidden = !key;
     note.classList.toggle("is-problem", !!noteKey);
-    if (note.getAttribute("data-shown") === key + site.lang()) return;
-    note.setAttribute("data-shown", key + site.lang());
-    note.innerHTML = key ? site.esc(t(key, { lang: t("lang." + lang()) })) + ' <a href="faq.html#listen">' + site.esc(t("listen.help")) + "</a>" : "";
+    var shown = key + site.lang() + (rec ? rec.secs : "");
+    if (note.getAttribute("data-shown") === shown) return;
+    note.setAttribute("data-shown", shown);
+    note.innerHTML = key ? site.esc(t(key, { lang: t("lang." + lang()), time: rec ? clock(rec.secs) : "" })) + (rec && !noteKey ? "" : ' <a href="faq.html#listen">' + site.esc(t("listen.help")) + "</a>") : "";
   }
 
   function icon(paths) {
@@ -238,6 +281,8 @@
     next: icon('<path d="M6 6l7 6-7 6zM18 6v12"/>'),
     close: icon('<path d="M6 6l12 12M18 6L6 18"/>')
   };
+  var JUMP = '<span class="player-jump" dir="ltr">#</span>';
+  function clock(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
   function makeBar() {
     bar = document.createElement("div");
     bar.className = "player";
@@ -253,13 +298,14 @@
       var b = e.target.closest("[data-do]"), what = b && b.getAttribute("data-do");
       if (!what || state === "off") return;
       if (what === "toggle") { if (state === "playing") pause(); else play(); }
+      if (rec && (what === "back" || what === "next")) { skip(what === "back" ? -15 : 15); return; }
       if (what === "back") go(piece > 0 ? at : at - 1);
       if (what === "next") { if (at + 1 < units.length) go(at + 1); else stop(); }
       if (what === "close") stop();
       if (what === "rate") {
         rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length];
         try { localStorage.setItem(RATE_KEY, rate); } catch (err) { /* private mode */ }
-        if (state === "playing") speak();
+        if (rec) { if (audio) audio.playbackRate = rate; } else if (state === "playing") speak();
         draw();
       }
     });
@@ -276,14 +322,15 @@
       b.title = label;
     }
     bar.setAttribute("aria-label", t("listen.player"));
-    put("back", ICON.back, t("listen.back"));
+    put("back", rec ? JUMP.replace("#", "−15") : ICON.back, t(rec ? "listen.back15" : "listen.back"));
     put("toggle", playing ? ICON.pause : ICON.play, t(playing ? "listen.pause" : "listen.resume"));
-    put("next", ICON.next, t("listen.next"));
+    put("next", rec ? JUMP.replace("#", "+15") : ICON.next, t(rec ? "listen.next15" : "listen.next"));
     put("rate", '<span dir="ltr">' + rate + "×</span>", t("listen.rate", { n: rate }));
     put("close", ICON.close, t("listen.stop"));
     drawAt();
   }
   function drawAt() {
+    if (bar && rec) { bar.querySelector(".player-at").textContent = clock(audio ? audio.currentTime : 0) + " / " + clock(rec.secs); return; }
     if (bar && units.length) bar.querySelector(".player-at").textContent = Math.round(at / units.length * 100) + " %";
   }
   function draw() {
@@ -291,7 +338,7 @@
     root.classList.toggle("is-listening", on);
     btn.classList.toggle("is-on", on);
     btn.querySelector("[data-listen-icon]").innerHTML = state === "playing" ? ICON.pause : ICON.play;
-    btn.querySelector("[data-listen-label]").textContent = t(state === "playing" ? "listen.pause" : on ? "listen.resume" : "listen.start");
+    btn.querySelector("[data-listen-label]").textContent = t(state === "playing" ? "listen.pause" : on ? "listen.resume" : rec ? "listen.startAuthor" : "listen.start");
     drawBar();
     drawNote();
   }
@@ -302,6 +349,24 @@
     if (state === "off" || e.target.closest("a, button") || String(window.getSelection() || "")) return;
     for (var i = 0; i < units.length; i++) if (units[i].el.contains(e.target)) { at = i; piece = 0; play(); return; }
   });
+
+  document.addEventListener("jojo:voice", function (e) {
+    var next = e.detail || null;
+    later = null;
+    if ((rec && rec.url) === (next && next.url)) return;
+    // whoever already listens to the device's voice is not cut off: the recording waits for the next start
+    if (next && !rec && state !== "off") { later = next; return; }
+    if (state !== "off") stop();
+    take(next);
+  });
+  function take(next) {
+    later = null;
+    say("");
+    rec = next;
+    audio = null;
+    draw();
+  }
+  document.addEventListener("jojo:hush", function () { if (state !== "off") stop(); });
 
   // main.js draws the text again when likes or stories arrive: the same text goes on, another one stops.
   new MutationObserver(function () {
@@ -320,14 +385,14 @@
   if (able) {
     allVoices(); // asks Chrome to load the list
     if (synth.addEventListener) synth.addEventListener("voiceschanged", function () {
-      if (state !== "playing" || voices.length) return;
+      if (state !== "playing" || rec || voices.length) return;
       voices = findVoices();
       if (voices.length) speak(); // started before the list came: go on with a voice of this language
       else if (allVoices().length) { stop(); say("listen.noVoice"); }
     });
     // A phone stops the voice when the screen goes off or another app opens: go on from the same place.
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden && state === "playing" && !synth.speaking) speak();
+      if (!document.hidden && state === "playing" && !rec && !synth.speaking) speak();
     });
     window.addEventListener("pagehide", function () { if (state !== "off") stop(); });
   }

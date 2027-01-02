@@ -20,6 +20,8 @@ Ukrainian.
 - личные сообщения (`messages.html`, `js/messages.js`): проверка словарём в браузере (`js/filter.js`),
   сигналы команде, блокировка собеседника; сообщения старше 30 дней стирает браузер
   участника (TTL в Firestore требует тарифа Blaze и пока не включён, см. `firebase/ttl.md`);
+- голосовые сообщения до минуты между взаимными подписчиками и озвучка истории самим автором
+  (`js/voice.js`): запись в браузере или файл, проверка модератором; кнопка «Слушать» включает запись автора;
 - истории читателей: отправка, очередь модератора, публикация, правки,
   уведомления автору;
 - модерация: жалобы на комментарии и истории, заглушка комментариев (модератор) и блокировка с причиной и сроком (владелец), раздел «Нарушители», журналы решений; бан по IP вручную в Cloudflare (cloudflare/ip-block.md);
@@ -39,12 +41,13 @@ Ukrainian.
 | Страницы | `*.html` в корне, без сборки и фреймворков |
 | Стили, шрифты | `css/style.css`, `css/fonts.css`, `fonts/` (свои, без Google Fonts) |
 | Скрипты | `js/main.js` (страницы, каталог), `js/community.js` (аккаунты, комментарии, лайки, модерация), `js/submit.js` (истории читателей), `js/lang.js` (выбор языка), `js/translations-<язык>.js` (переводы, грузится только нужный) |
-| Настройки сервисов | `js/config.js` — Firebase, App Check (ключи публичные), рассылка, фото профилей, адрес страницы Ko-fi |
+| Настройки сервисов | `js/config.js` — Firebase, App Check (ключи публичные), рассылка, фото профилей, записи голоса, адрес страницы Ko-fi |
 | База данных | Google Firebase (Auth + Firestore); права доступа — `firestore.rules` |
 | Хостинг | GitHub Pages из ветки `Jojoing.com` (`.github/workflows/static.yml`) |
 | Перед сайтом | Cloudflare: HTTPS, заголовки безопасности, страницы входа — см. `cloudflare/` |
 | Рассылка | `newsletter.html`, обработчик `cloudflare/newsletter-worker.js`, письма `tools/newsletter/`; настройка — `cloudflare/newsletter.md` |
 | Фото профилей | обработчик `cloudflare/photos-worker.js`, файлы в закрытом бакете R2 `jojoing-photos`, решения в `photos/{uid}`; настройка — `cloudflare/photos.md` |
+| Записи голоса | обработчик `cloudflare/voice-worker.js`, файлы в закрытом бакете R2 `jojoing-voice`, решения в `voiceSends/{история}`, одобренные — `voices/{история}`; настройка — `cloudflare/voice.md` |
 | Тесты | `tests/` — см. `tests/README.txt` |
 
 ## Запустить у себя

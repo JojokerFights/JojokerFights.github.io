@@ -34,6 +34,7 @@
 window.JOJO_CONFIG = {
   newsletter: "/api/newsletter",
   photos: "/api/photos",
+  voice: "/api/voice",
   support: {
     kofi: "https://ko-fi.com/jojoing",
     books: {
