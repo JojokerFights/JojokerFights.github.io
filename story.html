@@ -76,12 +76,16 @@
           <section class="voice-panel" data-voice-panel hidden></section>
         </header>
         <p class="resume" data-resume hidden><button class="btn btn-primary btn-sm" type="button" data-resume-btn data-i18n="shelf.resumeShort">Продолжить с места</button></p>
+        <nav class="series" data-series hidden aria-label="Части цикла" data-i18n-attr="aria-label:series.parts"></nav>
+        <p class="story-warns" data-warns hidden></p>
         <nav class="story-toc" data-toc hidden aria-labelledby="toc-title">
           <h2 id="toc-title" data-i18n="reader.toc">Содержание</h2>
           <ol data-toc-list></ol>
         </nav>
         <div class="story-text" data-text></div>
         <div class="ornament" data-art="divider"></div>
+        <p class="next-part" data-next-part hidden></p>
+        <p class="story-tags" data-tags hidden></p>
         <div class="source" data-source hidden></div>
         <section class="story-end" aria-labelledby="share-title">
           <h2 id="share-title" data-i18n="share.title">Понравилась история?</h2>
@@ -98,6 +102,10 @@
             <a class="btn btn-quiet" data-book-buy target="_blank" rel="noopener" data-i18n="book.buy">Купить на Ko-fi</a>
           </div>
         </aside>
+        <section class="related" data-related hidden aria-labelledby="related-title">
+          <h2 id="related-title" data-i18n="reader.related">Похожие истории</h2>
+          <div class="cards" data-related-list></div>
+        </section>
         <nav class="pager" data-pager aria-label="Другие истории" data-i18n-attr="aria-label:reader.more"></nav>
         <!-- Not shown once this browser has confirmed a subscription (js/main.js, initSubscribe) -->
         <section class="story-subscribe" data-subscribe data-story-subscribe aria-labelledby="sub-title">

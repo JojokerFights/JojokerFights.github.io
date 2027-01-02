@@ -8,13 +8,15 @@
  *   and a required answer whether AI helped write it ("ai": such stories go
  *   to their own section of the catalog, stories.html#ai).
  *   The author may pick a cover among the site's scenes ("cover", see js/art.js).
- *   A new story's draft is kept in localStorage until it is sent.
+ *   A story may be a part of its author's series ("series" and "part") and carry tags and content
+ *   warnings ("tags", "warns": ids from js/main.js).
+ *   Drafts of new stories are kept in localStorage, one item each, until they are sent.
  * - #edit-<submission id> edits a submission that is waiting or was rejected;
  *   #tale-<story id> proposes an edit of a published story (it goes through
  *   moderation again, readers keep seeing the published text meanwhile).
  * - #fix-<story id> is the team's correction of someone's published story: the administrator
  *   may change everything, a deputy or a moderator only what the card says about the story
- *   (language, genre, place, source). It goes live at once with a note for the author, and
+ *   (language, genre, place, source, tags and warnings). It goes live at once with a note for the author, and
  *   the version before it is kept in taleVersions: the author may bring it back.
  * - "My stories" lists the reader's submissions and published stories.
  * - Moderators get the queue: publish (copies the text to "tales") or reject
@@ -22,7 +24,11 @@
  * firestore.rules enforces all of it; this script only offers what they allow.
  */
 
-const DRAFT_KEY = "jojo-tale-draft";
+const DRAFT_KEY = "jojo-draft-"; // + the draft's id: { at, d: the form }
+const OLD_DRAFT_KEY = "jojo-tale-draft"; // the only draft there could be before January 2027
+const DRAFT_RE = /^jojo-draft-([a-z0-9]{6,20})$/;
+const MAX_DRAFTS = 20;
+const LANG_LABEL = { ru: "RU", en: "EN", he: "עב", uk: "UA" };
 const LIMITS = { title: [3, 120], summary: [20, 400], body: [300, 100000], note: [3, 300], origin: [2, 100] };
 const PACE_MS = 60000; // the rules allow one submission a minute
 const DAY_SENDS = 5, DAY_MS = 864e5; // and at most 5 sends (new or again) in 24 hours
@@ -31,8 +37,10 @@ const COVER_RE = /^(epic|fairy|dark|myth)-[0-4][0-2]$/; // the same in firestore
 const GENRES = ["epic", "fairy", "dark", "myth"];
 const COVER_SCENES = GENRES.flatMap((g) => [0, 1, 2, 3, 4].map((i) => g + "-" + i));
 const FIELDS = ["lang", "genre", "title", "summary", "body", "sourceType", "sourceNote"];
-const CONTENT = FIELDS.concat(["origin", "place", "cover"]);
-const CARD = ["lang", "genre", "sourceType", "sourceNote", "origin", "place"]; // what the team below the administrator corrects
+const CONTENT = FIELDS.concat(["origin", "place", "cover", "series", "part", "tags", "warns"]);
+const OPTIONAL = ["origin", "cover", "series", "part", "tags", "warns"]; // left out of the story when empty
+const MAX_TAGS = 5; // the same in firestore.rules (validLabels)
+const CARD = ["lang", "genre", "sourceType", "sourceNote", "origin", "place", "tags", "warns"]; // what the team below the administrator corrects
 const WORDS = ["title", "summary", "body"];
 
 export function start(ctx) {
@@ -77,7 +85,11 @@ export function start(ctx) {
       // the author of someone else's classic; its name goes under the title
       ...(sourceType() === "classic" ? { origin: trimmed("origin").replace(/\s+/g, " ") } : {}),
       place: el("place").value, // a place on the world map (map.html), or "" for none
-      ...(cover ? { cover } : {}) // a picked cover; without one the site chooses by the story's id
+      ...(cover ? { cover } : {}), // a picked cover; without one the site chooses by the story's id
+      ...(seriesName() ? { series: seriesName() } : {}),
+      ...(Number(el("part").value) ? { part: Number(el("part").value) } : {}),
+      ...(picked("tags").length ? { tags: picked("tags") } : {}),
+      ...(picked("warns").length ? { warns: picked("warns") } : {})
     };
   }
 
@@ -90,6 +102,10 @@ export function start(ctx) {
     if (el("place").selectedIndex < 0) el("place").value = "";
     cover = COVER_RE.test(d.cover || "") ? d.cover : "";
     openCovers(false);
+    el("series").value = d.series || "";
+    el("part").value = d.part || "";
+    offered = "";
+    renderPicks(d);
     ["title", "summary", "body", "sourceNote", "origin"].forEach((n) => { el(n).value = d[n] || ""; });
     form.querySelectorAll('input[name="sourceType"]').forEach((r) => { r.checked = r.value === d.sourceType; });
     // drafts keep the answer as "yes"/"no"; stories as true/false (older ones have none: ask again)
@@ -97,17 +113,132 @@ export function start(ctx) {
     form.querySelectorAll('input[name="ai"]').forEach((r) => { r.checked = r.value === ai; });
     el("rights").checked = !!d.rights;
     syncForm();
+    renderDrafts();
+  }
+
+  /* ---------- The series, tags and warnings ---------- */
+
+  const seriesName = () => trimmed("series").replace(/\s+/g, " ");
+  const picked = (kind) => ctx.site[kind].filter((x) => form.querySelector('[data-pick="' + kind + '"] input[value="' + x + '"]').checked);
+  const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1); // the warnings are words of a sentence elsewhere
+  function renderPicks(data) {
+    ["tags", "warns"].forEach((kind) => {
+      const box = form.querySelector('[data-pick="' + kind + '"]');
+      const on = data ? (Array.isArray(data[kind]) ? data[kind] : []) : picked(kind);
+      box.innerHTML = ctx.site[kind].map((x) => '<label class="tf-pick"><input type="checkbox" value="' + x + '"' + (on.indexOf(x) >= 0 ? " checked" : "") + "><span>" +
+        esc(capital(t((kind === "tags" ? "tag." : "warn.") + x))) + "</span></label>").join("");
+    });
+  }
+  // The author's other stories of a series; an edit and the story it is about count as one.
+  function seriesParts(name) {
+    const own = mode.kind === "new" ? [] : [mode.id, mode.data.storyId];
+    return (myTales || []).concat(mySubs || []).filter((x) => x.series && ctx.site.sameName(x.series, name) && own.indexOf(x.id) < 0 && !(x.storyId && own.indexOf(x.storyId) >= 0));
+  }
+  let offered = ""; // the part number the form filled in by itself
+  function offerPart() {
+    const name = seriesName(), now = el("part").value;
+    if (now && now !== offered) return;
+    offered = name ? String(Math.min(99, Math.max(0, ...seriesParts(name).map((x) => x.part || 0)) + 1)) : "";
+    el("part").value = offered;
+  }
+  function renderSeriesList() {
+    const names = [];
+    (myTales || []).concat(mySubs || []).forEach((x) => { if (x.series && !names.some((n) => ctx.site.sameName(n, x.series))) names.push(x.series); });
+    form.querySelector("[data-series-list]").innerHTML = names.map((n) => '<option value="' + esc(n) + '"></option>').join("");
+  }
+
+  /* ---------- Drafts of new stories ----------
+     This tab writes the draft draftId; a new visit opens the one changed last. */
+  let draftId = "";
+  const newDraftId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  function pickDraft(id) {
+    draftId = id;
+    try { sessionStorage.setItem("jojo-draft", id); } catch (e) { /* storage off */ }
+  }
+  function getDraft(id) {
+    try {
+      const x = JSON.parse(localStorage.getItem(DRAFT_KEY + id) || "null");
+      return x && x.d && typeof x.d === "object" ? { id, at: Number(x.at) || 0, d: x.d } : null;
+    } catch (e) { return null; }
+  }
+  function putDraft(id, d) {
+    try { localStorage.setItem(DRAFT_KEY + id, JSON.stringify({ at: Date.now(), d })); return true; } catch (e) { return false; }
+  }
+  const hasWords = (d) => ["title", "summary", "body", "sourceNote", "origin"].some((n) => String(d[n] || "").trim());
+  function draftList() {
+    let keys = [];
+    try { keys = Object.keys(localStorage); } catch (e) { /* storage off */ }
+    return keys.map((k) => DRAFT_RE.exec(k)).filter(Boolean).map((m) => getDraft(m[1])).filter((x) => x && hasWords(x.d)).sort((a, b) => b.at - a.at);
+  }
+  function adoptOldDraft() {
+    try {
+      const d = JSON.parse(localStorage.getItem(OLD_DRAFT_KEY) || "null");
+      if (!d || typeof d !== "object" || !hasWords(d) || putDraft(newDraftId(), d)) localStorage.removeItem(OLD_DRAFT_KEY);
+    } catch (e) { /* storage off */ }
   }
 
   function saveDraft() {
     if (mode.kind !== "new") return;
     const d = Object.assign(values(), { body: el("body").value, rights: el("rights").checked, aiAnswer: aiAnswer() });
-    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch (e) { /* storage off */ }
+    if (!draftId) readDraft();
+    if (!putDraft(draftId, d) && hasWords(d)) say(t("add.draftFull"), "");
+    // typing changes one row; the list is drawn anew only when a draft appears in it or leaves it
+    const row = form.querySelector('[data-draft="' + draftId + '"]');
+    if (!row !== !hasWords(d)) renderDrafts();
+    else if (row) row.querySelector("[data-draft-text]").innerHTML = draftText({ id: draftId, d });
   }
   function readDraft() {
-    try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || "null") || {}; } catch (e) { return {}; }
+    if (!draftId) {
+      adoptOldDraft();
+      let id = "";
+      try { id = sessionStorage.getItem("jojo-draft") || ""; } catch (e) { /* storage off */ }
+      const last = draftList()[0];
+      pickDraft(DRAFT_RE.test(DRAFT_KEY + id) ? id : last ? last.id : newDraftId());
+    }
+    const x = getDraft(draftId);
+    return x ? x.d : {};
   }
-  function dropDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* storage off */ } }
+  function dropDraft(id) { try { localStorage.removeItem(DRAFT_KEY + id); } catch (e) { /* storage off */ } }
+
+  function draftText(x) {
+    const title = String(x.d.title || "").trim(), lang = LANG_LABEL[x.d.lang] ? x.d.lang : "ru";
+    return (title ? '<b lang="' + lang + '" dir="auto">' + esc(title) + "</b>" : "<b>" + esc(t("add.draftUntitled")) + "</b>") +
+      '<span class="draft-info">' + esc(t("add.words", { n: ctx.site.storyWords(x.d.body) }) + " · " + (x.id === draftId ? t("add.draftNow") : relTime(x.at))) + "</span>";
+  }
+  function renderDrafts() {
+    const box = form.querySelector("[data-drafts]"), list = mode.kind === "new" ? draftList() : [];
+    box.hidden = !list.length;
+    box.querySelector("[data-draft-list]").innerHTML = list.map((x) =>
+      '<li data-draft="' + x.id + '"' + (x.id === draftId ? ' class="is-now" aria-current="true"' : "") + '><span data-draft-text>' + draftText(x) + "</span>" +
+      (x.id === draftId ? "" : '<button class="btn btn-quiet btn-sm" type="button" data-draft-open>' + esc(t("add.draftOpen")) + "</button>") +
+      '<button class="btn btn-quiet btn-sm" type="button" data-draft-drop>' + esc(t("add.draftDelete")) + "</button></li>").join("");
+  }
+  // Another draft in the form: what is there now is saved already (an empty one is not kept).
+  function openDraft(id) {
+    const now = getDraft(draftId);
+    if (now && !hasWords(now.d)) dropDraft(draftId);
+    pickDraft(id);
+    say("", "");
+    fill(readDraft());
+  }
+  function draftClick(e) {
+    if (busy || mode.kind !== "new") return;
+    const row = e.target.closest("[data-draft]"), id = row && row.getAttribute("data-draft");
+    if (e.target.closest("[data-draft-new]")) {
+      if (draftList().length >= MAX_DRAFTS) { toast(t("add.draftLimit", { n: MAX_DRAFTS })); return; }
+      openDraft(newDraftId());
+      el("title").focus();
+    } else if (row && e.target.closest("[data-draft-open]")) {
+      openDraft(id);
+      el("title").focus();
+    } else if (row && e.target.closest("[data-draft-drop]")) {
+      const x = getDraft(id);
+      if (x && !confirm(t("add.draftDeleteAsk", { title: String(x.d.title || "").trim() || t("add.draftUntitled") }))) return;
+      dropDraft(id);
+      if (id === draftId) openDraft(newDraftId()); else renderDrafts();
+      (form.querySelector("[data-draft-list] button") || el("title")).focus();
+    }
+  }
 
   /* An edit of a story with the AI mark keeps the mark (firestore.rules checks it too). */
   function aiLocked() {
@@ -127,9 +258,9 @@ export function start(ctx) {
     form.querySelector("[data-tf-note-label]").textContent = t(type === "own" ? "add.noteOptional" : "add.note");
     form.querySelector("[data-tf-note-hint]").textContent = t("add.noteHint." + type);
     const lang = el("lang").value;
-    ["title", "summary", "body", "sourceNote", "origin"].forEach((n) => { el(n).setAttribute("lang", lang); el(n).setAttribute("dir", dirOf(lang)); });
+    ["title", "summary", "body", "sourceNote", "origin", "series"].forEach((n) => { el(n).setAttribute("lang", lang); el(n).setAttribute("dir", dirOf(lang)); });
     const n = el("body").value.trim().length;
-    form.querySelector("[data-count]").textContent = t("add.count", { n }) + (n < LIMITS.body[0] ? " · " + t("add.countLeft", { n: LIMITS.body[0] - n }) : "");
+    form.querySelector("[data-count]").textContent = t("add.count", { n }) + " · " + t("add.words", { n: ctx.site.storyWords(el("body").value) }) + (n < LIMITS.body[0] ? " · " + t("add.countLeft", { n: LIMITS.body[0] - n }) : "");
     form.querySelector("[data-send]").textContent = t(mode.kind === "new" ? "add.send" : mode.kind === "fix" ? "add.fixSend" : mode.kind === "tale" ? "add.sendEdit" : "add.resend");
     form.querySelector("[data-clear]").textContent = t(mode.kind === "new" ? "add.clear" : "add.cancelEdit");
     const banner = form.querySelector("[data-editing]");
@@ -137,7 +268,9 @@ export function start(ctx) {
     const fix = mode.kind === "fix";
     form.querySelector("[data-fix-note]").hidden = !fix;
     form.querySelectorAll("[data-not-fix]").forEach((x) => { x.hidden = fix; });
-    WORDS.forEach((n) => { el(n).readOnly = fix && !me.owner; });
+    WORDS.concat(["series", "part"]).forEach((n) => { el(n).readOnly = fix && !me.owner; });
+    const full = picked("tags").length >= MAX_TAGS;
+    form.querySelectorAll('[data-pick="tags"] input').forEach((i) => { i.disabled = full && !i.checked; });
     form.querySelectorAll(".fmt-btn, [data-cover-open]").forEach((b) => { b.disabled = fix && !me.owner; });
     if (fix) {
       banner.innerHTML = esc(t(me.owner ? "add.fixingOwner" : "add.fixing", { name: mode.data.authorName })) + ' <a href="story.html#tale-' + esc(mode.id) + '">' + esc(t("add.openStory")) + "</a>";
@@ -214,7 +347,6 @@ export function start(ctx) {
 
   /* ---------- Preview: the story as the reading page will show it ---------- */
 
-  const LANG_LABEL = { ru: "RU", en: "EN", he: "עב", uk: "UA" };
   let previewCover = "";
 
   function renderPreview() {
@@ -228,6 +360,8 @@ export function start(ctx) {
       previewCover = coverKey;
       preview.querySelector("[data-preview-cover]").innerHTML = art.cover(v.genre, coverSeed(), 720, 160, cover);
     }
+    const series = v.series && v.part ? '<p class="card-series"><bdi' + attrs + ">" + esc(v.series) + "</bdi> · " + esc(t("series.part", { n: v.part })) + "</p>" : "";
+    const tags = v.tags ? '<p class="story-tags">' + v.tags.map((x) => '<span class="tag">' + esc(t("tag." + x)) + "</span>").join("") + "</p>" : "";
     const author = v.origin || (me.profile && me.profile.name) || t("add.previewYou");
     const source = v.sourceType
       ? '<div class="source"><p class="source-line"><span' + attrs + ">" +
@@ -236,12 +370,13 @@ export function start(ctx) {
     preview.querySelector("[data-preview-body]").innerHTML =
       '<div class="reader-head"><span class="card-tags"><span class="genre g-' + esc(v.genre) + '">' + esc(t("genre." + v.genre)) + "</span>" +
       '<span class="lang-badge"' + attrs + ">" + esc(LANG_LABEL[lang] || lang) + "</span>" +
-      (v.ai ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "") + "</span>" +
+      (v.ai ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "") + "</span>" + series +
       '<h3 class="tale-preview-title' + (v.title ? "" : " is-empty") + '"' + attrs + ">" + esc(v.title || t("add.previewNoTitle")) + "</h3>" +
       '<div class="meta"><span class="author">' + esc(author) + "</span><span>" + esc(t("meta.min", { n: Math.max(1, Math.round(words / 180)) })) + "</span></div></div>" +
       (v.summary ? '<p class="tale-preview-summary"><b>' + esc(t("add.previewSummary")) + ":</b> <span" + attrs + ">" + esc(v.summary) + "</span></p>" : "") +
+      (v.warns ? '<p class="story-warns">' + ctx.site.warnsHTML(v.warns) + "</p>" : "") +
       '<div class="story-text"' + attrs + ">" + (body ? body : '<p class="is-empty">' + esc(t("add.previewNoText")) + "</p>") + "</div>" +
-      source;
+      tags + source;
   }
 
   function setPreview(open) {
@@ -346,6 +481,8 @@ export function start(ctx) {
       if (len(v.summary) < LIMITS.summary[0] || len(v.summary) > LIMITS.summary[1]) fail("add.errSummary");
       if (len(v.body) < LIMITS.body[0]) fail("add.errBody", { n: LIMITS.body[0] });
       if (len(v.body) > LIMITS.body[1]) fail("add.errBodyLong");
+      if ((v.series || v.part) && !(v.series && v.series.length >= 2 && Number.isInteger(v.part) && v.part >= 1 && v.part <= 99)) fail("add.errSeries");
+      if (v.series && mode.kind !== "fix" && seriesParts(v.series).some((x) => x.part === v.part)) fail("add.errPartTaken", { n: v.part });
       if (!v.sourceType) fail("add.errSourceType");
       if (v.sourceType === "classic" && (len(v.origin) < LIMITS.origin[0] || len(v.origin) > LIMITS.origin[1])) fail("add.errOrigin");
       if (v.sourceType !== "own" && len(v.sourceNote) < LIMITS.note[0]) fail("add.errSourceNote");
@@ -367,7 +504,7 @@ export function start(ctx) {
       const batch = F.writeBatch(db);
       const content = Object.assign({}, v, { authorName: me.profile.name, status: "pending", reason: "", updatedAt: now });
       if (mode.kind === "sub") {
-        ["origin", "cover"].forEach((f) => { if (!(f in v) && f in mode.data) content[f] = F.deleteField(); });
+        OPTIONAL.forEach((f) => { if (!(f in v) && f in mode.data) content[f] = F.deleteField(); });
         batch.update(F.doc(db, "submissions", mode.id), content);
       } else {
         const ref = F.doc(F.collection(db, "submissions"));
@@ -379,7 +516,7 @@ export function start(ctx) {
       await batch.commit();
 
       const kind = mode.kind;
-      if (kind === "new") dropDraft();
+      if (kind === "new") { dropDraft(draftId); pickDraft(newDraftId()); }
       if (location.hash) history.replaceState(null, "", location.pathname + location.search);
       modeKey = "new";
       mode = { kind: "new" };
@@ -405,8 +542,8 @@ export function start(ctx) {
     const x = snap.data(), tale = Object.assign({}, x), change = {};
     (me.owner ? CONTENT : CARD).forEach((k) => {
       const next = v[k] === undefined ? "" : v[k];
-      if (next === (x[k] === undefined ? "" : x[k])) return;
-      if ((k === "origin" || k === "cover") && !next) { change[k] = F.deleteField(); delete tale[k]; } else change[k] = tale[k] = next;
+      if (JSON.stringify(next) === JSON.stringify(x[k] === undefined ? "" : x[k])) return;
+      if (OPTIONAL.indexOf(k) >= 0 && !next) { change[k] = F.deleteField(); delete tale[k]; } else change[k] = tale[k] = next;
     });
     if (!Object.keys(change).length) fail("add.errFixNothing");
     const listed = await ctx.catalogState();
@@ -496,13 +633,16 @@ export function start(ctx) {
     if (k === "b" || k === "и") { e.preventDefault(); FORMATS.bold(); }
     else if (k === "i" || k === "ш") { e.preventDefault(); FORMATS.italic(); }
   });
-  form.addEventListener("change", () => { syncForm(); saveDraft(); });
+  form.addEventListener("change", (e) => { if (e.target.name === "series") offerPart(); syncForm(); saveDraft(); });
+  form.querySelector("[data-drafts]").addEventListener("click", draftClick);
+  // another tab saved, sent or deleted a draft
+  window.addEventListener("storage", (e) => { if (!e.key || DRAFT_RE.test(e.key)) renderDrafts(); });
   form.querySelector("[data-clear]").addEventListener("click", () => {
     say("", "");
     if (mode.kind === "new") {
       const v = values();
       if ((v.title || v.summary || v.body || v.sourceNote) && !confirm(t("add.clearAsk"))) return;
-      dropDraft();
+      dropDraft(draftId);
       fill({});
       return;
     }
@@ -550,7 +690,10 @@ export function start(ctx) {
       (d.ai === true ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "") +
       "<span>" + esc(t("src." + d.sourceType)) + (d.origin ? " (" + esc(d.origin) + ")" : "") + (d.sourceNote ? ": " + esc(d.sourceNote) : "") + "</span>" +
       (placeName(d.place) ? '<span class="place-tag">' + esc(placeName(d.place)) + "</span>" : "") +
-      (COVER_RE.test(d.cover || "") ? "<span>" + esc(t("add.cover") + ": " + t("cover." + d.cover.slice(0, -1))) + "</span>" : "") + "</p>";
+      (COVER_RE.test(d.cover || "") ? "<span>" + esc(t("add.cover") + ": " + t("cover." + d.cover.slice(0, -1))) + "</span>" : "") +
+      (d.series ? "<span>" + esc(t("series.label")) + " <bdi>" + esc(d.series) + "</bdi> · " + esc(t("series.part", { n: d.part })) + "</span>" : "") +
+      ctx.site.tags.filter((x) => (d.tags || []).indexOf(x) >= 0).map((x) => '<span class="tag">' + esc(t("tag." + x)) + "</span>").join("") + "</p>" +
+      ((d.warns || []).length ? '<p class="tale-meta">' + ctx.site.warnsHTML(ctx.site.warns.filter((x) => d.warns.indexOf(x) >= 0)) + "</p>" : "");
   }
   function placeName(id) {
     const place = ((window.JOJO_WORLD || {}).places || []).find((p) => p.id === id);
@@ -657,7 +800,7 @@ export function start(ctx) {
     if (s.origin) tale.origin = s.origin; // only a classic has it
     tale.ai = s.ai === true; // submissions sent before the AI mark have none
     tale.place = typeof s.place === "string" ? s.place : ""; // and before the map, no place
-    if (s.cover) tale.cover = s.cover; // only if its author picked one
+    ["cover", "series", "part", "tags", "warns"].forEach((f) => { if (s[f] !== undefined) tale[f] = s[f]; }); // only if its author gave them
     const listed = await ctx.catalogState(); // the story's catalog entry goes in the same batch
     const batch = F.writeBatch(db);
     batch.set(ref, tale);
@@ -738,13 +881,13 @@ export function start(ctx) {
 
   function render() {
     watchMine();
-    if (form) { applyMode(); showForm(); }
+    if (form) { renderSeriesList(); applyMode(); showForm(); }
     renderMine();
     renderQueue();
   }
 
   ctx.onChange(render);
-  document.addEventListener("jojo:lang", () => { gateKey = ""; if (form) syncForm(); render(); });
+  document.addEventListener("jojo:lang", () => { gateKey = ""; if (form) { renderPicks(); syncForm(); renderDrafts(); } render(); });
   if (form && !/^#(edit|tale|fix)-/.test(location.hash)) { modeKey = "new"; fill(readDraft()); }
   render();
 }

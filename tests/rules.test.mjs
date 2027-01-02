@@ -1665,10 +1665,11 @@ await seed();
   await put("catalog", "tales", { items: {}, last: "" });
   await waits("bob", "Боб", B1);
   const cat = (d) => doc(d, "catalog", "tales");
-  const card = (x, extra = {}) => ({ lang: x.lang, genre: x.genre, title: x.title, summary: x.summary, uid: x.uid, authorName: x.authorName, words: 80, publishedAt: x.publishedAt, updatedAt: x.updatedAt, ai: false, place: x.place || "", ...extra });
+  const card = (x, extra = {}) => ({ lang: x.lang, genre: x.genre, title: x.title, summary: x.summary, uid: x.uid, authorName: x.authorName, words: 80, publishedAt: x.publishedAt, updatedAt: x.updatedAt, ai: false, place: x.place || "", ...(x.sourceType === "classic" ? { origin: x.origin } : {}), ...(x.cover ? { cover: x.cover } : {}),
+    ...Object.fromEntries(["series", "part", "tags", "warns"].filter((k) => k in x).map((k) => [k, x[k]])), ...extra });
   const first = tale("bob", "Боб", { from: B1 });
   await t("a story to correct", () => assertSucceeds(publishAs("hel", B1, first, { more: (b, d) => b.update(cat(d), new FieldPath("items", B1), card(first), "last", B1) })));
-  const OLD = ["lang", "genre", "title", "summary", "body", "sourceType", "sourceNote", "origin", "place", "cover"];
+  const OLD = ["lang", "genre", "title", "summary", "body", "sourceType", "sourceNote", "origin", "place", "cover", "series", "part", "tags", "warns"];
   const correct = async (who, change, { log = true, version = true, old = {}, catalog = true, note = "Опечатка в названии", prev } = {}) => {
     const d = db(who), b = writeBatch(d), x = await peek("tales", B1), id = autoId(), now = serverTimestamp();
     b.update(doc(d, "tales", B1), { ...change, edit: id, updatedAt: now });
@@ -1704,7 +1705,7 @@ await seed();
     const back = { ...Object.fromEntries(OLD.filter((k) => k in x && !(k in v.old)).map((k) => [k, deleteField()])), ...v.old, ...change };
     b.update(doc(d, "tales", B1), { ...back, edit: v.prev });
     if (log) await storyLog(b, d, who, "undo_" + x.edit, "undo", B1);
-    b.update(cat(d), new FieldPath("items", B1), card({ place: "", ...Object.fromEntries(Object.entries(x).filter(([k]) => k !== "place")), ...v.old }), "last", B1);
+    b.update(cat(d), new FieldPath("items", B1), card({ place: "", ...Object.fromEntries(Object.entries(x).filter(([k]) => !OLD.includes(k))), ...v.old }), "last", B1);
     return b.commit();
   };
   await t("only the author brings the version back, exactly as it was", async () => {
@@ -1717,6 +1718,17 @@ await seed();
     const x = await peek("tales", B1);
     if (x.genre !== first.genre || x.edit !== "") throw new Error("not the first version");
     await assertFails(undo("bob").catch((e) => { throw Object.assign(e, { code: "permission-denied" }); }));
+  });
+  await t("the team corrects tags and warnings; the series only the administrator", async () => {
+    await assertFails(correct("hel", { series: "Чужой цикл", part: 1 }));
+    await assertFails(correct("hel", { tags: ["gold"] }));
+    await assertSucceeds(correct("hel", { tags: ["road"], warns: ["death"] }));
+    await assertFails(undo("bob", { change: { tags: ["road"] } }));
+    await assertSucceeds(undo("bob"));
+    if ("tags" in (await peek("tales", B1))) throw new Error("the tags stayed");
+    // everything at once: near the limit of expressions a request may take
+    await assertSucceeds(correct("mod", { title: "Большая река", place: "abbey", cover: "dark-42", sourceType: "classic", origin: "Автор", series: "Река", part: 2, tags: ["dragons", "magic", "road", "mystery", "winter"], warns: ["violence", "horror", "death", "abuse", "selfharm"] }));
+    await assertSucceeds(undo("bob"));
   });
   await t("the author cannot write other entries in the log", () => assertFails(setDoc(doc(db("bob"), "taleLog", autoId()), { action: "dismiss", story: B1, title: "", author: "", note: "", by: "bob", byName: "Боб", at: serverTimestamp() })));
   // names
@@ -1763,6 +1775,100 @@ await seed();
     await assertFails(deleteDoc(doc(db("mod"), "teamLog", e.id)));
     await assertFails(getDocs(collection(db("bob"), "teamLog")));
     await assertFails(setDoc(doc(db("bob"), "teamLog", autoId()), { action: "hide", target: "x", uid: "", name: "", note: "", by: "bob", byName: "Боб", at: serverTimestamp() }));
+  });
+}
+
+// series, tags and warnings
+{
+  await seed();
+  const ALL = { place: "abbey", cover: "dark-42", ai: false, series: "Хроники реки", part: 2, tags: ["dragons", "magic", "road", "mystery", "winter"], warns: ["violence", "horror", "death", "abuse", "selfharm"] };
+  const S = "SeRiEsSeRiEsSeRiEs01";
+  const bad = [["a series without a part", { part: undefined }], ["a part without a series", { series: undefined }], ["a one-letter series", { series: "Р" }],
+    ["a series with spaces around", { series: " Река " }], ["a long series", { series: "р".repeat(81) }], ["part 0", { part: 0 }], ["part 100", { part: 100 }], ["part 1.5", { part: 1.5 }], ["a part in words", { part: "2" }],
+    ["six tags", { tags: ["dragons", "magic", "monsters", "ghosts", "gods", "beasts"] }], ["the same tag twice", { tags: ["magic", "magic"] }], ["an unknown tag", { tags: ["<b>"] }], ["an empty list of tags", { tags: [] }], ["tags in a string", { tags: "magic" }],
+    ["an unknown warning", { warns: ["boring"] }], ["the same warning twice", { warns: ["death", "death"] }]];
+  for (const [name, change] of bad) {
+    const data = Object.fromEntries(Object.entries(sub("bob", "Боб", { ...ALL, ...change })).filter(([, v]) => v !== undefined));
+    await t("story with " + name + " denied", () => assertFails(send(db("bob"), "bob", S, data)));
+  }
+  await t("story with a series, tags and warnings ok", () => assertSucceeds(send(db("bob"), "bob", S, sub("bob", "Боб", ALL))));
+  await t("published only with the same series, tags and warnings", async () => {
+    const as = (x) => publishAs("mod", S, tale("bob", "Боб", { ...ALL, from: S, ...x }));
+    await assertFails(as({ part: 3 }));
+    await assertFails(as({ series: "Другой цикл" }));
+    await assertFails(as({ tags: ["magic"] }));
+    await assertFails(as({ warns: ["death"] }));
+    await assertSucceeds(as({}));
+  });
+  await t("returned to the author with all of it", async () => {
+    await assertFails(returnTale("mod", S, { change: { tags: ["love"] } }));
+    await assertSucceeds(returnTale("mod", S));
+  });
+  await t("the author takes the story out of the series", async () => {
+    await unpace("bob");
+    await assertFails(send(db("bob"), "bob", S, { series: deleteField(), status: "pending", reason: "", updatedAt: serverTimestamp() }, "update"));
+    await assertSucceeds(send(db("bob"), "bob", S, { series: deleteField(), part: deleteField(), tags: deleteField(), status: "pending", reason: "", updatedAt: serverTimestamp() }, "update"));
+  });
+}
+
+// "about me"
+{
+  await seed();
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "admins", "fresh"), { role: "moderator" }));
+  const me = (who, about, ok = true) => updateDoc(doc(db(who, ok), "users", who), { about });
+  await t("about me ok", () => assertSucceeds(me("alice", "Пишу сказки.\nМой блог: https://blog.example")));
+  await t("about me: 301 characters denied", () => assertFails(me("alice", "я".repeat(301))));
+  await t("about me: empty denied", () => assertFails(me("alice", " ")));
+  await t("about me: not a string denied", () => assertFails(me("alice", ["x"])));
+  await t("about me: four links denied", () => assertFails(me("alice", "www.a.com www.b.com www.c.com www.d.com")));
+  await t("about me: email not confirmed denied", () => assertFails(me("bob", "Привет", false)));
+  await t("about me: blocked denied", () => assertFails(me("evil", "Привет")));
+  await t("about me: for another denied", () => assertFails(updateDoc(doc(db("bob"), "users", "alice"), { about: "Я глупая" })));
+  await t("about me: silenced denied, other fields stay open", async () => {
+    await assertSucceeds(punish("mod", "mutes", "bob", sanction("mod")));
+    await assertFails(me("bob", "Привет"));
+    await assertSucceeds(updateDoc(doc(db("bob"), "users", "bob"), { avatar: "sigil-2" }));
+    await assertSucceeds(punish("mod", "mutes", "bob", null));
+  });
+  const text = (await peek("users", "alice")).about;
+  const report = (who, extra = {}, ok = true) => setDoc(doc(db(who, ok), "aboutReports", (extra.target || "alice") + "_" + who), { target: "alice", uid: who, text, reason: "spam", note: "", at: serverTimestamp(), ...extra });
+  await t("about me report: wrong ones denied", async () => {
+    await assertFails(report("bob", { text: "Другое" }));
+    await assertFails(report("bob", { reason: "person" }));
+    await assertFails(report("bob", { uid: "mod" }));
+    await assertFails(report("bob", { target: "mod", text: null }));
+    await assertFails(report("alice"));
+    await assertFails(report("evil"));
+    await assertFails(report("bob", {}, false));
+  });
+  await t("about me report ok", () => assertSucceeds(report("bob")));
+  await t("about me report: seen by its author and the team", async () => {
+    await assertSucceeds(getDocs(query(collection(db("bob"), "aboutReports"), where("uid", "==", "bob"))));
+    await assertSucceeds(getDocs(collection(db("fresh"), "aboutReports")));
+    await assertFails(getDoc(doc(db("alice"), "aboutReports", "alice_bob")));
+  });
+  const clear = async (who, uid, { log = true, change = {} } = {}) => {
+    const d = db(who), b = writeBatch(d), id = autoId();
+    b.update(doc(d, "users", uid), { about: deleteField(), aboutOff: id, ...change });
+    if (log) await teamLog(b, d, who, id, "about", uid, { uid, note: text });
+    if (uid === "alice") b.delete(doc(d, "aboutReports", "alice_bob"));
+    return b.commit();
+  };
+  await t("about me: cleared by the team, with an entry in the log", async () => {
+    await assertFails(clear("bob", "alice"));
+    await assertFails(clear("fresh", "alice", { log: false }));
+    await assertFails(clear("fresh", "alice", { change: { about: "Исправлено" } }));
+    await assertFails(clear("fresh", "alice", { change: { name: "Другое" } }));
+    await assertSucceeds(clear("fresh", "alice"));
+    await assertFails(clear("fresh", "alice"));
+  });
+  await t("about me: a moderator does not clear the administrator's", async () => {
+    await assertSucceeds(me("mod", "Это мой сайт"));
+    await assertFails(clear("fresh", "mod"));
+  });
+  await t("about me: a new text takes the notice off", async () => {
+    await assertFails(updateDoc(doc(db("alice"), "users", "alice"), { aboutOff: "x" }));
+    await assertSucceeds(updateDoc(doc(db("alice"), "users", "alice"), { about: "Пишу сказки.", aboutOff: deleteField() }));
   });
 }
 

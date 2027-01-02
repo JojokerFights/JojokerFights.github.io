@@ -272,6 +272,47 @@ try {
     await put("tales/" + TALE, STORY);
   });
 
+  await check("the built pages have the series, the warnings and the tags, and the site draws the same", async () => {
+    const PART2 = "PagesTalePartTwo0003", OTHER = "PagesTaleOtherAuth04", two = new Date("2026-12-11T10:00:00Z");
+    const one = { ...STORY, series: "Хроники <болота>", part: 1, tags: ["magic", "ghosts"], warns: ["horror", "death"] };
+    const next = { ...STORY, title: "Ведьма & жаба", series: "хроники <болота>", part: 2, publishedAt: two, updatedAt: two };
+    const entry = ({ body: b, sourceType, sourceNote, from, ...rest }) => ({ ...rest, words: 70 });
+    const all = { [TALE]: one, [PART2]: next, [OTHER]: { ...one, uid: "SomeoneElseSomeone02", authorName: "Лев", title: "Чужая", part: 3 } };
+    for (const [id, x] of Object.entries(all)) await put("tales/" + id, x);
+    await put("catalog/tales", { last: TALE, items: Object.fromEntries(Object.entries(all).map(([id, x]) => [id, entry(x)])) });
+    execFileSync("node", [path.join(SITE, "tools/build-pages.mjs"), "--site=" + SERVED], { env: { ...process.env, FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080", GCLOUD_PROJECT: PROJECT }, encoding: "utf8" });
+    const parts = ["[data-series]", "[data-warns]", "[data-next-part]", "[data-tags]"];
+    const read = (page) => page.evaluate((list) => list.map((x) => { const e = document.querySelector(x); return e.hidden ? "" : e.innerHTML.replace(/ open=""/, ""); }), parts);
+    for (const file of ["tale-" + TALE + ".html", "tale-" + PART2 + ".html", "story-the-monkeys-paw-he.html"]) {
+      const quiet = await newPage(NOJS), live = await newPage();
+      await quiet.goto(BASE + file);
+      await live.goto(BASE + file);
+      await live.waitForSelector("[data-related] .card", { timeout: 15000 }).catch(() => {});
+      await live.waitForSelector("[data-thread]");
+      const drawn = await read(live);
+      const html = (await rawPage(file)).html;
+      for (let i = 0; i < parts.length; i++) {
+        const shown = await quiet.locator(parts[i]).isVisible();
+        assert(shown === !!drawn[i], file + " " + parts[i] + ": shown without scripts " + shown + ", with them " + !!drawn[i]);
+        if (shown) assert((await quiet.locator(parts[i]).textContent()) === (await live.locator(parts[i]).textContent()), file + " " + parts[i] + ": " + drawn[i]);
+      }
+      if (file.includes(TALE)) {
+        assert(drawn[0].includes("часть 1 из 2") && drawn[2].includes("tale-" + PART2) && !drawn[0].includes(OTHER), drawn.join("\n"));
+        assert(html.includes('"CreativeWorkSeries"') && html.includes("Магия, Призраки"), "schema.org");
+      }
+      await quiet.context().close();
+      await live.context().close();
+    }
+    const cards = (await rawPage("stories.html")).html;
+    assert(cards.includes('<span class="card-series"><bdi lang="ru" dir="ltr">Хроники &lt;болота&gt;</bdi> · часть 1</span>'), "the series on the built card");
+    // as it was, for the checks below
+    await put("tales/" + TALE, STORY);
+    await put("catalog/tales", { last: TALE, items: { [TALE]: { ...entry(STORY), voice: true } } });
+    fs.rmSync(path.join(SERVED, "tale-" + PART2 + ".html"));
+    fs.rmSync(path.join(SERVED, "tale-" + OTHER + ".html"));
+    execFileSync("node", [path.join(SITE, "tools/build-pages.mjs"), "--site=" + SERVED], { env: { ...process.env, FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080", GCLOUD_PROJECT: PROJECT } });
+  });
+
   await check("a story's own page does not load the texts of the other stories", async () => {
     const page = await newPage(), asked = [];
     page.on("request", (r) => asked.push(r.url()));

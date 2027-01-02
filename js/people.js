@@ -3,7 +3,7 @@
  * "Readers" panel (add.html#users). Loaded by community.js, which passes in the
  * Firebase modules, the signed-in reader and the moderation helpers (ctx).
  *
- * The profile shows what is public anyway: name, avatar, role, the month the reader
+ * The profile shows what is public anyway: name, avatar, role, their "about me", the month the reader
  * joined, their published stories and their latest comments. The passport's stamps
  * show only when the reader turns that on (users/{uid}.showStamps, hidden by default).
  */
@@ -154,6 +154,15 @@ const profile = {
       esc(t(mod ? "photo.takeDown" : "photo.report")) + "</button>";
   },
 
+  // what the reader tells about themselves; others may report it, the team clears it
+  aboutHTML(u) {
+    if (!u.about) return "";
+    const mine = this.mine(), mod = !mine && C.canModerate(this.uid);
+    const act = mine ? "" : C.aboutReported(this.uid, u) && !mod ? '<span class="photo-reported">' + esc(t("c.reported")) + "</span>"
+      : '<button class="link-btn photo-flag" type="button" data-act="' + (mod ? "aboutClear" : "aboutReport") + '" data-id="' + esc(this.uid) + '">' + esc(t(mod ? "bio.clear" : "bio.report")) + "</button>";
+    return '<div class="profile-about"><p dir="auto">' + C.site.linkHTML(u.about) + "</p>" + act + "</div>";
+  },
+
   stories() {
     if (!this.uid) return [];
     return C.site.storiesBy ? C.site.storiesBy(this.uid) : [];
@@ -198,7 +207,7 @@ const profile = {
     this.head.innerHTML = '<div class="profile-head' + (C.isSupporter(this.uid) ? " is-supporter" : "") + '">' + C.avatarHTML(Object.assign({ uid: this.uid }, u)).replace('class="avatar', 'class="avatar avatar-lg') +
       '<div><h1>' + esc(u.name || "—") + (mine ? ' <span class="c-you">' + esc(t("c.you")) + "</span>" : "") + "</h1>" +
       '<p class="profile-meta">' + C.roleMark(this.uid) + (u.createdAt ? "<span>" + esc(sinceText(u.createdAt)) + "</span>" : "") +
-      "<span>" + esc(counts.join(" · ")) + "</span></p>" +
+      "<span>" + esc(counts.join(" · ")) + "</span></p>" + this.aboutHTML(u) +
       (mine ? "" : '<p class="profile-follow"><span data-follow-slot="' + esc(this.uid) + '"></span>' +
         '<a class="btn btn-quiet btn-sm dm-write" href="messages.html#with-' + esc(this.uid) + '">' + esc(t("dm.writeTo")) + "</a>" + this.photoActs(u) + "</p>") + tools + "</div></div>";
     document.dispatchEvent(new CustomEvent("jojo:follow-slots"));

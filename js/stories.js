@@ -4,6 +4,7 @@
  *   id:      number; story.html#story-<id> opens it too. Never reuse an id: comments and likes are kept by it.
  *   slug:    its own page, story-<slug>.html (-en / -he / -uk for the other languages); built at deploy by tools/build-pages.mjs
  *   genre:   epic | fairy | dark | myth
+ *   tags, warns: what it is about and what to warn the reader of, ids from TAGS and WARNS in js/main.js
  *   date:    date added to the site, YYYY-MM-DD
  *   minutes: reading time of the full story
  *   likes:   starting count until the real ones load
@@ -15,6 +16,8 @@ window.JOJO_STORIES = [
     "id": 101,
     "slug": "masque-of-the-red-death",
     "genre": "dark",
+    "tags": ["mystery"],
+    "warns": ["horror"],
     "date": "2026-12-09",
     "ru": {
       "title": "Маска Красной смерти",
@@ -47,6 +50,8 @@ window.JOJO_STORIES = [
     "id": 102,
     "slug": "the-monkeys-paw",
     "genre": "dark",
+    "tags": ["magic", "mystery"],
+    "warns": ["horror", "death"],
     "date": "2026-12-08",
     "ru": {
       "title": "Обезьянья лапа",
@@ -79,6 +84,7 @@ window.JOJO_STORIES = [
     "id": 103,
     "slug": "vasilisa-the-beautiful",
     "genre": "fairy",
+    "tags": ["magic"],
     "date": "2026-12-07",
     "ru": {
       "title": "Василиса Прекрасная",
@@ -111,6 +117,7 @@ window.JOJO_STORIES = [
     "id": 104,
     "slug": "the-shadow",
     "genre": "fairy",
+    "tags": ["mystery", "wisdom"],
     "date": "2026-12-06",
     "ru": {
       "title": "Тень",
@@ -143,6 +150,8 @@ window.JOJO_STORIES = [
     "id": 105,
     "slug": "orpheus-and-eurydice",
     "genre": "myth",
+    "tags": ["gods", "road", "love"],
+    "warns": ["violence", "death"],
     "date": "2026-12-05",
     "ru": {
       "title": "Орфей и Эвридика",
@@ -175,6 +184,7 @@ window.JOJO_STORIES = [
     "id": 106,
     "slug": "golem-of-prague",
     "genre": "myth",
+    "tags": ["magic", "monsters"],
     "date": "2026-12-04",
     "ru": {
       "title": "Пражский голем",
@@ -207,6 +217,7 @@ window.JOJO_STORIES = [
     "id": 107,
     "slug": "ilya-muromets",
     "genre": "epic",
+    "tags": ["monsters", "heroes", "battle"],
     "date": "2026-12-03",
     "ru": {
       "title": "Илья Муромец и Соловей-разбойник",
@@ -239,6 +250,7 @@ window.JOJO_STORIES = [
     "id": 108,
     "slug": "sword-in-the-stone",
     "genre": "epic",
+    "tags": ["magic", "heroes"],
     "date": "2026-12-02",
     "ru": {
       "title": "Меч в камне",
@@ -271,6 +283,7 @@ window.JOJO_STORIES = [
     "id": 109,
     "slug": "yuki-onna",
     "genre": "dark",
+    "tags": ["ghosts", "love", "winter"],
     "date": "2026-12-27",
     "ru": {
       "title": "Снежная женщина",
@@ -303,6 +316,7 @@ window.JOJO_STORIES = [
     "id": 110,
     "slug": "snow-maiden",
     "genre": "fairy",
+    "tags": ["winter"],
     "date": "2026-12-27",
     "ru": {
       "title": "Снегурочка",
@@ -335,6 +349,8 @@ window.JOJO_STORIES = [
     "id": 111,
     "slug": "beowulf-and-grendel",
     "genre": "epic",
+    "tags": ["monsters", "heroes", "battle"],
+    "warns": ["violence"],
     "date": "2026-12-27",
     "ru": {
       "title": "Беовульф и Грендель",
@@ -367,6 +383,7 @@ window.JOJO_STORIES = [
     "id": 112,
     "slug": "solomon-and-ashmedai",
     "genre": "myth",
+    "tags": ["magic", "wisdom"],
     "date": "2026-12-27",
     "ru": {
       "title": "Царь Соломон и Ашмедай",
@@ -399,6 +416,8 @@ window.JOJO_STORIES = [
     "id": 113,
     "slug": "bluebeard",
     "genre": "dark",
+    "tags": ["mystery"],
+    "warns": ["violence", "horror"],
     "date": "2026-12-27",
     "ru": {
       "title": "Синяя Борода",
@@ -431,6 +450,7 @@ window.JOJO_STORIES = [
     "id": 114,
     "slug": "kotyhoroshko",
     "genre": "fairy",
+    "tags": ["dragons", "heroes", "battle"],
     "date": "2026-12-27",
     "ru": {
       "title": "Котигорошко",

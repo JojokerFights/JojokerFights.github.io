@@ -612,12 +612,18 @@
       (typeof d.body === "string" ? ["own", "folk", "classic", "retelling", "translation"].indexOf(d.sourceType) >= 0 : typeof d.words === "number");
   }
   var COVER_RE = /^(epic|fairy|dark|myth)-[0-4][0-2]$/;
+  /* What a story is about, and what its reader is warned of before the text. The same lists are in
+     firestore.rules (validLabels) and tools/build-pages.mjs; their names are tag.* and warn.* in translations. */
+  var TAGS = ["dragons", "magic", "monsters", "ghosts", "gods", "beasts", "heroes", "battle", "road", "mystery", "love", "humor", "wisdom", "winter"];
+  var WARNS = ["violence", "horror", "death", "abuse", "selfharm"];
+  function known(list, all) { return Array.isArray(list) ? all.filter(function (x) { return list.indexOf(x) >= 0; }) : []; }
   function taleStory(d) {
     var full = typeof d.body === "string";
     var words = full ? storyWords(d.body) : d.words;
     var paragraphs = full ? String(d.body).split(/\r?\n/).map(function (p) { return p.trim(); }) : []; // empty lines part the stanzas of a poem
     var published = d.published || Date.now();
     // Someone else's classic sent by a reader is signed by its author (the catalog has "origin" only for these).
+    var inSeries = typeof d.series === "string" && d.series.trim() && Math.floor(d.part) === d.part && d.part >= 1 && d.part <= 99;
     var origin = typeof d.origin === "string" && (!full || d.sourceType === "classic") ? d.origin : "";
     return {
       key: "tale-" + d.id, id: d.id, tale: true, full: full, seed: taleSeed(d.id), lang: d.lang, genre: d.genre,
@@ -626,6 +632,8 @@
       place: typeof d.place === "string" && /^[a-z]{2,20}$/.test(d.place) ? d.place : "",
       cover: COVER_RE.test(d.cover) ? d.cover : "", // the scene its author picked (js/art.js), or ""
       sender: origin ? d.authorName : "",
+      series: inSeries ? d.series.trim().slice(0, 80) : "", part: inSeries ? d.part : 0,
+      tags: known(d.tags, TAGS), warns: known(d.warns, WARNS),
       ru: { title: d.title, author: origin || d.authorName, text: d.summary, body: paragraphs }
     };
   }
@@ -653,14 +661,44 @@
   }
   // The author's own reading, approved by a moderator (js/voice.js), is told on the cover.
   var HEADPHONES = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17v-5a8 8 0 0 1 16 0v5"/><path d="M4 14h3v6H6a2 2 0 0 1-2-2zM20 14h-3v6h1a2 2 0 0 0 2-2z"/></svg>';
+  // Finished in this browser. The build does not know it, so card() in tools/build-pages.mjs has no such badge.
+  function readBadge(story) {
+    return hasRead(story.key) ? '<span class="read-badge">' + esc(t("shelf.read")) + "</span>" : "";
+  }
   function voiceBadge(story) {
     return story.voice ? '<span class="card-voice">' + HEADPHONES + esc(t("voice.card")) + "</span>" : "";
   }
   function cardHTML(story) {
     return '<a class="card" href="' + storyHref(story) + '">' +
       '<div class="card-art">' + (ART ? ART.cover(story.genre, story.seed, 400, 220, story.cover) : "") + voiceBadge(story) + "</div>" +
-      '<div class="card-body"><span class="card-tags"><span class="genre g-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</span>" + langBadge(story) + aiBadge(story) + "</span>" +
+      '<div class="card-body"><span class="card-tags"><span class="genre g-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</span>" + langBadge(story) + aiBadge(story) + readBadge(story) + "</span>" + seriesLine(story) +
       "<h3" + langAttrs(story) + ">" + esc(field(story, "title")) + "</h3><p" + langAttrs(story) + ">" + esc(field(story, "text")) + "</p>" + metaHTML(story) + "</div></a>";
+  }
+  /* A series ("Part 2 of 5"): one author's stories with the same series name, by part number. */
+  function seriesOf(story) {
+    if (!story.series) return [];
+    var name = normalize(story.series);
+    return STORIES.filter(function (s) { return s.tale && s.uid === story.uid && s.series && normalize(s.series) === name; })
+      .sort(function (a, b) { return a.part - b.part || (a.time || 0) - (b.time || 0); });
+  }
+  function seriesLine(story) { // on a card; the same in card(), tools/build-pages.mjs
+    return story.series ? '<span class="card-series"><bdi' + langAttrs(story) + ">" + esc(story.series) + "</bdi> · " + esc(t("series.part", { n: story.part })) + "</span>" : "";
+  }
+  // Over the text; the same in seriesHTML(), tools/build-pages.mjs
+  function seriesHTML(story, parts) {
+    var head = esc(t("series.label")) + " <b><bdi" + langAttrs(story) + ">" + esc(story.series) + "</bdi></b> · " +
+      esc(parts.length > 1 ? t("series.partOf", { n: story.part, total: parts[parts.length - 1].part }) : t("series.part", { n: story.part }));
+    if (parts.length < 2) return "<p>" + head + "</p>";
+    return "<details><summary>" + head + "</summary><ol>" + parts.map(function (s) {
+      var title = langAttrs(s) + ">" + esc(field(s, "title"));
+      return '<li value="' + s.part + '">' + (s.key === story.key ? '<b aria-current="page"' + title + "</b>" : '<a href="' + storyHref(s) + '"' + title + "</a>") + "</li>";
+    }).join("") + "</ol></details>";
+  }
+  function tagsHTML(story) {
+    return (story.tags || []).map(function (x) { return '<a class="tag" href="stories.html#tag-' + x + '">' + esc(t("tag." + x)) + "</a>"; }).join("");
+  }
+  function warnsHTML(list) {
+    return "<b>" + esc(t("warn.label")) + "</b> " + esc(list.map(function (x) { return t("warn." + x); }).join(", ")) + ".";
   }
   function newestFirst(a, b) { return localDate(b.date) - localDate(a.date) || (b.time || 0) - (a.time || 0); }
 
@@ -701,6 +739,28 @@
     var keys = Object.keys(all).sort(function (a, b) { return all[b].at - all[a].at; });
     keys.slice(60).forEach(function (k) { delete all[k]; }); // the 60 most recent are enough
     try { localStorage.setItem(READING_KEY, JSON.stringify(all)); } catch (e) { /* storage off */ }
+  }
+  /* Stories read to the end: a list of its own, since opening one again starts its place afresh. */
+  var READ_KEY = "jojo-read", readKeys = null;
+  function readList() {
+    if (readKeys) return readKeys;
+    var saved = recall(READ_KEY);
+    try { readKeys = JSON.parse(saved || "[]"); } catch (e) { readKeys = []; }
+    readKeys = Array.isArray(readKeys) ? readKeys.filter(function (k) { return typeof k === "string" && KEY_RE.test(k); }) : [];
+    if (saved === null) { // the first visit since the list exists: what was finished before it
+      var all = readingAll();
+      readKeys = Object.keys(all).filter(function (k) { return KEY_RE.test(k) && all[k] && all[k].p >= 0.95; });
+      store(READ_KEY, JSON.stringify(readKeys));
+    }
+    return readKeys;
+  }
+  function hasRead(key) { return readList().indexOf(key) >= 0; }
+  function markRead(key) {
+    if (hasRead(key)) return;
+    readKeys = null; // another tab may have added to it
+    if (hasRead(key)) return;
+    readKeys = [key].concat(readList()).slice(0, 1000);
+    store(READ_KEY, JSON.stringify(readKeys));
   }
   // started but not finished: what "Continue reading" offers
   function unfinished(r) { return r && r.p >= 0.03 && r.p < 0.95; }
@@ -759,6 +819,43 @@
     document.addEventListener("jojo:data", draw);
   }
 
+  /* A random story ([data-random]): one not read yet, in a language the reader has chosen, if there is any.
+     In the catalog it is one of those shown, so the filters count. */
+  var catalogShown = null;
+  function randomStory() {
+    var pool = catalogShown || STORIES;
+    var mine = pool.filter(function (s) { return !s.tale || s.lang === currentLang; });
+    if (mine.length) pool = mine;
+    var unread = pool.filter(function (s) { return !hasRead(s.key); });
+    if (unread.length) pool = unread;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest("[data-random]")) return;
+    var story = randomStory();
+    if (!story) return;
+    e.preventDefault();
+    location.href = storyHref(story);
+  });
+
+  /* Stories like this one, for the end of it: the same author, place, tags, genre or part of the map,
+     in a language its reader reads; those not read yet come first. The other parts of its series
+     have links of their own. */
+  function relatedTo(story, count) {
+    var lang = story.tale ? story.lang : currentLang;
+    var parts = seriesOf(story), tags = story.tags || [];
+    var region = function (s) { var p = s.place && anyPlace(s.place); return p ? p.region : ""; };
+    return STORIES.map(function (s) {
+      var alike = (story.tale && s.tale && !s.sender && !story.sender && s.uid === story.uid ? 4 : 0) + (s.place && s.place === story.place ? 3 : 0) +
+        (s.genre === story.genre ? 3 : 0) + (region(s) && region(s) === region(story) ? 1 : 0) +
+        Math.min(2, (s.tags || []).filter(function (x) { return tags.indexOf(x) >= 0; }).length);
+      return { story: s, alike: alike, score: alike - (hasRead(s.key) ? 5 : 0) - (!!s.ai !== !!story.ai ? 1 : 0) };
+    }).filter(function (x) {
+      return x.alike > 0 && x.story.key !== story.key && parts.indexOf(x.story) < 0 && (!x.story.tale || x.story.lang === lang);
+    }).sort(function (a, b) { return b.score - a.score || newestFirst(a.story, b.story); })
+      .slice(0, count).map(function (x) { return x.story; });
+  }
+
   /* Catalog: search, genre filter and sorting, kept in the address bar. */
   var SORTS = {
     "new": newestFirst,
@@ -769,10 +866,10 @@
   var GENRES = ["epic", "fairy", "dark", "myth"];
   // Catalog sections: every story, only those written with AI, only those without.
   var SECTIONS = ["all", "ai", "human", "shelf"];
-  // The address keeps the section and the genre: #genre-epic, #ai, #ai-genre-epic, #human…
+  // The address keeps the section, the genre and the tag: #genre-epic, #ai, #ai-genre-epic, #genre-epic-tag-dragons…
   function parseHash(hash) {
-    var m = String(hash).match(/^#(?:(ai|human|shelf)(?:-|$))?(?:genre-(\w+))?$/) || [];
-    return { section: m[1] || "all", genre: GENRES.indexOf(m[2]) >= 0 ? m[2] : "all" };
+    var m = String(hash).match(/^#(?:(ai|human|shelf)(?:-|$))?(?:genre-([a-z]+)(?:-|$))?(?:tag-([a-z]+))?$/) || [];
+    return { section: m[1] || "all", genre: GENRES.indexOf(m[2]) >= 0 ? m[2] : "all", tag: TAGS.indexOf(m[3]) >= 0 ? m[3] : "all" };
   }
   function inSection(story, section) {
     if (section === "shelf") return shelfHas(story.key);
@@ -793,6 +890,9 @@
     var line = document.querySelector("[data-results]");
     var empty = document.querySelector("[data-empty]");
     var langSel = document.querySelector("#story-lang");
+    var hideRead = document.querySelector("#hide-read");
+    var tagSel = document.querySelector("#story-tag");
+    var emptyTitle = empty.querySelector("h3"), emptyText = empty.querySelector("p");
 
     // The genre lives in the address (#genre-epic); a search typed on the home
     // page arrives through sessionStorage, the chosen sort is kept there too.
@@ -805,6 +905,7 @@
       sessionStorage.removeItem("jojo-q");
       savedSort = sessionStorage.getItem("jojo-sort");
       savedLang = sessionStorage.getItem("jojo-text-lang");
+      if (hideRead) hideRead.checked = sessionStorage.getItem("jojo-hide-read") === "1";
     } catch (e) { /* storage unavailable */ }
     var genre0 = hashGenre || params.get("genre");
     var sort0 = params.get("sort") || savedSort;
@@ -813,6 +914,7 @@
       genre: GENRES.indexOf(genre0) >= 0 ? genre0 : "all",
       sort: SORTS[sort0] ? sort0 : "new",
       section: fromHash.section,
+      tag: fromHash.tag,
       lang: LANGS.indexOf(savedLang) >= 0 ? savedLang : "all"
     };
     input.value = state.q;
@@ -821,7 +923,8 @@
 
     function matches(story, q) {
       if (!q) return true;
-      var hay = normalize([field(story, "title"), field(story, "author"), field(story, "text"), t("genre." + story.genre)].join(" "));
+      var hay = normalize([field(story, "title"), field(story, "author"), field(story, "text"), t("genre." + story.genre), story.series || ""]
+        .concat((story.tags || []).map(function (x) { return t("tag." + x); })).join(" "));
       return q.split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0; });
     }
 
@@ -829,8 +932,10 @@
       try {
         sessionStorage.setItem("jojo-sort", state.sort);
         sessionStorage.setItem("jojo-text-lang", state.lang);
+        if (hideRead) sessionStorage.setItem("jojo-hide-read", hideRead.checked ? "1" : "");
       } catch (e) { /* storage unavailable */ }
-      var parts = (state.section !== "all" ? [state.section] : []).concat(state.genre !== "all" ? ["genre-" + state.genre] : []);
+      var parts = (state.section !== "all" ? [state.section] : []).concat(state.genre !== "all" ? ["genre-" + state.genre] : [])
+        .concat(state.tag !== "all" ? ["tag-" + state.tag] : []);
       var target = location.pathname + langQuery() + (parts.length ? "#" + parts.join("-") : "");
       try { history.replaceState(null, "", target); } catch (e) { /* sandboxed frame */ }
     }
@@ -839,6 +944,26 @@
       var q = normalize(state.q);
       // Classics are written in every language, so they pass any language filter.
       var searched = STORIES.filter(function (s) { return matches(s, q) && (state.lang === "all" || !s.tale || s.lang === state.lang); });
+      if (tagSel) {
+        // only the tags that some story has
+        var has = function (s, x) { return (s.tags || []).indexOf(x) >= 0; };
+        var used = TAGS.filter(function (x) { return x === state.tag || STORIES.some(function (s) { return has(s, x); }); });
+        tagSel.closest("label").hidden = !used.length;
+        tagSel.innerHTML = '<option value="all">' + esc(t("stories.tagAll")) + "</option>" + used.map(function (x) {
+          return '<option value="' + x + '">' + esc(t("tag." + x)) + "</option>";
+        }).join("");
+        tagSel.value = state.tag;
+        if (state.tag !== "all") searched = searched.filter(function (s) { return has(s, state.tag); });
+      }
+      // "Hide the read ones" is offered once there is something to hide
+      var readCount = STORIES.filter(function (s) { return hasRead(s.key); }).length, hidden = 0;
+      if (hideRead) {
+        hideRead.closest("label").hidden = !readCount;
+        if (readCount && hideRead.checked) {
+          hidden = searched.filter(function (s) { return hasRead(s.key) && inSection(s, state.section) && (state.genre === "all" || s.genre === state.genre); }).length;
+          searched = searched.filter(function (s) { return !hasRead(s.key); });
+        }
+      }
       var found = searched.filter(function (s) { return inSection(s, state.section); });
 
       if (sectionsBox) {
@@ -866,9 +991,14 @@
 
       grid.innerHTML = shown.map(cardHTML).join("");
       grid.hidden = shown.length === 0;
+      catalogShown = shown;
       empty.hidden = shown.length !== 0;
+      emptyTitle.textContent = t(hidden ? "stories.allReadTitle" : "stories.emptyTitle");
+      emptyText.textContent = t(hidden ? "stories.allReadText" : "stories.emptyText");
+      document.querySelector("button[data-random]").hidden = shown.length < 2;
       line.innerHTML = "<strong>" + esc(countText(shown.length)) + "</strong>" +
-        (state.q ? " <span>" + esc(t("stories.forQuery", { q: state.q })) + "</span>" : "");
+        (state.q ? " <span>" + esc(t("stories.forQuery", { q: state.q })) + "</span>" : "") +
+        (hidden ? " <span>· " + esc(t("stories.hiddenRead", { n: hidden })) + "</span>" : "");
       clear.hidden = !state.q;
       syncUrl();
     }
@@ -878,6 +1008,8 @@
     clear.addEventListener("click", function () { input.value = ""; state.q = ""; draw(); input.focus(); });
     sortSel.addEventListener("change", function () { state.sort = sortSel.value; draw(); });
     if (langSel) langSel.addEventListener("change", function () { state.lang = langSel.value; draw(); });
+    if (hideRead) hideRead.addEventListener("change", draw);
+    if (tagSel) tagSel.addEventListener("change", function () { state.tag = tagSel.value; draw(); });
     if (sectionsBox) sectionsBox.addEventListener("click", function (e) {
       var tab = e.target.closest(".section-tab");
       if (!tab) return;
@@ -892,9 +1024,10 @@
     });
     document.querySelectorAll("[data-reset]").forEach(function (b) {
       b.addEventListener("click", function () {
-        state = { q: "", genre: "all", sort: state.sort, lang: "all", section: "all" };
+        state = { q: "", genre: "all", sort: state.sort, lang: "all", section: "all", tag: "all" };
         input.value = "";
         if (langSel) langSel.value = "all";
+        if (hideRead) hideRead.checked = false;
         draw();
       });
     });
@@ -902,6 +1035,7 @@
       var h = parseHash(location.hash);
       state.genre = h.genre;
       state.section = h.section;
+      state.tag = h.tag;
       draw();
     });
     document.addEventListener("jojo:lang", draw);
@@ -919,7 +1053,7 @@
     var notFound = document.querySelector("[data-not-found]");
     var loading = document.querySelector("[data-loading]");
     var cover = document.querySelector("[data-cover]");
-    var story = null, prev = null, next = null, coverKey = "";
+    var story = null, prev = null, next = null, parts = [], coverKey = "";
 
     function currentKey() {
       var m = location.hash.match(/^#((?:story|tale)-[A-Za-z0-9]+)$/);
@@ -966,6 +1100,11 @@
       }
       prev = order[(index - 1 + order.length) % order.length];
       next = order[(index + 1) % order.length];
+      // a part of a series leads to its neighbours first
+      parts = seriesOf(story);
+      var at = parts.indexOf(story);
+      prev = parts[at - 1] || prev;
+      next = parts[at + 1] || next;
       drawCover(story.key, story.genre, story.seed, story.cover || "");
       // community.js shows the comments of the thread named here
       var thread = document.querySelector("#thread");
@@ -1001,6 +1140,12 @@
     var size = SIZES.indexOf(+recall(FONT_KEY));
     if (size < 0) size = 3;
 
+    function fillBox(selector, html) {
+      var el = box.querySelector(selector), open = el.querySelector("details[open]");
+      el.hidden = !html;
+      el.innerHTML = html;
+      if (open && el.querySelector("details")) el.querySelector("details").open = true; // drawn again when the data comes
+    }
     function draw() {
       if (!story) return;
       document.title = field(story, "title") + " — JoJo ING";
@@ -1047,9 +1192,18 @@
         drawToc(rendered.chapters);
       }
       drawShare();
+      fillBox("[data-series]", story.series ? seriesHTML(story, parts) : "");
+      fillBox("[data-warns]", (story.warns || []).length ? warnsHTML(story.warns) : "");
+      fillBox("[data-tags]", tagsHTML(story));
+      var following = parts[parts.indexOf(story) + 1];
+      fillBox("[data-next-part]", following ? '<a class="btn btn-primary" href="' + storyHref(following) + '">' + esc(t("series.next", { n: following.part })) +
+        " <bdi" + langAttrs(following) + ">" + esc(field(following, "title")) + "</bdi></a>" : "");
+      var related = box.querySelector("[data-related]"), alike = relatedTo(story, 3);
+      related.hidden = !alike.length;
+      related.querySelector("[data-related-list]").innerHTML = alike.map(cardHTML).join("");
       box.querySelector("[data-pager]").innerHTML =
-        '<a class="prev" href="' + storyHref(prev) + '"><span class="dir">' + esc(t("reader.prev")) + '</span><span class="t"' + langAttrs(prev) + ">" + esc(field(prev, "title")) + "</span></a>" +
-        '<a class="next" href="' + storyHref(next) + '"><span class="dir">' + esc(t("reader.next")) + '</span><span class="t"' + langAttrs(next) + ">" + esc(field(next, "title")) + "</span></a>";
+        '<a class="prev" href="' + storyHref(prev) + '"><span class="dir">' + esc(t(parts.indexOf(prev) >= 0 ? "series.prevPart" : "reader.prev")) + '</span><span class="t"' + langAttrs(prev) + ">" + esc(field(prev, "title")) + "</span></a>" +
+        '<a class="next" href="' + storyHref(next) + '"><span class="dir">' + esc(t(parts.indexOf(next) >= 0 ? "series.nextPart" : "reader.next")) + '</span><span class="t"' + langAttrs(next) + ">" + esc(field(next, "title")) + "</span></a>";
     }
 
     var sizeVal = box.querySelector("[data-size]");
@@ -1132,23 +1286,37 @@
     stampNote.className = "stamp-got";
     stampNote.hidden = true;
     box.querySelector("[data-text]").insertAdjacentElement("afterend", stampNote);
-    var storyEnd = box.querySelector("[data-pager]");
-    if (storyEnd && "IntersectionObserver" in window) {
-      new IntersectionObserver(function (entries) {
+    var storyEnds = box.querySelectorAll(".story-end, [data-pager]");
+    if ("IntersectionObserver" in window) {
+      var endSeen = new IntersectionObserver(function (entries) {
         if (!story || !entries.some(function (e) { return e.isIntersecting; })) return;
         var place = placeById(story.place);
         if (!place || !addStamp(place.id)) return;
         stampNote.innerHTML = esc(t("map.stampGot", { place: placeName(place) })) + ' <a href="map.html#passport">' + esc(t("map.openPassport")) + "</a>";
         stampNote.setAttribute("data-key", story.key);
         stampNote.hidden = false;
-      }).observe(storyEnd);
+      });
+      storyEnds.forEach(function (el) { endSeen.observe(el); });
     }
 
     var bar = document.querySelector(".progress span");
     var text = box.querySelector("[data-text]");
     var resume = box.querySelector("[data-resume]");
     var saveTimer = 0, resumeKey = "";
+    // "Read" is a story whose end was reached by reading: a jump to the comments right after opening
+    // it does not count, coming back to finish the second half does.
+    var visit = { key: "", at: 0, from: 0 };
+    function startVisit() {
+      if (!story || visit.key === story.key) return;
+      var r = readingOf(story.key);
+      visit = { key: story.key, at: Date.now(), from: r ? r.p : 0 };
+    }
+    function finished(key, done) {
+      return done >= 0.95 && story && story.key === key && visit.key === key &&
+        ((visit.from >= 0.5 && visit.from < 0.95) || Date.now() - visit.at >= Math.min(60, story.minutes * 6) * 1000);
+    }
     function progress() {
+      startVisit();
       var rect = text.getBoundingClientRect();
       var total = rect.height - window.innerHeight * 0.6;
       var done = total > 0 ? (window.innerHeight * 0.4 - rect.top) / total : (rect.top < window.innerHeight ? 1 : 0);
@@ -1161,6 +1329,7 @@
         saveTimer = setTimeout(function () {
           var old = readingOf(key);
           if (!old || done > old.p || old.p >= 0.95 || Date.now() - old.at > 6e4) saveReading(key, done);
+          if (finished(key, done)) markRead(key);
         }, 400);
         if (resume && !resume.hidden && resumeKey === key && done > 0.02) resume.hidden = true;
       }
@@ -1956,6 +2125,11 @@
       var mine = rawStamps(), more = (list || []).filter(function (id) { return PLACE_ID.test(id) && mine.indexOf(id) < 0; });
       if (more.length) saveStamps(mine.concat(more));
     },
+    /* the tags and content warnings a story may have; their line over the text */
+    tags: TAGS,
+    warns: WARNS,
+    warnsHTML: warnsHTML,
+    sameName: function (a, b) { return normalize(a) === normalize(b); },
     clubName: function (id) { return t("club." + id + ".name"); },
     /* community.js: bookmarks of a signed-in reader (shelf/{uid}) */
     shelf: {
