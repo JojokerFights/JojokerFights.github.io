@@ -44,6 +44,9 @@
   в `SCENES` (`js/art.js`) и имя картинки в `images/covers/`. Сцены не переставлять, новые добавлять
   в конец и тогда же править проверку в `firestore.rules`, `js/main.js`, `js/submit.js`,
   `tools/build-pages.mjs` и названия `cover.*` в переводах.
+- Метки и предупреждения: `TAGS` и `WARNS` в `js/main.js`, повторены в `firestore.rules` (`validLabels`) и
+  `tools/build-pages.mjs`, названия `tag.*` и `warn.*` в переводах. Цикл не хранится отдельно: это истории одного
+  автора с одинаковым `series`, номер в `part`. Вид блока цикла (`seriesHTML`) есть и в `js/main.js`, и в сборке.
 - Команда: роли `owner`, `deputy`, `moderator` в `admins/` и `roles/team`. Кто о ком решает, считает `canModerate`
   и в `firestore.rules`, и в `js/community.js`; сроки блокировок там же (`BAN_TERMS`). Каждое решение пишется одним
   батчем с записью в журнал (`taleLog`, `teamLog`, `sanctionLog`), ключ записи (`stampKey` в JS, `logKey` в правилах)

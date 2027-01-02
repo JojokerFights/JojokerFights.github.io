@@ -155,6 +155,20 @@ function translateChrome(html, lang) {
   });
 }
 
+/* ---------- Series, tags and content warnings: the same as in js/main.js ---------- */
+const TAGS = ["dragons", "magic", "monsters", "ghosts", "gods", "beasts", "heroes", "battle", "road", "mystery", "love", "humor", "wisdom", "winter"];
+const WARNS = ["violence", "horror", "death", "abuse", "selfharm"];
+const known = (list, all) => (Array.isArray(list) ? all.filter((x) => list.includes(x)) : []);
+const sameName = (v) => String(v).toLowerCase().replace(/ё/g, "е").trim();
+const titleAttrs = (s) => (s.tale ? ' lang="' + s.lang + '" dir="' + (s.lang === "he" ? "rtl" : "ltr") + '"' : "");
+function seriesHTML(s, ui) {
+  const head = esc(word(ui, "series.label")) + " <b><bdi" + titleAttrs(s) + ">" + esc(s.series) + "</bdi></b> · " +
+    esc(s.parts.length > 1 ? word(ui, "series.partOf", { n: s.part, total: s.parts[s.parts.length - 1].part }) : word(ui, "series.part", { n: s.part }));
+  if (s.parts.length < 2) return "<p>" + head + "</p>";
+  return "<details><summary>" + head + "</summary><ol>" + s.parts.map((x) => '<li value="' + x.part + '">' +
+    (x === s ? '<b aria-current="page"' + titleAttrs(x) + ">" + esc(x.title) + "</b>" : '<a href="' + x.file + '"' + titleAttrs(x) + ">" + esc(x.title) + "</a>") + "</li>").join("") + "</ol></details>";
+}
+
 /* ---------- One page ---------- */
 // s: { key, file, lang, pageLang (classics only), title, author, summary, paragraphs, genre, date (ms),
 //      updated (ms), words, image, source, alternates: {lang: file}, tale, ai, authorUrl }
@@ -201,6 +215,8 @@ function page(s) {
   };
   if (s.updated) ld.dateModified = new Date(s.updated).toISOString().slice(0, 10);
   if (s.ai) ld.creativeWorkStatus = "AI-assisted";
+  if (s.tags.length) ld.keywords = s.tags.map((x) => word(s.lang, "tag." + x)).join(", ");
+  if (s.series) { ld.isPartOf = { "@type": "CreativeWorkSeries", name: s.series }; ld.position = s.part; }
   const json = JSON.stringify(ld).replace(/</g, "\\u003c");
   html = html.replace('<link rel="icon"', '<script type="application/ld+json">' + json + "</script>\n  <link rel=\"icon\"");
 
@@ -221,10 +237,19 @@ function page(s) {
   html = html.replace('<div class="story-text" data-text></div>', '<div class="story-text" data-text' + (s.tale ? attrs : "") + ">" + text.html + "</div>");
   if (s.source) html = html.replace('<div class="source" data-source hidden></div>', '<div class="source" data-source><p class="source-line">' +
     (s.tale ? "<span" + attrs + ">" + esc(s.source) + "</span>" : esc(s.source)) + "</p></div>");
-  // links to the stories before and after it, in the order of readingOrder in js/main.js
+  const put = (attr, inner) => { if (inner) html = html.replace(new RegExp("(<(\\w+) [^>]*" + attr + ")(?: hidden)?([^>]*>)(</\\2>)"), (_, open, tag, rest, close) => open + rest + inner + close); };
+  put("data-series", s.series ? seriesHTML(s, ui) : "");
+  put("data-warns", s.warns.length ? "<b>" + esc(word(ui, "warn.label")) + "</b> " + esc(s.warns.map((x) => word(ui, "warn." + x)).join(", ")) + "." : "");
+  put("data-tags", s.tags.map((x) => '<a class="tag" href="stories.html#tag-' + x + '">' + esc(word(ui, "tag." + x)) + "</a>").join(""));
+  const at = s.series ? s.parts.indexOf(s) : 0, partBefore = s.series && s.parts[at - 1], partAfter = s.series && s.parts[at + 1];
+  put("data-next-part", partAfter ? '<a class="btn btn-primary" href="' + partAfter.file + '">' + esc(word(ui, "series.next", { n: partAfter.part })) +
+    " <bdi" + titleAttrs(partAfter) + ">" + esc(partAfter.title) + "</bdi></a>" : "");
+  // links to the stories before and after it, in the order of readingOrder in js/main.js; a part of a series leads to its neighbours
   const link = (n, cls, key) => '<a class="' + cls + '" href="' + n.file + '"><span class="dir">' + esc(word(ui, key)) + '</span><span class="t"' +
     (n.tale ? ' lang="' + n.lang + '" dir="' + dir(n.lang) + '"' : "") + ">" + esc(n.title) + "</span></a>";
-  html = html.replace(/(<nav class="pager" data-pager[^>]*>)(<\/nav>)/, (_, open, close) => open + link(s.prev, "prev", "reader.prev") + link(s.next, "next", "reader.next") + close);
+  html = html.replace(/(<nav class="pager" data-pager[^>]*>)(<\/nav>)/, (_, open, close) => open +
+    (partBefore ? link(partBefore, "prev", "series.prevPart") : link(s.prev, "prev", "reader.prev")) +
+    (partAfter ? link(partAfter, "next", "series.nextPart") : link(s.next, "next", "reader.next")) + close);
   return html;
 }
 
@@ -241,7 +266,8 @@ for (const st of STORIES) {
       key: "story-" + st.id, file: classicFile(st, lang), lang, pageLang: lang, title: own.title, author: own.author, summary: own.text,
       paragraphs: body, genre: st.genre, date: Date.parse(st.date + "T12:00:00Z"), words: storyWords(body.join("\n")),
       image: fs.existsSync(path.join(SITE, cover)) ? cover : "images/og.jpg",
-      seed: st.id, source: own.source || "", minutes: st.minutes, alternates
+      seed: st.id, source: own.source || "", minutes: st.minutes, alternates,
+      tags: known(st.tags, TAGS), warns: known(st.warns, WARNS)
     });
   }
 }
@@ -329,6 +355,8 @@ if (!process.argv.includes("--no-tales")) {
         key: "tale-" + d.id, file: "tale-" + d.id + ".html", lang, tale: true, title: d.title, author: origin || d.authorName || "", sender: origin ? d.authorName || "" : "",
         summary: d.summary || "", paragraphs: d.body.replace(/\r\n?/g, "\n").split("\n"), genre: d.genre, date: d.publishedAt || Date.now(),
         updated: d.updatedAt, words: storyWords(d.body), image: taleImage(d.genre, d.id, coverPick(d)), seed: taleSeed(d.id), cover: coverPick(d), ai: d.ai === true, voice: d.voice,
+        tags: known(d.tags, TAGS), warns: known(d.warns, WARNS), uid: d.uid,
+        ...(typeof d.series === "string" && d.series.trim() && Number.isInteger(d.part) ? { series: d.series.trim().slice(0, 80), part: d.part } : {}),
         authorUrl: /^[A-Za-z0-9]{1,128}$/.test(d.uid || "") ? ORIGIN + "profile.html#" + d.uid : "",
         source: SOURCE_KEYS.includes(d.sourceType) ? word("ru", "src.label") + " " + word("ru", "src." + d.sourceType) + (d.sourceNote ? ". " + d.sourceNote : "") : ""
       });
@@ -341,6 +369,9 @@ if (!process.argv.includes("--no-tales")) {
 }
 
 /* ---------- Write the pages and the sitemap ---------- */
+for (const p of pages.filter((x) => x.series)) {
+  p.parts = pages.filter((x) => x.series && x.uid === p.uid && sameName(x.series) === sameName(p.series)).sort((a, b) => a.part - b.part || a.date - b.date);
+}
 for (const lang of LANGS) {
   // a classic leads to classics in its language, a reader's story (Russian page words) to the Russian ones
   const order = pages.filter((p) => p.tale || p.pageLang === lang)
@@ -389,6 +420,7 @@ function card(s) {
   const ai = s.ai ? '<span class="ai-badge">' + esc(word("ru", "ai.badge")) + "</span>" : "";
   return '<a class="card" href="' + s.file + '"><div class="card-art">' + ART.cover(s.genre, s.seed, 400, 220, s.cover) + voice + "</div>" +
     '<div class="card-body"><span class="card-tags"><span class="genre g-' + s.genre + '">' + esc(word("ru", "genre." + s.genre)) + "</span>" + badge + ai + "</span>" +
+    (s.series ? '<span class="card-series"><bdi' + attrs + ">" + esc(s.series) + "</bdi> · " + esc(word("ru", "series.part", { n: s.part })) + "</span>" : "") +
     "<h3" + attrs + ">" + esc(s.title) + "</h3><p" + attrs + ">" + esc(s.summary) + "</p>" +
     '<div class="meta"><span class="author">' + esc(s.author) + "</span><span>" + esc(word("ru", "meta.min", { n: s.minutes || Math.max(1, Math.round(s.words / 180)) })) + "</span></div></div></a>";
 }

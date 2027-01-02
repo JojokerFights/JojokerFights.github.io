@@ -6,7 +6,7 @@ rules_version = '2';
 // Collections
 //   names/{key}         uid: who uses a name (the key ignores case), so no two readers share one
 //   users/{uid}         public profile: name, avatar, photoURL, dmFollowsOnly (private messages only
-//                       from followed authors), showStamps (the passport on the
+//                       from followed authors), about (a few lines about oneself), showStamps (the passport on the
 //                       profile page, off unless the reader turns it on); lastCommentAt and lastSubmitAt for
 //                       the rate limits; sends + sendsFrom count story sends in 24 hours
 //   photos/{uid}        the reader's own photo (js/photos.js): id + status: 'wait' for a moderator, 'ok',
@@ -19,6 +19,7 @@ rules_version = '2';
 //   voiceSends/{taleId} the reading its author sent last: 'wait' for a moderator, 'ok', 'no' (not accepted)
 //                       or 'off' (taken down), with a reason (a code); the author and the team read it
 //   photoReports/{target_uid}  a reader's report on someone's profile photo
+//   aboutReports/{target_uid}  a reader's report on someone's "about me" (users/{uid}.about), with its text
 //   comments/{id}       thread ("story-3", "project" or a club, "club-epic"), parent (null or a top-level comment id),
 //                       author copy (uid, name, avatar, photoURL), text, likedBy[], hidden, deleted
 //   stories/{storyId}   likes: the story's like count, read by everyone
@@ -253,7 +254,23 @@ service cloud.firestore {
         // where the story happens on the world map, or '' (stories from before the map have none)
         && (d.get('place', '') == '' || d.get('place', '') in placeIds())
         // the cover its author picked, "<genre>-<scene><sky>" (js/art.js); without one the site picks
-        && (!('cover' in d) || (d.cover is string && d.cover.matches('^(epic|fairy|dark|myth)-[0-4][0-2]$')));
+        && (!('cover' in d) || (d.cover is string && d.cover.matches('^(epic|fairy|dark|myth)-[0-4][0-2]$')))
+        && validSeries(d) && validLabels(d);
+    }
+    // A part of its author's series: both fields or none. Parts belong together by author and name.
+    function validSeries(d) {
+      return (!('series' in d) && !('part' in d))
+        || (d.series is string && d.series.trim() == d.series && d.series.size() >= 2 && d.series.size() <= 80
+          && d.part is int && d.part >= 1 && d.part <= 99);
+    }
+    // What the story is about and what to warn the reader of: TAGS and WARNS in js/main.js.
+    // (Long lists are written as one split string: every item of a [...] counts towards the
+    // 1000 expressions a request may take, and a team's correction came close to that.)
+    function validLabels(d) {
+      return (!('tags' in d) || (d.tags is list && d.tags.size() >= 1 && d.tags.size() <= 5 && d.tags.toSet().size() == d.tags.size()
+          && d.tags.hasOnly('dragons magic monsters ghosts gods beasts heroes battle road mystery love humor wisdom winter'.split(' '))))
+        && (!('warns' in d) || (d.warns is list && d.warns.size() >= 1 && d.warns.size() <= 5 && d.warns.toSet().size() == d.warns.size()
+          && d.warns.hasOnly('violence horror death abuse selfharm'.split(' '))));
     }
 
     // A like list may change only by the signed-in reader adding or removing themselves.
@@ -286,8 +303,10 @@ service cloud.firestore {
         && (!('lastSubmitAt' in request.resource.data) || request.resource.data.lastSubmitAt == request.time)
         && (!('lastTopicAt' in request.resource.data) || request.resource.data.lastTopicAt == request.time);
       allow update: if signedIn() && me() == uid
-        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt', 'lastTopicAt', 'lastDmAt', 'lastChatAt', 'sends', 'sendsFrom', 'showStamps', 'dmFollowsOnly', 'nameOff'])
+        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt', 'lastTopicAt', 'lastDmAt', 'lastChatAt', 'sends', 'sendsFrom', 'showStamps', 'dmFollowsOnly', 'nameOff', 'about', 'aboutOff'])
         && (!('nameOff' in changed()) || !('nameOff' in request.resource.data))
+        && (!('aboutOff' in changed()) || !('aboutOff' in request.resource.data))
+        && (!('about' in changed()) || !('about' in request.resource.data) || validAbout(request.resource.data.about))
         && request.resource.data.get('showStamps', false) is bool
         && request.resource.data.get('dmFollowsOnly', false) is bool
         && (!changed().hasAny(['sends', 'sendsFrom']) || sendCounted(resource.data, request.resource.data))
@@ -311,9 +330,17 @@ service cloud.firestore {
         && request.resource.data.name.matches('^(Читатель|Reader|קורא|Читач) [0-9]{4,6}$')
         && nameHeldBy(request.resource.data.name, uid)
         && teamLogged(request.resource.data.nameOff, 'name', uid);
+      // The team clears an "about me" that breaks the rules. aboutOff (the log entry's id) tells
+      // the reader and goes when they write a new one.
+      allow update: if canModerate(uid) && changed().hasOnly(['about', 'aboutOff']) && 'about' in resource.data
+        && !('about' in request.resource.data) && teamLogged(request.resource.data.aboutOff, 'about', uid);
       // The pace limits live in the profile, so it may go only once they are over:
       // otherwise deleting and creating it again would start them afresh.
       allow delete: if signedIn() && me() == uid && pacesOver(resource.data);
+    }
+    // A few lines about oneself on the profile page, shown to everyone at once; links as in comments.
+    function validAbout(a) {
+      return verified() && !banned() && !muted() && a is string && a.trim().size() >= 1 && a.size() <= 300 && linksOk(a);
     }
     function photoDecided(uid, d, p) {
       return p.at == request.time && p.by == me()
@@ -972,7 +999,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['action', 'target', 'uid', 'name', 'note', 'by', 'byName', 'at'])
         && request.resource.data.keys().hasAll(['action', 'target', 'uid', 'name', 'note', 'by', 'byName', 'at'])
         && request.resource.data.action in ['hide', 'unhide', 'topichide', 'topicshow', 'lock', 'unlock', 'topicdel',
-          'photook', 'photono', 'photooff', 'voiceok', 'voiceno', 'voiceoff', 'dmdel', 'name']
+          'photook', 'photono', 'photooff', 'voiceok', 'voiceno', 'voiceoff', 'dmdel', 'name', 'about']
         && request.resource.data.target is string && request.resource.data.target.size() <= 128
         && request.resource.data.uid is string && request.resource.data.uid.size() <= 128
         && request.resource.data.name is string && request.resource.data.name.size() <= 120
@@ -1042,6 +1069,25 @@ service cloud.firestore {
       allow delete: if (signedIn() && resource.data.uid == me()) || canModerate(resource.data.target);
     }
 
+    // The same for "about me": the report keeps the text it is about, so that a new one is not taken for it.
+    match /aboutReports/{reportId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow create: if verified() && !banned()
+        && request.resource.data.keys().hasOnly(['target', 'uid', 'text', 'reason', 'note', 'at'])
+        && request.resource.data.keys().hasAll(['target', 'uid', 'text', 'reason', 'note', 'at'])
+        && request.resource.data.uid == me()
+        && request.resource.data.target is string
+        && request.resource.data.target.matches('^[A-Za-z0-9]{1,128}$')
+        && request.resource.data.target != me()
+        && reportId == request.resource.data.target + '_' + me()
+        && request.resource.data.reason in ['spam', 'abuse', 'other']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300
+        && request.resource.data.at == request.time
+        && request.resource.data.text is string
+        && request.resource.data.text == get(userPath(request.resource.data.target)).data.get('about', null);
+      allow delete: if (signedIn() && resource.data.uid == me()) || canModerate(resource.data.target);
+    }
+
     // One report per reader per published story (the id is "<storyId>_<uid>"),
     // never on their own story. Moderators read and dismiss them; the reader
     // sees and may withdraw their own.
@@ -1085,8 +1131,8 @@ service cloud.firestore {
           : (after.sendsFrom == before.sendsFrom && after.sends == before.sends + 1 && after.sends <= 5));
     }
     function validSubmission(d) {
-      return d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'cover', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
-        && d.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly('lang genre title summary body sourceType sourceNote origin ai place cover series part tags warns uid authorName storyId status reason createdAt updatedAt'.split(' '))
+        && d.keys().hasAll('lang genre title summary body sourceType sourceNote uid authorName storyId status reason createdAt updatedAt'.split(' '))
         && validContent(d)
         && d.uid == me() && d.authorName == get(userPath(me())).data.name
         && d.status == 'pending' && d.reason == '' && d.updatedAt == request.time
@@ -1128,15 +1174,13 @@ service cloud.firestore {
     }
     // The same story, field by field (the AI mark aside: it has its own rule).
     function sameContent(a, b) {
-      return a.lang == b.lang && a.genre == b.genre && a.title == b.title && a.summary == b.summary
-        && a.body == b.body && a.sourceType == b.sourceType && a.sourceNote == b.sourceNote
-        && a.get('origin', '') == b.get('origin', '') && a.get('place', '') == b.get('place', '')
-        && a.get('cover', '') == b.get('cover', '');
+      return !a.diff(b).affectedKeys().hasAny('lang genre title summary body sourceType sourceNote origin cover series part tags warns'.split(' '))
+        && a.get('place', '') == b.get('place', '');
     }
     function returned(id, d) {
       let x = get(talePath(id)).data;
       return exists(talePath(id)) && !existsAfter(talePath(id)) && canModerate(x.uid)
-        && d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'cover', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly('lang genre title summary body sourceType sourceNote origin ai place cover series part tags warns uid authorName storyId status reason createdAt updatedAt'.split(' '))
         && sameContent(d, x) && d.get('ai', false) == x.get('ai', false)
         && d.uid == x.uid && d.authorName == x.authorName && d.storyId == null
         && d.status == 'rejected' && d.reason is string && d.reason.trim().size() >= 3 && d.reason.size() <= 500
@@ -1148,8 +1192,8 @@ service cloud.firestore {
       // only the team publishes, never their own, and only a reader's waiting submission (named in
       // "from"), exactly as sent, under its author; the submission goes in the same batch
       allow create, update: if isAdmin() && id.matches('^[A-Za-z0-9]{20}$')
-        && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'cover', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
-        && request.resource.data.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
+        && request.resource.data.keys().hasOnly('lang genre title summary body sourceType sourceNote origin ai place cover series part tags warns uid authorName publishedAt updatedAt from'.split(' '))
+        && request.resource.data.keys().hasAll('lang genre title summary body sourceType sourceNote uid authorName publishedAt updatedAt from'.split(' '))
         && validContent(request.resource.data)
         && request.resource.data.updatedAt == request.time
         && canModerate(request.resource.data.uid) && fromSubmission(id, request.resource.data)
@@ -1162,14 +1206,14 @@ service cloud.firestore {
       // The administrator may change the text, the others only what the card says about it
       allow update: if canModerate(resource.data.uid) && validContent(request.resource.data)
         && changed().hasOnly(isOwner()
-          ? ['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'place', 'cover', 'edit', 'updatedAt']
-          : ['lang', 'genre', 'sourceType', 'sourceNote', 'origin', 'place', 'edit', 'updatedAt'])
+          ? 'lang genre title summary body sourceType sourceNote origin place cover series part tags warns edit updatedAt'.split(' ')
+          : 'lang genre sourceType sourceNote origin place tags warns edit updatedAt'.split(' '))
         && request.resource.data.updatedAt == request.time
         && versionKept(id, request.resource.data.edit)
         && taleLogged(request.resource.data.edit, 'edit', id) && cardListed(id);
       // the author brings back the version before the team's latest correction
       allow update: if signedIn() && resource.data.uid == me() && !banned()
-        && changed().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'place', 'cover', 'edit'])
+        && changed().hasOnly('lang genre title summary body sourceType sourceNote origin place cover series part tags warns edit'.split(' '))
         && resource.data.get('edit', '') != ''
         && sameContent(request.resource.data, get(versionPath(resource.data.edit)).data.old)
         && request.resource.data.edit == get(versionPath(resource.data.edit)).data.prev
@@ -1202,7 +1246,7 @@ service cloud.firestore {
         && request.resource.data.by == me() && request.resource.data.at == request.time
         && request.resource.data.byName == get(userPath(me())).data.name
         && request.resource.data.note is string && request.resource.data.note.trim().size() >= 3 && request.resource.data.note.size() <= 500
-        && request.resource.data.old.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'place', 'cover'])
+        && request.resource.data.old.keys().hasOnly('lang genre title summary body sourceType sourceNote origin place cover series part tags warns'.split(' '))
         && versionOf(request.resource.data, get(talePath(request.resource.data.story)).data)
         && getAfter(talePath(request.resource.data.story)).data.edit == id;
       // it goes with the story or the account
@@ -1291,9 +1335,8 @@ service cloud.firestore {
     }
     // what a catalog entry says about its story
     function entryMatches(e, x) {
-      return e.title == x.title && e.summary == x.summary && e.lang == x.lang && e.genre == x.genre
-        && e.uid == x.uid && e.authorName == x.authorName && e.get('ai', false) == x.get('ai', false)
-        && e.get('place', '') == x.get('place', '') && e.get('cover', '') == x.get('cover', '')
+      return !e.diff(x).affectedKeys().hasAny('title summary lang genre uid authorName cover series part tags warns'.split(' '))
+        && e.get('ai', false) == x.get('ai', false) && e.get('place', '') == x.get('place', '')
         && e.get('origin', '') == (x.sourceType == 'classic' ? x.get('origin', '') : '');
     }
     function aiMarkListed(id) {

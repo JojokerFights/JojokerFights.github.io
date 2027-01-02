@@ -91,6 +91,11 @@
         <div class="sections" data-sections role="group" aria-label="Раздел" data-i18n-attr="aria-label:ai.sectionsLabel"></div>
         <p class="section-note" data-ai-note hidden data-i18n-html="ai.sectionNote">Истории, которые авторы написали с помощью нейросетей. Обсудить промпты и правку таких текстов можно в клубе <a href="club.html#club-ai">«ИИ-мастерская»</a>.</p>
         <div class="chips" data-chips role="group" aria-label="Фильтр по жанру" data-i18n-attr="aria-label:stories.filterLabel"></div>
+        <div class="catalog-tools">
+          <button class="btn btn-quiet btn-sm" type="button" data-random data-i18n="stories.random">Случайная история</button>
+          <label class="tag-filter" hidden><span data-i18n="stories.tagLabel">Метка</span> <select id="story-tag"></select></label>
+          <label class="check" hidden><input type="checkbox" id="hide-read"> <span data-i18n="stories.hideRead">Скрыть прочитанные</span></label>
+        </div>
         <p class="results-line"><span data-results role="status"></span><span data-i18n="stories.notice2">Истории с пометкой «Классика» — классические тексты в общественном достоянии, остальные прислали читатели.</span></p>
         <h2 class="visually-hidden" data-i18n="stories.listTitle">Список историй</h2>
         <div class="cards" data-catalog></div>

@@ -198,6 +198,115 @@ try {
     await shot(guest, "shelf-03-home");
   });
 
+  const toEnd = (page) => page.evaluate(() => document.querySelector("[data-text]").scrollIntoView({ block: "end", behavior: "instant" }));
+  const readKeys = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("jojo-read") || "[]"));
+  await check("a story read to the end is marked as read; jumping to its end is not reading it", async () => {
+    await guest.goto(BASE + "story.html#story-103");
+    await guest.waitForSelector("[data-reader] [data-text] p", { timeout: 15000 });
+    await toEnd(guest);
+    await until(async () => guest.evaluate(() => (JSON.parse(localStorage.getItem("jojo-reading") || "{}")["story-103"] || {}).p >= 0.95), "progress saved");
+    assert(!(await readKeys(guest)).includes("story-103"), "a jump to the end marked the story");
+    // story-102 was left at 40-90%: its reader comes back for the rest
+    await guest.evaluate(() => { const r = JSON.parse(localStorage.getItem("jojo-reading")); r["story-102"].p = 0.7; localStorage.setItem("jojo-reading", JSON.stringify(r)); });
+    await guest.goto(BASE + "rules.html");
+    await guest.goto(BASE + "story.html#story-102");
+    await guest.waitForSelector("[data-resume]:not([hidden])");
+    await toEnd(guest);
+    await until(async () => (await readKeys(guest)).includes("story-102"), "marked as read");
+  });
+  await check("similar stories at the end: no story itself, alike ones only", async () => {
+    await guest.waitForSelector("[data-related]:not([hidden]) .card");
+    const hrefs = await guest.$$eval("[data-related] .card", (a) => a.map((x) => x.getAttribute("href")));
+    assert(hrefs.length >= 1 && hrefs.length <= 3, "cards: " + hrefs.length);
+    assert(!hrefs.includes("story-the-monkeys-paw.html"), "the story itself is listed");
+    await guest.locator("[data-related]").scrollIntoViewIfNeeded();
+    await shot(guest, "set1-related");
+  });
+  await check("the catalog marks read stories, hides them and brings them back", async () => {
+    await guest.goto(BASE + "stories.html");
+    const paw = "[data-catalog] .card[href='story-the-monkeys-paw.html']";
+    await guest.waitForSelector(paw + " .read-badge:text('Прочитано')");
+    assert(await guest.locator("[data-catalog] .read-badge").count() === 1, "one read story");
+    const all = await guest.locator("[data-catalog] .card").count();
+    await guest.check("#hide-read");
+    assert(await guest.locator(paw).count() === 0, "the read story is hidden");
+    assert(await guest.locator("[data-catalog] .card").count() === all - 1, "only it is hidden");
+    await guest.waitForSelector("[data-results]:has-text('скрыто прочитанных: 1')");
+    await guest.reload();
+    await guest.waitForSelector("[data-catalog] .card");
+    assert(await guest.isChecked("#hide-read") && await guest.locator(paw).count() === 0, "kept after a reload");
+    await shot(guest, "set1-catalog");
+    await guest.fill("#story-search", "лапа");
+    await guest.waitForSelector("[data-empty]:not([hidden]) h3:text('Здесь вы всё прочитали')");
+    await guest.click("[data-reset]");
+    await guest.waitForSelector(paw);
+  });
+  await check("a random story follows the catalog's filters and prefers unread ones", async () => {
+    await guest.evaluate(() => localStorage.setItem("jojo-read", JSON.stringify(window.JOJO_STORIES.filter((s) => s.genre === "dark" && s.id !== 105).map((s) => "story-" + s.id))));
+    const left = await guest.evaluate(() => window.JOJO_STORIES.filter((s) => s.genre === "dark" && !JSON.parse(localStorage.getItem("jojo-read")).includes("story-" + s.id)).map((s) => "story-" + s.slug + ".html"));
+    await guest.goto(BASE + "rules.html");
+    await guest.goto(BASE + "stories.html#genre-dark");
+    await guest.waitForSelector("[data-catalog] .card");
+    const dark = await guest.$$eval("[data-catalog] .card", (a) => a.map((x) => x.getAttribute("href")));
+    // (the stories' own pages are written by the build, which this copy of the site has not run)
+    await guest.route(/\/story-[a-z-]+\.html$/, (r) => r.fulfill({ contentType: "text/html", body: "<title>story</title>" }));
+    const expected = left.length ? left : dark;
+    for (let i = 0; i < 4; i++) {
+      await guest.goto(BASE + "stories.html#genre-dark");
+      await guest.waitForSelector("[data-catalog] .card");
+      await guest.click("button[data-random]");
+      await guest.waitForURL(/\/story-[a-z-]+\.html$/);
+      assert(expected.includes(guest.url().split("/").pop()), guest.url() + " is not one of " + expected);
+    }
+    await guest.goto(BASE + "index.html");
+    await guest.click(".hero-links [data-random]");
+    await guest.waitForURL(/\/story-[a-z-]+\.html$/);
+    await guest.unroute(/\/story-[a-z-]+\.html$/);
+    await guest.goto(BASE + "rules.html");
+    await guest.evaluate(() => localStorage.setItem("jojo-read", "[]"));
+  });
+  await check("several drafts: the old one is kept, a new one is started, switched to and deleted", async () => {
+    await guest.evaluate(() => localStorage.setItem("jojo-tale-draft", JSON.stringify({ title: "Старый черновик", body: "Раз два три", lang: "ru", genre: "myth" })));
+    await guest.goto(BASE + "write.html");
+    await guest.waitForSelector("#tale-form:not([hidden]) [data-drafts]:not([hidden])", { timeout: 15000 });
+    assert(await guest.inputValue("#tf-title") === "Старый черновик", "the draft from before is open");
+    assert(await guest.evaluate(() => localStorage.getItem("jojo-tale-draft")) === null, "moved to the new place");
+    assert((await guest.textContent("[data-count]")).includes("слов: 3"), "words are counted");
+    await guest.click("[data-draft-new]");
+    assert(await guest.inputValue("#tf-title") === "" && await guest.inputValue("#tf-body") === "", "a new draft is empty");
+    await guest.fill("#tf-title", "Вторая <b>история</b>");
+    await guest.waitForSelector("[data-draft].is-now b:text('Вторая <b>история</b>')");
+    assert(await guest.locator("[data-draft]").count() === 2, "two drafts");
+    await shot(guest, "set1-drafts");
+    await guest.reload();
+    await guest.waitForSelector("[data-draft].is-now", { timeout: 15000 });
+    assert(await guest.inputValue("#tf-title") === "Вторая <b>история</b>", "the open draft survives a reload");
+    await guest.click("[data-draft]:not(.is-now) [data-draft-open]");
+    assert(await guest.inputValue("#tf-body") === "Раз два три", "back to the first one");
+    guest.once("dialog", (d) => d.accept());
+    await guest.click("[data-draft]:not(.is-now) [data-draft-drop]");
+    await until(async () => await guest.locator("[data-draft]").count() === 1, "deleted");
+    assert(await guest.inputValue("#tf-title") === "Старый черновик", "the open one stays");
+    guest.once("dialog", (d) => d.accept());
+    await guest.click(".is-now [data-draft-drop]");
+    await guest.waitForSelector("[data-drafts]", { state: "hidden" });
+    assert(await guest.inputValue("#tf-title") === "", "the form is empty");
+  });
+  await check("the new parts fit a phone in Hebrew", async () => {
+    const phone = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await phone.addInitScript(() => { localStorage.setItem("jojo-lang", "he"); localStorage.setItem("jojo-read", '["story-102"]'); localStorage.setItem("jojo-draft-abcdef1", JSON.stringify({ at: 1, d: { title: "סיפור", body: "א ב", lang: "he" } })); });
+    for (const [url, sel] of [["story.html#story-101", "[data-related]"], ["stories.html", ".catalog-tools"], ["write.html", "[data-drafts]"], ["index.html", ".hero-links"]]) {
+      if (url === "index.html") await phone.clock.setFixedTime(new Date("2027-01-20T10:00:00Z")); // the New Year card hides the links on a phone
+      await phone.goto(BASE + url);
+      await phone.waitForSelector(sel + ":visible", { timeout: 15000 });
+      await phone.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "start", behavior: "instant" }), sel);
+      await phone.waitForTimeout(300);
+      assert(!(await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), "sideways scroll on " + url);
+      await shot(phone, "set1-he-" + url.split(".")[0]);
+    }
+    await phone.context().close();
+  });
+
   /* ---------- Signed-in readers ---------- */
   const anna = await reader("Анна", "anna@example.com");
   const boris = await reader("Борис", "boris@example.com");
@@ -284,7 +393,7 @@ try {
   await check("the form's buttons type the markup and the preview shows it", async () => {
     await anna.goto(BASE + "write.html");
     await anna.waitForSelector("#tf-body:not([disabled])", { timeout: 15000 });
-    await anna.evaluate(() => localStorage.removeItem("jojo-tale-draft"));
+    await anna.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("jojo-draft-")).forEach((k) => localStorage.removeItem(k)));
     await anna.fill("#tf-body", "");
     await anna.click("[data-fmt=chapter]");
     await anna.keyboard.type("Жили-были старик со старухой.");
@@ -312,6 +421,131 @@ try {
     await anna.locator(".fmt-bar").scrollIntoViewIfNeeded();
     await anna.click(".fmt-help summary");
     await shot(anna, "format-02-form");
+  });
+
+  /* ---------- Series, tags and warnings, "about me" ---------- */
+  const vera = await reader("Вера", "vera@example.com"), veraUid = await uidOf("Вера");
+  const SERIES = "Хроники <b>Анны</b>";
+  let part3 = "";
+  await check("the form offers the author's series and the next part number, and keeps tags and warnings", async () => {
+    const two = new Date(Date.now() - 1200e3);
+    await put("tales/" + TALE, Object.assign(tale("Сказка Анны", first), { series: SERIES, part: 1, tags: ["magic"] }));
+    await put("tales/" + TALE2, Object.assign(tale("Вторая сказка Анны", two), { series: SERIES, part: 2 }));
+    await put("catalog/tales", { last: TALE2, items: { [TALE]: Object.assign(entry("Сказка Анны", first), { series: SERIES, part: 1, tags: ["magic"] }), [TALE2]: Object.assign(entry("Вторая сказка Анны", two), { series: SERIES, part: 2 }) } });
+    await put("admins/" + veraUid, { role: "moderator" });
+    await anna.goto(BASE + "write.html");
+    await anna.waitForSelector("#tf-series-list option", { state: "attached", timeout: 15000 });
+    await anna.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("jojo-draft-")).forEach((k) => localStorage.removeItem(k)));
+    await anna.reload();
+    await anna.waitForSelector("#tf-series-list option", { state: "attached", timeout: 15000 });
+    await anna.fill("#tf-series", SERIES.toLowerCase());
+    await anna.press("#tf-series", "Tab");
+    assert(await anna.inputValue("#tf-part") === "3", "the next part is offered: " + await anna.inputValue("#tf-part"));
+    await anna.fill("#tf-series", SERIES);
+    await anna.fill("#tf-part", "2");
+    await anna.fill("#tf-title", "Третья сказка Анны");
+    await anna.fill("#tf-summary", "Третья часть хроник для проверки цикла.");
+    await anna.fill("#tf-body", "Долго ли, коротко ли шла Анна. ".repeat(20));
+    await anna.check("input[name=sourceType][value=own]", { force: true });
+    await anna.check("input[name=ai][value=no]", { force: true });
+    await anna.check("input[name=rights]");
+    for (const x of ["dragons", "road", "winter", "magic", "love"]) await anna.check(`[data-pick=tags] input[value=${x}]`);
+    assert(await anna.isDisabled("[data-pick=tags] input[value=humor]"), "no sixth tag");
+    await anna.uncheck("[data-pick=tags] input[value=love]");
+    assert(await anna.isEnabled("[data-pick=tags] input[value=humor]"), "room for another tag");
+    await anna.check("[data-pick=warns] input[value=death]");
+    await anna.locator("[data-pick=tags]").scrollIntoViewIfNeeded();
+    await shot(anna, "series-01-form");
+    await anna.click("[data-send]");
+    await anna.waitForSelector("[data-error]:has-text('уже есть часть 2')");
+    await anna.fill("#tf-part", "3");
+    await anna.reload(); // the draft keeps it all
+    await anna.waitForSelector("#tf-series-list option", { state: "attached", timeout: 15000 });
+    assert(await anna.inputValue("#tf-part") === "3" && await anna.isChecked("[data-pick=warns] input[value=death]"), "the draft keeps the part and the warning");
+    await anna.click("[data-preview-open]");
+    await anna.waitForSelector("[data-preview-body] .story-warns:has-text('смерть близких')");
+    await anna.click("[data-send]");
+    await until(async () => (await listDocs("submissions")).length === 1, "submission saved");
+    const sub = (await listDocs("submissions"))[0];
+    part3 = sub.id;
+    assert(sub.series === SERIES && sub.part === "3" && sub.tags.join() === "dragons,magic,road,winter" && sub.warns.join() === "death", JSON.stringify(sub));
+  });
+  await check("published: the list of parts, the way to the next one, tags lead to the catalog, the series name is text", async () => {
+    await vera.goto(BASE + "add.html#queue");
+    await vera.waitForSelector(`[data-queue] [data-sub='${part3}']:has-text('часть 3'):has-text('смерть близких') .tag:text('Драконы')`, { timeout: 15000 });
+    await vera.click(`[data-queue] [data-tale-act=publish][data-id='${part3}']`);
+    await until(async () => { const d = await getDoc("tales/" + part3); return d && d.part.integerValue === "3"; }, "published with its part");
+    await boris.goto(BASE + "story.html#tale-" + TALE);
+    await boris.waitForSelector("[data-series] summary:has-text('часть 1 из 3')", { timeout: 15000 });
+    await boris.click("[data-series] summary");
+    assert(await boris.locator("[data-series] li").count() === 3 && await boris.locator("[data-series] [aria-current=page]:text('Сказка Анны')").count() === 1, "three parts, this one marked");
+    assert(await boris.locator("[data-series] b b").count() === 0 && (await boris.innerText("[data-series] summary")).includes("<b>Анны</b>"), "no HTML from the series name");
+    await shot(boris, "series-02-story");
+    assert((await boris.getAttribute("[data-next-part] a", "href")) === `tale-${TALE2}.html`, "the next part after the text");
+    assert((await boris.innerText("[data-pager] .next .dir")).toLowerCase() === "следующая часть", "and in the pager");
+    assert(await boris.locator("[data-related] .card-series").count() === 0, "the other parts are not among the similar ones");
+    await boris.goto(BASE + "story.html#tale-" + part3);
+    await boris.waitForSelector("[data-warns]:has-text('смерть близких')", { timeout: 15000 });
+    assert(await boris.isHidden("[data-next-part]"), "the last part has no next one");
+    await boris.click("[data-tags] a:text('Драконы')");
+    await boris.waitForSelector(`[data-catalog] .card[href='tale-${part3}.html'] .card-series:has-text('часть 3')`, { timeout: 15000 });
+    assert(await boris.inputValue("#story-tag") === "dragons" && await boris.locator("[data-catalog] .card").count() === 2, "the part and the classic about a dragon");
+    await boris.locator(".catalog-tools").scrollIntoViewIfNeeded();
+    await shot(boris, "series-03-catalog");
+    await boris.selectOption("#story-tag", "all");
+    await until(async () => !boris.url().includes("tag-"), "the address drops the tag");
+  });
+  await check("a moderator corrects the tags, not the series", async () => {
+    await vera.goto(BASE + "write.html#fix-" + part3);
+    await vera.waitForSelector("[data-pick=tags] input[value=dragons]:checked", { timeout: 15000, state: "attached" });
+    assert(await vera.evaluate(() => document.querySelector("#tf-series").readOnly && document.querySelector("#tf-part").readOnly), "the series is read-only");
+    await vera.uncheck("[data-pick=tags] input[value=winter]");
+    await vera.uncheck("[data-pick=warns] input[value=death]");
+    await vera.fill("#tf-fix", "Это не зимняя история");
+    await vera.click("[data-send]");
+    await vera.waitForURL(/story\.html/);
+    const d = await getDoc("tales/" + part3), c = (await getDoc("catalog/tales")).items.mapValue.fields[part3].mapValue.fields;
+    assert(!("warns" in d) && !("warns" in c) && d.tags.arrayValue.values.length === 3 && c.tags.arrayValue.values.length === 3, "corrected in the story and the catalog");
+  });
+  await check("about me: written in the profile, reported, cleared by the team, the reader is told", async () => {
+    await anna.goto(BASE + "profile.html");
+    await anna.click("[data-p=edit]");
+    await anna.fill("#f-about", "Пишу сказки <i>на ночь</i>.\nЧитаю всё подряд.");
+    await anna.click(".modal [data-form=profile] [type=submit]");
+    await anna.waitForSelector(".modal [data-note]:has-text('Сохранено')");
+    await anna.keyboard.press("Escape");
+    await anna.waitForSelector(".profile-about:has-text('<i>на ночь</i>')");
+    await shot(anna, "about-01-profile");
+    await boris.goto(BASE + "profile.html#" + annaUid);
+    await boris.click("[data-act=aboutReport]", { timeout: 15000 });
+    await boris.check(".modal input[value=spam]");
+    await boris.click(".modal [type=submit]");
+    await boris.waitForSelector(".profile-about .photo-reported");
+    await vera.goto(BASE + "add.html#reports");
+    await vera.waitForSelector("#reports .report-item:has-text('Анна'):has-text('Читаю всё подряд')", { timeout: 15000 });
+    vera.once("dialog", (d) => d.accept());
+    await vera.click("#reports [data-act=aboutClear]");
+    await until(async () => !("about" in (await getDoc("users/" + annaUid))) && !(await listDocs("aboutReports")).length, "the text and the report are gone");
+    await vera.waitForSelector("[data-team-log] .log-item:has-text('Пишу сказки')");
+    await anna.reload();
+    await anna.click("[data-p=edit]");
+    await anna.waitForSelector("#f-about-hint:has-text('нарушал правила')");
+    await anna.fill("#f-about", "Пишу сказки.");
+    await anna.click(".modal [data-form=profile] [type=submit]");
+    await until(async () => { const u = await getDoc("users/" + annaUid); return u.about && !u.aboutOff; }, "a new text, no notice");
+    await anna.keyboard.press("Escape");
+  });
+  await check("series, tags and the form fit a phone in Hebrew", async () => {
+    const phone = await newPage({ viewport: { width: 360, height: 760 }, isMobile: true, hasTouch: true });
+    for (const url of ["story.html?lang=he#tale-" + TALE, "write.html?lang=he", "stories.html?lang=he#tag-magic", "profile.html?lang=he#" + annaUid]) {
+      await phone.goto(BASE + url);
+      await phone.waitForSelector(url[1] === "t" && url.startsWith("story.") ? "[data-series] summary" : url.startsWith("write") ? ".tf-pick" : url.startsWith("stories") ? ".card-series" : ".profile-about", { timeout: 15000 });
+      if (url.startsWith("story.")) await phone.click("[data-series] summary");
+      assert(!(await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), "no sideways scroll: " + url);
+      if (url.startsWith("write")) await phone.locator("[data-pick=tags]").scrollIntoViewIfNeeded();
+      await shot(phone, "series-phone-" + url.split(/[.?]/)[0]);
+    }
+    await phone.context().close();
   });
 
   await check("unfollowing works and the bookmark fits the phone", async () => {
