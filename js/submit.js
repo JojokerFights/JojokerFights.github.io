@@ -12,6 +12,10 @@
  * - #edit-<submission id> edits a submission that is waiting or was rejected;
  *   #tale-<story id> proposes an edit of a published story (it goes through
  *   moderation again, readers keep seeing the published text meanwhile).
+ * - #fix-<story id> is the team's correction of someone's published story: the administrator
+ *   may change everything, a deputy or a moderator only what the card says about the story
+ *   (language, genre, place, source). It goes live at once with a note for the author, and
+ *   the version before it is kept in taleVersions: the author may bring it back.
  * - "My stories" lists the reader's submissions and published stories.
  * - Moderators get the queue: publish (copies the text to "tales") or reject
  *   with a reason the author sees.
@@ -27,6 +31,9 @@ const COVER_RE = /^(epic|fairy|dark|myth)-[0-4][0-2]$/; // the same in firestore
 const GENRES = ["epic", "fairy", "dark", "myth"];
 const COVER_SCENES = GENRES.flatMap((g) => [0, 1, 2, 3, 4].map((i) => g + "-" + i));
 const FIELDS = ["lang", "genre", "title", "summary", "body", "sourceType", "sourceNote"];
+const CONTENT = FIELDS.concat(["origin", "place", "cover"]);
+const CARD = ["lang", "genre", "sourceType", "sourceNote", "origin", "place"]; // what the team below the administrator corrects
+const WORDS = ["title", "summary", "body"];
 
 export function start(ctx) {
   const { F, db, me, t, esc, toast, errorText, relTime } = ctx;
@@ -47,6 +54,7 @@ export function start(ctx) {
   const reasons = {};          // typed rejection reasons, kept across re-renders
 
   const el = (name) => form.elements.namedItem(name);
+  let fixing = null; // the published story the team corrects: { id, data }, data null if it cannot be
   const say = (error, note) => {
     form.querySelector("[data-error]").textContent = error || "";
     form.querySelector("[data-note]").textContent = note || "";
@@ -122,11 +130,18 @@ export function start(ctx) {
     ["title", "summary", "body", "sourceNote", "origin"].forEach((n) => { el(n).setAttribute("lang", lang); el(n).setAttribute("dir", dirOf(lang)); });
     const n = el("body").value.trim().length;
     form.querySelector("[data-count]").textContent = t("add.count", { n }) + (n < LIMITS.body[0] ? " · " + t("add.countLeft", { n: LIMITS.body[0] - n }) : "");
-    form.querySelector("[data-send]").textContent = t(mode.kind === "new" ? "add.send" : mode.kind === "tale" ? "add.sendEdit" : "add.resend");
+    form.querySelector("[data-send]").textContent = t(mode.kind === "new" ? "add.send" : mode.kind === "fix" ? "add.fixSend" : mode.kind === "tale" ? "add.sendEdit" : "add.resend");
     form.querySelector("[data-clear]").textContent = t(mode.kind === "new" ? "add.clear" : "add.cancelEdit");
     const banner = form.querySelector("[data-editing]");
     banner.hidden = mode.kind === "new";
-    if (mode.kind === "tale") {
+    const fix = mode.kind === "fix";
+    form.querySelector("[data-fix-note]").hidden = !fix;
+    form.querySelectorAll("[data-not-fix]").forEach((x) => { x.hidden = fix; });
+    WORDS.forEach((n) => { el(n).readOnly = fix && !me.owner; });
+    form.querySelectorAll(".fmt-btn, [data-cover-open]").forEach((b) => { b.disabled = fix && !me.owner; });
+    if (fix) {
+      banner.innerHTML = esc(t(me.owner ? "add.fixingOwner" : "add.fixing", { name: mode.data.authorName })) + ' <a href="story.html#tale-' + esc(mode.id) + '">' + esc(t("add.openStory")) + "</a>";
+    } else if (mode.kind === "tale") {
       banner.innerHTML = esc(t("add.editingTale")) + ' <a href="story.html#tale-' + esc(mode.id) + '">' + esc(t("add.openStory")) + "</a>";
     } else if (mode.kind === "sub") {
       const s = mode.data;
@@ -145,7 +160,7 @@ export function start(ctx) {
 
   // The seed the published story will have; a new story gets its id only when it is sent.
   function coverSeed() {
-    const id = mode.kind === "tale" ? mode.id : mode.kind === "sub" ? mode.data.storyId || mode.id : "";
+    const id = mode.kind === "tale" || mode.kind === "fix" ? mode.id : mode.kind === "sub" ? mode.data.storyId || mode.id : "";
     return id ? ctx.site.taleSeed(id) : 7;
   }
   function coverOption(group, value, checked, pic, name) {
@@ -243,8 +258,15 @@ export function start(ctx) {
 
   /* What the address asks for: a new story, an edit of a submission or of a published story. */
   function wanted() {
-    const m = /^#(edit|tale)-([A-Za-z0-9]{20})$/.exec(location.hash);
+    const m = /^#(edit|tale|fix)-([A-Za-z0-9]{20})$/.exec(location.hash);
     if (!m) return { kind: "new", key: "new" };
+    if (m[1] === "fix") {
+      if (!fixing || fixing.id !== m[2]) { loadFix(m[2]); return null; }
+      if (fixing.data === undefined) return null;
+      if (!fixing.data || !me.admin) return { kind: "missing", key: "missing" };
+      if (fixing.data.uid === me.user.uid) return { kind: "missing", key: "missing" }; // one's own goes through the usual edit
+      return ctx.canModerate(fixing.data.uid) ? { kind: "fix", id: fixing.id, data: fixing.data, key: "fix-" + fixing.id } : null; // (the team's list may be on its way)
+    }
     if (!mySubs || !myTales) return null; // wait for the lists
     if (m[1] === "edit") {
       const s = mySubs.find((x) => x.id === m[2]);
@@ -254,6 +276,11 @@ export function start(ctx) {
     if (pendingEdit) return { kind: "sub", id: pendingEdit.id, data: pendingEdit, key: "sub-" + pendingEdit.id };
     const tale = myTales.find((x) => x.id === m[2]);
     return tale ? { kind: "tale", id: tale.id, data: tale, key: "tale-" + tale.id } : { kind: "missing", key: "missing" };
+  }
+
+  function loadFix(id) {
+    const now = fixing = { id, data: undefined };
+    F.getDoc(F.doc(db, "tales", id)).then((s) => { now.data = s.exists() ? s.data() : null; applyMode(); }, () => { now.data = null; applyMode(); });
   }
 
   function applyMode() {
@@ -268,6 +295,7 @@ export function start(ctx) {
     }
     modeKey = w.key;
     mode = w;
+    el("fixNote").value = "";
     say("", "");
     if (w.kind === "new") fill(readDraft());
     else fill(Object.assign({}, w.data, { rights: false }));
@@ -276,8 +304,8 @@ export function start(ctx) {
   function showForm() {
     const state = !me.known ? "loading" : !me.user ? "signin" : !me.verified ? "verify" : me.banned ? "banned" : !me.profile ? "loading" : "ok";
     // a guest may already write a new story (the draft stays in this browser) and signs in to send it
-    const guest = (state === "signin" || state === "verify") && !/^#(edit|tale)-/.test(location.hash);
-    form.hidden = state !== "ok" && !guest;
+    const guest = (state === "signin" || state === "verify") && !/^#(edit|tale|fix)-/.test(location.hash);
+    form.hidden = (state !== "ok" && !guest) || (/^#fix-/.test(location.hash) && mode.kind !== "fix" && modeKey !== "missing");
     gate.hidden = state === "ok";
     if (form.hidden && preview && !preview.hidden) setPreview(false);
     const key = state + (guest ? "+form" : "");
@@ -322,6 +350,7 @@ export function start(ctx) {
       if (v.sourceType === "classic" && (len(v.origin) < LIMITS.origin[0] || len(v.origin) > LIMITS.origin[1])) fail("add.errOrigin");
       if (v.sourceType !== "own" && len(v.sourceNote) < LIMITS.note[0]) fail("add.errSourceNote");
       if (len(v.sourceNote) > LIMITS.note[1]) fail("add.errSourceNoteLong");
+      if (mode.kind === "fix") { await sendFix(v); return; }
       if (!aiAnswer()) fail("add.errAi");
       if (aiLocked() && aiAnswer() !== "yes") fail("add.aiLocked");
       if (!el("rights").checked) fail("add.errRights");
@@ -365,6 +394,34 @@ export function start(ctx) {
       btn.disabled = false;
       btn.removeAttribute("aria-busy");
     }
+  }
+
+  /* The team's correction: the story, the version before it, the catalog and the log in one batch. */
+  async function sendFix(v) {
+    const note = el("fixNote").value.replace(/\s+/g, " ").trim();
+    if (note.length < 3) fail("add.errFixNote");
+    const id = mode.id, ref = F.doc(db, "tales", id), snap = await F.getDoc(ref);
+    if (!snap.exists() || ctx.millis(snap.data().updatedAt) !== ctx.millis(mode.data.updatedAt)) fail("add.errFixStale");
+    const x = snap.data(), tale = Object.assign({}, x), change = {};
+    (me.owner ? CONTENT : CARD).forEach((k) => {
+      const next = v[k] === undefined ? "" : v[k];
+      if (next === (x[k] === undefined ? "" : x[k])) return;
+      if ((k === "origin" || k === "cover") && !next) { change[k] = F.deleteField(); delete tale[k]; } else change[k] = tale[k] = next;
+    });
+    if (!Object.keys(change).length) fail("add.errFixNothing");
+    const listed = await ctx.catalogState();
+    const now = F.serverTimestamp(), batch = F.writeBatch(db);
+    const edit = ctx.logTale(batch, "edit", id, { title: tale.title, uid: x.uid, note });
+    const old = {};
+    CONTENT.forEach((k) => { if (x[k] !== undefined) old[k] = x[k]; });
+    batch.set(F.doc(db, "taleVersions", edit), {
+      story: id, uid: x.uid, prev: x.edit || "", note, by: me.user.uid, byName: me.profile.name, at: now, old
+    });
+    batch.update(ref, Object.assign(change, { edit, updatedAt: now }));
+    if (listed && listed.has(id)) ctx.catalogPut(batch, id, Object.assign(tale, { updatedAt: now }), listed.get(id));
+    await batch.commit();
+    toast(t("add.fixDone"));
+    location.href = "story.html#tale-" + id;
   }
 
   if (form) {
@@ -449,15 +506,16 @@ export function start(ctx) {
       fill({});
       return;
     }
+    if (mode.kind === "fix") { location.href = "story.html#tale-" + mode.id; return; }
     history.replaceState(null, "", location.pathname + location.search);
     modeKey = "";
     applyMode();
   });
   window.addEventListener("hashchange", () => {
     if (/^#(mine|queue|reports)$/.test(location.hash) || (!location.hash && mode.kind === "new")) return; // just a jump
-    showForm(); // a guest may write a new story, but not edit one
     applyMode();
-    if (/^#(edit|tale)-/.test(location.hash)) form.scrollIntoView({ behavior: "smooth", block: "start" });
+    showForm(); // a guest may write a new story, but not edit one
+    if (/^#(edit|tale|fix)-/.test(location.hash)) form.scrollIntoView({ behavior: "smooth", block: "start" });
   });
   }
 
@@ -537,6 +595,8 @@ export function start(ctx) {
       '<article class="tale-item" data-tale="' + d.id + '">' + itemHead(d, "story.html#tale-" + d.id) +
       '<p class="tale-status"><span class="st st-published">' + esc(t("add.stPublished")) + "</span>" + newBadge(d.id) + " " +
       '<span class="tale-when">' + esc(relTime(ctx.millis(d.publishedAt))) + "</span></p>" +
+      (d.edit && ctx.editedBy(d) ? '<div class="tale-reason">' + esc(t("add.editNote", { note: ctx.noteOf(d) })) +
+        ' <button class="link-btn" type="button" data-tale-act="undo" data-id="' + d.id + '">' + esc(t("add.undo")) + "</button></div>" : "") +
       '<p class="tale-actions"><a class="btn btn-quiet btn-sm" href="write.html#tale-' + d.id + '">' + esc(t("add.edit")) + "</a>" +
       (ctx.voiceOn ? '<a class="btn btn-quiet btn-sm" href="story.html#tale-' + d.id + '">' + esc(t("voice.deskLink")) + "</a>" : "") +
       '<button class="btn btn-quiet btn-sm" type="button" data-tale-act="takedown" data-id="' + d.id + '">' + esc(t("tale.remove")) + "</button></p></article>"));
@@ -603,7 +663,7 @@ export function start(ctx) {
     batch.set(ref, tale);
     batch.delete(F.doc(db, "submissions", s.id));
     if (listed) ctx.catalogPut(batch, id, tale, listed.get(id));
-    ctx.logTale(batch, "publish", id, tale);
+    ctx.logTale(batch, "publish", id, tale, ctx.stampKey("publish", s.id, s.updatedAt));
     await batch.commit();
     return id;
   }
@@ -618,9 +678,15 @@ export function start(ctx) {
     let task = null, done = "";
     if (act === "withdraw") {
       if (!confirm(t("add.withdrawAsk"))) return;
-      task = () => F.deleteDoc(F.doc(db, "submissions", id));
+      // a published story the team returned had versions kept; they go with its last copy
+      const back = !(mySubs || []).some((s) => s.id === id && s.storyId);
+      task = async () => { await F.deleteDoc(F.doc(db, "submissions", id)); if (back) await ctx.dropVersions(id); };
       done = "add.withdrawn";
       if (form && mode.kind === "sub" && mode.id === id) { history.replaceState(null, "", location.pathname + location.search); modeKey = ""; }
+    } else if (act === "undo") {
+      if (!confirm(t("add.undoAsk"))) return;
+      task = () => ctx.undoEdit(id);
+      done = "add.undone";
     } else if (act === "takedown") {
       if (!confirm(t("tale.removeAsk"))) return;
       task = async () => {
@@ -630,6 +696,7 @@ export function start(ctx) {
         batch.delete(F.doc(db, "tales", id));
         if (listed && listed.has(id)) ctx.catalogDrop(batch, id);
         await batch.commit();
+        await ctx.dropVersions(id);
       };
       done = "tale.removed";
     } else if (act === "publish" && sub) {
@@ -645,7 +712,7 @@ export function start(ctx) {
       task = async () => {
         const batch = F.writeBatch(db);
         batch.update(F.doc(db, "submissions", id), { status: "rejected", reason: reason.slice(0, 500) });
-        ctx.logTale(batch, "reject", id, { title: sub.title, uid: sub.uid, note: reason });
+        ctx.logTale(batch, "reject", id, { title: sub.title, uid: sub.uid, note: reason }, ctx.stampKey("reject", id, sub.updatedAt));
         await batch.commit();
         rejecting.delete(id);
         delete reasons[id];
@@ -671,13 +738,13 @@ export function start(ctx) {
 
   function render() {
     watchMine();
-    if (form) { showForm(); applyMode(); }
+    if (form) { applyMode(); showForm(); }
     renderMine();
     renderQueue();
   }
 
   ctx.onChange(render);
   document.addEventListener("jojo:lang", () => { gateKey = ""; if (form) syncForm(); render(); });
-  if (form && !/^#(edit|tale)-/.test(location.hash)) { modeKey = "new"; fill(readDraft()); }
+  if (form && !/^#(edit|tale|fix)-/.test(location.hash)) { modeKey = "new"; fill(readDraft()); }
   render();
 }

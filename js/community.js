@@ -160,11 +160,20 @@ const recent = {
 };
 
 /* ---------- Role marks beside names ----------
-   roles/team (read by everyone): the owner, shown as the site's administrator, and the
-   moderators. A writer has at least one published story (the catalog); everyone else
+   roles/team (read by everyone): the owner, shown as the site's administrator, the
+   deputies and the moderators. A writer has at least one published story (the catalog); everyone else
    with a profile is a reader. A mark shows once both lists are in, so nothing flickers. */
 const roles = { team: null, writers: null, stories: null };
-const ROLE_ORDER = ["owner", "moderator", "writer", "reader"];
+const TEAM_ROLES = ["owner", "deputy", "moderator"];
+const RANKS = { moderator: 1, deputy: 2, owner: 3 };
+const teamRole = (role) => (TEAM_ROLES.indexOf(role) >= 0 ? role : "moderator"); // an entry without a role is a moderator
+function rankOf(uid) { return RANKS[(team && team[uid] && team[uid].role) || (roles.team && roles.team[uid])] || 0; }
+/* Whether the signed-in member may decide about this person's comments, stories, photo…: a reader's,
+   or those of the team below their rank. Nobody judges themselves, except the administrator.
+   The same in firestore.rules (canModerate). */
+function canModerate(uid) {
+  return me.admin && (me.owner || (!!(team || roles.team) && uid !== me.user.uid && me.rank > rankOf(uid)));
+}
 const UID_RE = /^[A-Za-z0-9]{1,128}$/;
 const NAME_PAGES = "#thread, [data-recent], [data-reader], [data-profile], [data-users], [data-team], [data-supporters], [data-dm]";
 function roleOf(uid) {
@@ -249,7 +258,7 @@ function watchRoles() {
   watch(F.doc(db, "roles", "team"), (snap) => {
     const m = (snap.exists() && snap.data().members) || {};
     const next = {};
-    Object.keys(m).forEach((uid) => { if (m[uid] === "owner" || m[uid] === "moderator") next[uid] = m[uid]; });
+    Object.keys(m).forEach((uid) => { if (TEAM_ROLES.indexOf(m[uid]) >= 0) next[uid] = m[uid]; });
     roles.team = next;
     roles.fresh = !(snap.metadata && snap.metadata.fromCache);
     rolesChanged();
@@ -300,7 +309,7 @@ async function syncRoles() {
     for (const uid of stale) {
       if (!me.admin) break;
       const snap = await F.getDoc(F.doc(db, "admins", uid));
-      const role = !snap.exists() ? undefined : snap.data().role === "owner" ? "owner" : "moderator";
+      const role = snap.exists() ? teamRole(snap.data().role) : undefined;
       if (role === roles.team[uid]) continue;
       const batch = F.writeBatch(db);
       roleEntry(batch, uid, role);
@@ -355,7 +364,7 @@ function fullTime(ms) {
 /* Names a reader picks: no invisible or direction-changing characters, nothing that
    passes for the site or its team (the team may use it). The same check is in firestore.rules. */
 const NAME_BAD = /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
-const NAME_RESERVED = /jojo|admin|moderator|модератор|администр|support|поддержк/;
+const NAME_RESERVED = /jojo|admin|moderator|модератор|администр|support|поддержк|deputy|заместител|адміністр|заступник/;
 const NAME_LETTER = /[\p{L}\p{N}]/u; // a name has a letter or a digit (the rules ask the same)
 function nameProblem(name, admin) {
   if (name.length < 2 || name.length > 40) return "err.name";
@@ -474,7 +483,7 @@ function toast(message) {
 
 /* ---------- The signed-in reader ---------- */
 
-const me = { user: null, profile: null, verified: false, admin: false, owner: false, ban: null, mute: null, photo: null, known: false };
+const me = { user: null, profile: null, verified: false, admin: false, owner: false, rank: 0, ban: null, mute: null, photo: null, known: false };
 // bans/{uid} and mutes/{uid} hold the reason and the end ("until", null = for good);
 // one past its end no longer counts (the rules check the same)
 function inForce(d) { return !!d && (d.until == null || millis(d.until) > Date.now()); }
@@ -503,7 +512,7 @@ function keptName(user) {
 let bans = {};              // for moderators: uid -> the block (bans/{uid})
 let mutes = {};             // for moderators: uid -> the silence in the comments (mutes/{uid})
 let sanctionLog = null;     // for moderators: the latest blocks and silences, null while loading
-let team = null;            // for moderators: { uid: { role, name } }, the owner and the moderators
+let team = null;            // for moderators: { uid: { role, name } }, the administrator, deputies and moderators
 let teamFresh = false;      // team came from the server, not the browser's cache
 let reports = [];           // for moderators: every open report
 let reportedComments = {};  // for moderators: the reported comments, by id (null once gone)
@@ -537,7 +546,7 @@ async function onUser(user) {
   stopWatches();
   nameClash = false;
   clashChecked = "";
-  Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, owner: false, ban: null, mute: null, photo: null, known: true });
+  Object.assign(me, { user, profile: null, verified: !!(user && user.emailVerified), admin: false, owner: false, rank: 0, ban: null, mute: null, photo: null, known: true });
   team = null;
   teamFresh = false;
   rolesRefused = false;
@@ -562,6 +571,9 @@ async function onUser(user) {
   news = [];
   myLiked = null;
   taleLog = null;
+  teamLog = null;
+  versions = {};
+  nameOffTold = false;
   seenLoaded = false;
   passportLoaded = false;
   replies = null;
@@ -591,6 +603,7 @@ async function onUser(user) {
   watches.push(watch(F.doc(db, "users", user.uid), (snap) => {
     me.profile = snap.exists() ? snap.data({ serverTimestamps: "estimate" }) : null;
     checkNameClash(user.uid, gen);
+    tellNameOff();
     changed();
   }, () => {}));
   watches.push(watch(F.doc(db, "bans", user.uid), (snap) => { me.ban = snap.exists() ? snap.data() : null; changed(); }, () => {}));
@@ -655,11 +668,13 @@ async function onUser(user) {
     const entry = await F.getDoc(F.doc(db, "admins", user.uid));
     me.admin = entry.exists();
     me.owner = me.admin && entry.data().role === "owner";
-  } catch (e) { me.admin = false; me.owner = false; }
+    me.rank = me.admin ? RANKS[teamRole(entry.data().role)] : 0;
+  } catch (e) { me.admin = false; me.owner = false; me.rank = 0; }
   if (gen !== generation) return;
   if (me.admin && catalog.exists !== true) catalogState(); // builds the catalog if there is none yet
   if (me.admin && document.querySelector("[data-tale-log]")) watches.push(watchTaleLog());
-  if (me.admin && (LIVE || document.querySelector("[data-team]"))) watches.push(watchTeam());
+  if (me.admin && document.querySelector("[data-team-log]")) watches.push(watchTeamLog());
+  if (me.admin) watches.push(watchTeam()); // the ranks say whom this member may judge
   if (me.admin) {
     const byUid = (snap) => { const all = {}; snap.docs.forEach((d) => { all[d.id] = d.data({ serverTimestamps: "estimate" }); }); return all; };
     watches.push(watch(F.collection(db, "bans"), (snap) => { bans = byUid(snap); changed(); }, () => {}));
@@ -721,6 +736,15 @@ async function checkNameClash(uid, gen) {
     if (!told) toast(t("auth.nameClash", { name }));
   }
   changed();
+}
+
+/* The team took the reader's name off (users/{uid}.nameOff): they are "Reader 1234" until they pick
+   another. Told once a visit; the profile dialog keeps saying so. */
+let nameOffTold = false;
+function tellNameOff() {
+  if (nameOffTold || !me.profile || !me.profile.nameOff) return;
+  nameOffTold = true;
+  toast(t("auth.nameOff", { name: me.profile.name }));
 }
 
 const profileChecks = {}; // one check per account, even if sign-in events repeat
@@ -814,13 +838,14 @@ function changed() {
     thread.renderComposer();
     thread.renderList();
     pushStoryLikes();
-    site.setViewer(me.user ? me.user.uid : null, me.admin, myTaleReports, me.owner);
+    site.setViewer(me.user ? me.user.uid : null, me.admin, myTaleReports, me.owner, !!reading.data && canModerate(reading.data.uid));
     if (site.setWorldSaver) site.setWorldSaver(me.admin && window.JOJO_WORLD ? saveWorldPlace : null);
     changeHooks.forEach((fn) => fn());
     syncVoice();
     renderFollowSlots();
     renderReportsPage();
     renderTaleLog();
+    renderTeamLog();
     renderTeam();
     renderSanctions();
     dialog.refresh();
@@ -881,9 +906,28 @@ async function loadSeen(uid, gen) {
 }
 function newsKey(item) { return item.kind === "rejected" ? "r:" + item.id + "|" + item.reason : "t:" + item.id + "|" + item.at; }
 
+/* The team's corrections of the author's stories: taleVersions/{id} keeps the version before each
+   one and a note for the author. Read only for stories that have one (tales/{id}.edit). */
+let versions = {}; // version id → its document, null while loading or gone
+function loadVersions() {
+  (mine.tales || []).forEach((d) => {
+    if (!ID_RE.test(d.edit || "") || d.edit in versions) return;
+    versions[d.edit] = null;
+    const known = versions;
+    F.getDoc(F.doc(db, "taleVersions", d.edit)).then((snap) => {
+      if (!snap.exists() || known !== versions) return;
+      versions[d.edit] = snap.data();
+      computeNews();
+      changed();
+    }, (e) => console.warn("[community] version", e));
+  });
+}
+const noteOf = (d) => (versions[d.edit] && versions[d.edit].note) || "";
+
 /* The author's own submissions and stories, from community.js or from add.html (submit.js). */
 function setMine(subs, tales) {
   mine = { subs, tales };
+  loadVersions();
   watchMySends();
   computeNews();
   changed();
@@ -906,7 +950,7 @@ function computeNews() {
   mine.tales.forEach((d) => {
     const at = millis(d.updatedAt);
     if (!at || seen.tales[d.id] === at) return;
-    news.push({ kind: seen.tales[d.id] ? "updated" : "published", id: d.id, title: d.title, lang: d.lang, at });
+    news.push({ kind: d.edit ? "edited" : seen.tales[d.id] ? "updated" : "published", id: d.id, title: d.title, lang: d.lang, at, note: d.edit ? noteOf(d) : "" });
   });
   toastNews();
 }
@@ -920,7 +964,7 @@ function toastNews() {
   try { sessionStorage.setItem("jojo-news-told", JSON.stringify(told.concat(fresh.map(newsKey)))); } catch (e) { /* storage off */ }
   if (fresh.length > 1) { toast(t("news.toastMany", { n: fresh.length })); return; }
   const n = fresh[0];
-  toast(t(n.kind === "rejected" ? "news.toastRejected" : n.kind === "updated" ? "news.toastUpdated" : "news.toastPublished", { title: n.title }));
+  toast(t(n.kind === "rejected" ? "news.toastRejected" : n.kind === "edited" ? "news.toastEdited" : n.kind === "updated" ? "news.toastUpdated" : "news.toastPublished", { title: n.title }));
 }
 
 /* item: one decision, or nothing for all of them. */
@@ -947,13 +991,14 @@ function markNewsSeen(item) {
 
 function newsHTML() {
   if (!news.length) return "";
-  const kind = { published: "news.published", updated: "news.updated", rejected: "news.rejected" };
+  const kind = { published: "news.published", updated: "news.updated", edited: "news.edited", rejected: "news.rejected" };
   return '<section class="news-box" aria-labelledby="news-title"><h3 id="news-title">' + esc(t("news.title")) + '</h3><ul class="news-list">' +
     news.map((n) => {
       const href = n.kind === "rejected" ? "write.html#edit-" + n.id : "story.html#tale-" + n.id;
       return '<li class="news-' + n.kind + '"><span class="news-kind">' + esc(t(kind[n.kind])) + "</span> " +
         '<b lang="' + esc(n.lang) + '" dir="' + (n.lang === "he" ? "rtl" : "ltr") + '">' + esc(n.title) + "</b>" +
         (n.kind === "rejected" && n.reason ? '<span class="news-reason">' + esc(t("add.reason", { reason: n.reason })) + "</span>" : "") +
+        (n.note ? '<span class="news-reason">' + esc(t("add.editNote", { note: n.note })) + "</span>" : "") +
         ' <a href="' + href + '" data-news="' + esc(newsKey(n)) + '">' + esc(t(n.kind === "rejected" ? "news.fix" : "news.open")) + "</a></li>";
     }).join("") +
     '</ul><button class="link-btn" type="button" data-act="newsSeen">' + esc(t("news.seen")) + "</button></section>";
@@ -962,11 +1007,13 @@ function newsHTML() {
 /* ---------- Reports ---------- */
 
 function reportsFor(commentId) { return reports.filter((r) => r.comment === commentId); }
-function reportedIds() { return [...new Set(reports.map((r) => r.comment))]; }
+const allReportedIds = () => [...new Set(reports.map((r) => r.comment))];
+/* Reports this member may decide: on the team's own comments, only someone above them (canModerate). */
+function reportedIds() { return allReportedIds().filter((id) => !reportedComments[id] || canModerate(reportedComments[id].uid)); }
 
 /* Moderators see a piece of each reported comment in their profile. */
 async function loadReportedComments() {
-  const missing = reportedIds().filter((id) => !(id in reportedComments));
+  const missing = allReportedIds().filter((id) => !(id in reportedComments));
   if (!missing.length) return;
   await Promise.all(missing.map(async (id) => {
     try {
@@ -994,10 +1041,11 @@ function threadLink(threadId) {
 }
 
 function taleReportsFor(taleId) { return taleReports.filter((r) => r.tale === taleId); }
-function reportedTaleIds() { return [...new Set(taleReports.map((r) => r.tale))]; }
+const allReportedTaleIds = () => [...new Set(taleReports.map((r) => r.tale))];
+function reportedTaleIds() { return allReportedTaleIds().filter((id) => !reportedTales[id] || canModerate(reportedTales[id].uid)); }
 
 async function loadReportedTales() {
-  const missing = reportedTaleIds().filter((id) => !(id in reportedTales));
+  const missing = allReportedTaleIds().filter((id) => !(id in reportedTales));
   if (!missing.length) return;
   await Promise.all(missing.map(async (id) => {
     try {
@@ -1009,12 +1057,19 @@ async function loadReportedTales() {
 }
 
 /* ---------- Moderators' log of story decisions ----------
-   taleLog/{auto id}: who published, sent back or took down a story, dismissed the
-   reports on it, or put on / took off its AI mark. Added to the decision's own batch; moderators only, never edited. */
-const LOG_ACTIONS = ["publish", "reject", "takedown", "dismiss", "aimark", "aiunmark"];
-function logTale(batch, action, story, info) {
+   taleLog/{id}: who published, sent back, returned to the author or corrected a story, dismissed the
+   reports on it, or put on / took off its AI mark; the author's "undo" of a correction too. Added to
+   the decision's own batch (the rules refuse one without it); the team only, never edited.
+   ("takedown" is from before stories were returned to their authors.) */
+const LOG_ACTIONS = ["publish", "reject", "return", "edit", "undo", "takedown", "dismiss", "aimark", "aiunmark"];
+/* The id of an entry about a document that cannot name it: the action, the document and the time
+   the document had (ms). The same in firestore.rules (logKey). */
+function stampKey(action, id, at) { return action + "_" + id + "_" + Math.floor(millis(at)); }
+/* Adds the entry and returns its id. */
+function logTale(batch, action, story, info, key) {
   info = info || {};
-  batch.set(F.doc(F.collection(db, "taleLog")), {
+  const ref = key ? F.doc(db, "taleLog", key) : F.doc(F.collection(db, "taleLog"));
+  batch.set(ref, {
     action, story,
     title: String(info.title || "").slice(0, 120),
     author: String(info.uid || ""),
@@ -1023,7 +1078,52 @@ function logTale(batch, action, story, info) {
     byName: (me.profile && me.profile.name) || "",
     at: F.serverTimestamp()
   });
-  return batch;
+  return ref.id;
+}
+
+/* teamLog/{id}: the team's other decisions, required by the rules in the same way. */
+const TEAM_ACTIONS = ["hide", "unhide", "topichide", "topicshow", "lock", "unlock", "topicdel", "photook", "photono", "photooff", "voiceok", "voiceno", "voiceoff", "dmdel", "name"];
+function logTeam(batch, action, target, info, key) {
+  info = info || {};
+  const ref = key ? F.doc(db, "teamLog", key) : F.doc(F.collection(db, "teamLog"));
+  batch.set(ref, {
+    action, target,
+    uid: String(info.uid || ""),
+    name: String(info.name || "").slice(0, 120),
+    note: String(info.note || "").slice(0, 300),
+    by: me.user.uid,
+    byName: (me.profile && me.profile.name) || "",
+    at: F.serverTimestamp()
+  });
+  return ref.id;
+}
+let teamLog = null; // the latest entries for the team's page, null while loading
+function watchTeamLog() {
+  return watch(F.query(F.collection(db, "teamLog"), F.orderBy("at", "desc"), F.limit(LOG_SIZE)), (snap) => {
+    teamLog = snap.docs.map((d) => Object.assign({ id: d.id }, d.data({ serverTimestamps: "estimate" })))
+      .filter((x) => TEAM_ACTIONS.indexOf(x.action) >= 0);
+    renderTeamLog();
+  }, (e) => console.warn("[community] team log", e));
+}
+function renderTeamLog() {
+  const box = document.querySelector("[data-team-log]");
+  if (!box) return;
+  if (!me.admin) { box.innerHTML = ""; return; }
+  if (!teamLog) { box.innerHTML = '<p class="lede">…</p>'; return; }
+  if (!teamLog.length) { box.innerHTML = '<p class="lede">' + esc(t("log.empty")) + "</p>"; return; }
+  const place = { photook: 1, photono: 1, photooff: 1, name: 1 }; // what the entry leads to
+  box.innerHTML = '<ol class="log-list">' + teamLog.map((x) => {
+    const when = millis(x.at);
+    const href = place[x.action] && UID_RE.test(x.target) ? profileHref(x.target)
+      : /^voice/.test(x.action) && ID_RE.test(x.target) ? "story.html#tale-" + x.target
+      : /^(topichide|topicshow|lock|unlock)$/.test(x.action) && ID_RE.test(x.target) ? "club.html#topic-" + x.target
+      : /^(un)?hide$/.test(x.action) && x.note ? threadLink(x.note).href : "";
+    const what = esc(x.name || "—");
+    const focus = /^(un)?hide$/.test(x.action) ? ' data-focus="' + esc(x.target) + '"' : "";
+    return '<li class="log-item"><time datetime="' + esc(new Date(when).toISOString()) + '">' + esc(fullTime(when)) + "</time> " +
+      "<b>" + esc(x.byName || "—") + "</b> " + esc(t("tlog." + x.action)) + " «" + (href ? '<a href="' + esc(href) + '"' + focus + ">" + what + "</a>" : what) + "»" +
+      (/^(photo|voice)/.test(x.action) && x.note ? '<span class="log-note">' + esc(t("add.reason", { reason: t((x.action[0] === "p" ? "photo" : "voice") + ".why." + x.note) })) + "</span>" : "") + "</li>";
+  }).join("") + "</ol>";
 }
 
 let taleLog = null; // the latest entries for the moderators' page, null while loading
@@ -1045,7 +1145,7 @@ function renderTaleLog() {
   if (!taleLog.length) { box.innerHTML = '<p class="lede">' + esc(t("log.empty")) + "</p>"; return; }
   box.innerHTML = '<ol class="log-list">' + taleLog.map((x) => {
     const when = millis(x.at);
-    const story = x.action === "takedown" || x.action === "reject"
+    const story = ["takedown", "reject", "return"].indexOf(x.action) >= 0
       ? esc(x.title) : '<a href="story.html#tale-' + esc(x.story) + '">' + esc(x.title) + "</a>";
     return '<li class="log-item"><time datetime="' + esc(new Date(when).toISOString()) + '">' + esc(fullTime(when)) + "</time> " +
       "<b>" + esc(x.byName || "—") + "</b> " + esc(t("log." + x.action)) + " «" + story + "»" +
@@ -1053,9 +1153,9 @@ function renderTaleLog() {
   }).join("") + "</ol>";
 }
 
-/* ---------- The team: the owner and the moderators ----------
-   admins/{uid}: role "owner" (set in the Firebase console) or "moderator" (an owner adds
-   and removes moderators here). Every moderator sees the list; only an owner changes it. */
+/* ---------- The team: the administrator, the deputies and the moderators ----------
+   admins/{uid}: role "owner" (set in the Firebase console), "deputy" or "moderator" (an owner
+   gives, changes and takes them here). The whole team sees the list; only an owner changes it. */
 function watchTeam() {
   return watch(F.collection(db, "admins"), async (snap) => {
     const next = {};
@@ -1064,7 +1164,7 @@ function watchTeam() {
       if (!name) {
         try { const u = await F.getDoc(F.doc(db, "users", d.id)); name = u.exists() ? u.data().name || "" : ""; } catch (e) { /* no profile */ }
       }
-      next[d.id] = { role: d.data().role === "owner" ? "owner" : "moderator", name };
+      next[d.id] = { role: teamRole(d.data().role), name };
     }));
     team = next;
     teamFresh = !(snap.metadata && snap.metadata.fromCache);
@@ -1083,6 +1183,7 @@ async function checkStillTeam() {
   if (still || gen !== generation) return;
   me.admin = false;
   me.owner = false;
+  me.rank = 0;
   team = null;
   teamFresh = false;
   bans = {};
@@ -1095,16 +1196,19 @@ async function checkStillTeam() {
   pendingVoices = null;
   photoReports = [];
   taleLog = null;
+  teamLog = null;
   changed();
 }
 
-// The public role mark changes in the same batch (roles/team).
-function addModerator(uid) {
+// Takes a reader on the team, or moves a member between the two roles. The public role mark
+// changes in the same batch (roles/team).
+function addModerator(uid, role) {
+  role = role === "deputy" ? "deputy" : "moderator";
   rolesTouched[uid] = Date.now();
   const batch = F.writeBatch(db);
-  batch.set(F.doc(db, "admins", uid), { role: "moderator", by: me.user.uid, at: F.serverTimestamp() });
-  roleEntry(batch, uid, "moderator");
-  return batch.commit().then(() => { if (roles.team) roles.team[uid] = "moderator"; rolesChanged(); refresh(); });
+  batch.set(F.doc(db, "admins", uid), { role, by: me.user.uid, at: F.serverTimestamp() });
+  roleEntry(batch, uid, role);
+  return batch.commit().then(() => { if (roles.team) roles.team[uid] = role; rolesChanged(); refresh(); });
 }
 function removeModerator(uid) {
   rolesTouched[uid] = Date.now();
@@ -1120,11 +1224,12 @@ function renderTeam() {
   box.closest("section").hidden = !me.admin;
   if (!me.admin) { box.innerHTML = ""; return; }
   if (!team) { box.innerHTML = '<p class="lede">…</p>'; return; }
-  const ids = Object.keys(team).sort((a, b) => (team[a].role === "owner" ? 0 : 1) - (team[b].role === "owner" ? 0 : 1) || team[a].name.localeCompare(team[b].name));
+  const ids = Object.keys(team).sort((a, b) => RANKS[team[b].role] - RANKS[team[a].role] || team[a].name.localeCompare(team[b].name));
   const rows = ids.map((uid) => {
     const m = team[uid];
     const remove = me.owner && m.role !== "owner" && uid !== me.user.uid
-      ? ' <button class="btn btn-quiet btn-sm" type="button" data-act="removeMod" data-id="' + esc(uid) + '">' + esc(t("team.remove")) + "</button>" : "";
+      ? ' <button class="btn btn-quiet btn-sm" type="button" data-act="changeRole" data-role="' + (m.role === "deputy" ? "moderator" : "deputy") + '" data-id="' + esc(uid) + '">' + esc(t(m.role === "deputy" ? "team.toModerator" : "team.toDeputy")) + "</button>" +
+        ' <button class="btn btn-quiet btn-sm" type="button" data-act="removeMod" data-id="' + esc(uid) + '">' + esc(t("team.remove")) + "</button>" : "";
     return '<li class="team-item"><a class="team-name" href="' + profileHref(uid) + '">' + esc(m.name || "—") + "</a> " +
       '<span class="st st-' + (m.role === "owner" ? "published" : "pending") + '">' + esc(t("team." + m.role)) + "</span>" +
       (uid === me.user.uid ? ' <span class="c-you">' + esc(t("c.you")) + "</span>" : "") + remove + "</li>";
@@ -1132,22 +1237,32 @@ function renderTeam() {
   const add = me.owner
     ? '<form class="team-add" data-form="addMod"><label for="team-uid">' + esc(t("team.addLabel")) + "</label>" +
       '<div class="c-form-row"><input id="team-uid" name="uid" autocomplete="off" spellcheck="false" maxlength="128" required>' +
+      '<select name="role" aria-label="' + esc(t("team.role")) + '"><option value="moderator">' + esc(t("role.moderator")) + '</option><option value="deputy">' + esc(t("role.deputy")) + "</option></select>" +
       '<button class="btn btn-primary btn-sm" type="submit">' + esc(t("team.addBtn")) + "</button></div>" +
       '<p class="form-note">' + esc(t("team.addHint")) + "</p></form>"
     : '<p class="form-note">' + esc(t("team.ownerOnly")) + "</p>";
-  // the list is drawn again with every news from the database: keep the id the owner is typing
+  // the list is drawn again with every news from the database: keep what the owner has typed and picked
+  const picked = (box.querySelector('select[name="role"]') || {}).value;
   const old = box.querySelector("#team-uid"), typed = old ? old.value : "", focused = !!old && old === document.activeElement;
   box.innerHTML = '<ul class="team-list">' + rows + "</ul>" + add;
   const field = box.querySelector("#team-uid");
   if (field && typed) field.value = typed;
   if (field && focused) field.focus();
+  const role = box.querySelector('select[name="role"]');
+  if (role && picked) role.value = picked;
 }
 
 /* ---------- Blocks and silences ----------
-   The owner blocks a reader (bans/{uid}): no comments, likes, reports or stories, for some
-   days or for good. Any moderator silences a reader in the comments (mutes/{uid}) for up to
-   30 days. Both carry a reason the reader sees; sanctionLog keeps who did what. */
-const TERMS = { mute: [1, 24, 24 * 7, 24 * 30], ban: [24, 24 * 7, 24 * 30, 24 * 365, 0] }; // hours, 0 = for good
+   Blocked (bans/{uid}): no comments, likes, reports or stories. The owner blocks for some days
+   or for good, a deputy for up to 30 days, a moderator for 24 hours, until the others are back.
+   Anyone on the team silences a reader in the comments (mutes/{uid}) for up to 30 days.
+   Both carry a reason the reader sees; sanctionLog keeps who did what. */
+const BAN_TERMS = { 1: [24], 2: [24, 24 * 7, 24 * 30], 3: [24, 24 * 7, 24 * 30, 24 * 365, 0] }; // by rank, in hours, 0 = for good
+function termsOf(kind) { return kind === "ban" ? BAN_TERMS[me.rank] || [] : [1, 24, 24 * 7, 24 * 30]; }
+const usualTerm = (kind) => { const all = termsOf(kind); return all[1] || all[0]; };
+/* One's own block or silence, or one set by someone of one's rank or below. */
+function mayLift(d) { return !!d && me.admin && (d.by === me.user.uid || me.rank >= rankOf(d.by)); }
+const banWhat = (kind) => t(kind === "ban" ? "c.banWhat" : "c.muteWhat") + (kind === "ban" && me.rank === 1 ? " " + t("c.banShort") : "");
 
 function termText(h) {
   if (!h) return t("ban.forever");
@@ -1165,16 +1280,16 @@ function sanctionEntry(action, uid, name, reason, until) {
 }
 function applySanction(kind, uid, name, reason, hours) {
   const until = hours ? F.Timestamp.fromMillis(Date.now() + hours * 3600e3) : null;
-  const batch = F.writeBatch(db);
-  batch.set(F.doc(db, kind === "ban" ? "bans" : "mutes", uid), { by: me.user.uid, at: F.serverTimestamp(), name: String(name || "").slice(0, 40), reason, until });
-  batch.set(F.doc(F.collection(db, "sanctionLog")), sanctionEntry(kind, uid, name, reason, until));
+  const batch = F.writeBatch(db), entry = F.doc(F.collection(db, "sanctionLog"));
+  batch.set(F.doc(db, kind === "ban" ? "bans" : "mutes", uid), { by: me.user.uid, at: F.serverTimestamp(), name: String(name || "").slice(0, 40), reason, until, log: entry.id });
+  batch.set(entry, sanctionEntry(kind, uid, name, reason, until));
   return batch.commit().then(() => refresh());
 }
 function liftSanction(kind, uid) {
   const d = (kind === "ban" ? bans : mutes)[uid] || {};
   const batch = F.writeBatch(db);
   batch.delete(F.doc(db, kind === "ban" ? "bans" : "mutes", uid));
-  batch.set(F.doc(F.collection(db, "sanctionLog")), sanctionEntry("un" + kind, uid, d.name, "", null));
+  batch.set(F.doc(db, "sanctionLog", stampKey("un" + kind, uid, d.at)), sanctionEntry("un" + kind, uid, d.name, "", null));
   return batch.commit().then(() => refresh());
 }
 function isBanned(uid) { return inForce(bans[uid]); }
@@ -1209,7 +1324,7 @@ function renderSanctions() {
   Object.keys(mutes).filter(isMuted).forEach((uid) => rows.push({ kind: "mute", uid, d: mutes[uid] }));
   rows.sort((a, b) => millis(b.d.at) - millis(a.d.at));
   const list = rows.length ? '<ul class="team-list sanction-list">' + rows.map((r) => {
-    const lift = r.kind === "mute" || me.owner
+    const lift = mayLift(r.d)
       ? ' <button class="btn btn-quiet btn-sm" type="button" data-act="lift" data-kind="' + r.kind + '" data-id="' + esc(r.uid) + '">' + esc(t("ban.lift")) + "</button>" : "";
     return '<li class="team-item"><b>' + esc(r.d.name || r.uid) + "</b> " +
       '<span class="st st-' + (r.kind === "ban" ? "rejected" : "pending") + '">' + esc(t("ban.kind." + r.kind)) + "</span> " +
@@ -1259,7 +1374,7 @@ function photos() {
   photoTools = photoTools || import("./photos.js?v=dev").then((m) => Object.assign({ shrink: m.shrink }, m.start({
     F, db, me, t, esc, toast, errorText, relTime, millis, site, refresh, profileHref, copyPerson,
     api: PHOTOS, isOwnPhoto, ownPhoto, drawnFor,
-    waiting: () => pendingPhotos, reportsOn: photoReportsFor,
+    waiting: () => queueOf(pendingPhotos), canModerate, logTeam, stampKey, reportsOn: photoReportsFor,
     onChange: (fn) => changeHooks.push(fn)
   }))).catch((e) => { photoTools = null; throw e; });
   return photoTools;
@@ -1289,7 +1404,7 @@ let voiceTools = null;
 function voices() {
   voiceTools = voiceTools || import("./voice.js?v=dev").then((m) => Object.assign(m.start({
     F, db, me, t, esc, toast, errorText, millis, fullTime, site, refresh,
-    api: VOICE, voiceMark, waiting: () => pendingVoices, mySends: () => mySends, says: voiceSays,
+    api: VOICE, voiceMark, waiting: () => queueOf(pendingVoices), canModerate, logTeam, stampKey, mySends: () => mySends, says: voiceSays,
     voicesChanged: (story) => { if (story === reading.id) readVoice(story); refresh(); },
     onChange: (fn) => changeHooks.push(fn)
   }), { lib: m })).catch((e) => { voiceTools = null; throw e; });
@@ -1346,7 +1461,7 @@ function readVoice(id) {
 function syncVoice() {
   if (!VOICE || !document.querySelector("[data-voice-panel]")) return;
   const own = reading.id && reading.data && { id: reading.id, uid: reading.data.uid };
-  const needed = own && me.user && (me.user.uid === own.uid || (me.admin && voiced));
+  const needed = own && me.user && (me.user.uid === own.uid || (canModerate(own.uid) && voiced));
   if (!needed && !voiceTools) return;
   voices().then((v) => v.open(needed ? own : null, voiced), (e) => console.warn("[community] voice", e));
 }
@@ -1387,7 +1502,9 @@ function ownPhotoHTML() {
 }
 
 function photoReportsFor(uid) { return photoReports.filter((r) => r.target === uid); }
-function reportedPhotoIds() { return [...new Set(photoReports.map((r) => r.target))]; }
+function reportedPhotoIds() { return [...new Set(photoReports.map((r) => r.target))].filter(canModerate); }
+/* What waits for a check and this member may decide (null while loading). */
+const queueOf = (list) => list && list.filter((x) => canModerate(x.uid));
 async function loadPhotoPeople() {
   const missing = reportedPhotoIds().filter((uid) => !(uid in photoPeople));
   if (!missing.length) return;
@@ -1664,7 +1781,9 @@ function dmUnread() {
 }
 // The automatic check finds the worst first: these go to the top of the team's list.
 const DM_ORDER = ["threat", "selfharm", "sexual", "swear", "insult", "personal", "spam"];
-function dmFlaggedIds() { return [...new Set(dmFlags.map((f) => f.msg))]; }
+/* A flagged conversation of the team itself goes to someone above both of its readers. */
+function dmJudge(chat) { return String(chat).split("_").every(canModerate); }
+function dmFlaggedIds() { return [...new Set(dmFlags.filter((f) => dmJudge(f.chat)).map((f) => f.msg))]; }
 const dmNames = {}; // uid → name, for the flags (the team reads profiles)
 function loadDmNames() {
   dmFlags.forEach((f) => [f.uid, f.to].forEach((uid) => {
@@ -1727,9 +1846,9 @@ function renderAccount() {
   }
   const name = (me.profile && me.profile.name) || "";
   const flagged = me.admin ? reportedIds().length + reportedTaleIds().length + reportedPhotoIds().length + dmFlaggedIds().length : 0;
-  const waiting = me.admin && pendingSubs ? pendingSubs.length : 0;
-  const faces = me.admin && pendingPhotos ? pendingPhotos.length : 0;
-  const spoken = me.admin && pendingVoices ? pendingVoices.length : 0;
+  const waiting = (queueOf(pendingSubs) || []).length;
+  const faces = (queueOf(pendingPhotos) || []).length;
+  const spoken = (queueOf(pendingVoices) || []).length;
   const open = flagged + waiting + faces + spoken + news.length;
   const label = t("auth.profileOf", { name }) + (flagged ? ", " + t("auth.reportsBadge", { n: flagged }) : "") +
     (waiting ? ", " + t("auth.queueBadge", { n: waiting }) : "") + (faces ? ", " + t("photo.badge", { n: faces }) : "") + (spoken ? ", " + t("voice.badge", { n: spoken }) : "") + (news.length ? ", " + t("news.badge", { n: news.length }) : "");
@@ -1825,6 +1944,7 @@ const VIEWS = {
       : a.indexOf("face-") === 0 ? t("avatar." + a.slice(5)) : t("auth.avatarN", { n: +a.slice(6) + 1 });
     return '<h2 id="modal-title">' + esc(t("auth.profileTitle")) + "</h2>" +
       (nameClash ? '<p class="modal-lede name-clash" role="note">' + esc(t("auth.nameClash", { name: p.name || "" })) + "</p>" : "") +
+      (p.nameOff ? '<p class="modal-lede name-clash" role="note">' + esc(t("auth.nameOff", { name: p.name || "" })) + "</p>" : "") +
       '<form data-form="profile" novalidate>' +
       field("name", "text", "auth.name", { auto: "nickname", max: 40, value: dialog.draft.name != null ? dialog.draft.name : p.name || "", hint: "auth.nameHint" }) +
       '<fieldset class="avatars"><legend>' + esc(t("auth.avatar")) + "</legend>" +
@@ -1841,9 +1961,9 @@ const VIEWS = {
       '<a class="btn btn-quiet btn-sm" href="write.html">' + esc(t("map.write")) + "</a>" +
       '<a class="btn btn-quiet btn-sm" href="add.html#mine">' + esc(t("auth.myStories")) + "</a>" +
       (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#users">' + esc(t("auth.usersLink")) + "</a>" : "") +
-      (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#queue">' + esc(t("auth.queueLink", { n: pendingSubs ? pendingSubs.length : 0 })) + "</a>" +
-        (PHOTOS || (pendingPhotos || []).length ? '<a class="btn btn-quiet btn-sm" href="add.html#photos">' + esc(t("photo.queueLink", { n: (pendingPhotos || []).length })) + "</a>" : "") +
-        (VOICE ? '<a class="btn btn-quiet btn-sm" href="add.html#voices">' + esc(t("voice.queueLink", { n: (pendingVoices || []).length })) + "</a>" : "") +
+      (me.admin ? '<a class="btn btn-quiet btn-sm" href="add.html#queue">' + esc(t("auth.queueLink", { n: (queueOf(pendingSubs) || []).length })) + "</a>" +
+        (PHOTOS || (queueOf(pendingPhotos) || []).length ? '<a class="btn btn-quiet btn-sm" href="add.html#photos">' + esc(t("photo.queueLink", { n: (queueOf(pendingPhotos) || []).length })) + "</a>" : "") +
+        (VOICE ? '<a class="btn btn-quiet btn-sm" href="add.html#voices">' + esc(t("voice.queueLink", { n: (queueOf(pendingVoices) || []).length })) + "</a>" : "") +
         '<a class="btn btn-quiet btn-sm" href="add.html#reports">' + esc(t("auth.reportsLink", { n: reportedIds().length + reportedTaleIds().length + reportedPhotoIds().length })) + "</a>" : "") + "</p>" +
       (me.admin ? reportsHTML() : "") +
       '<div class="modal-foot"><button class="btn btn-quiet" type="button" data-act="signout">' + esc(t("auth.signout")) + "</button>" +
@@ -1858,6 +1978,14 @@ const VIEWS = {
       esc(t("tale.reason." + r)) + "</span></label>").join("") + "</fieldset>" +
     field("note", "text", "c.reportNote", { max: 300 }) +
     status + '<button class="btn btn-primary btn-block" type="submit">' + esc(t("c.reportSend")) + "</button>" +
+    '<button class="btn btn-quiet btn-block" type="button" data-act="close">' + esc(t("auth.cancel")) + "</button></form>",
+
+  taleReturn: () => !me.user ? VIEWS.signin() :
+    '<h2 id="modal-title">' + esc(t("tale.returnTitle")) + "</h2>" +
+    '<p class="modal-lede">' + esc(t("tale.returnLede")) + "</p>" +
+    '<form data-form="taleReturn" novalidate><div class="field"><label for="f-why">' + esc(t("add.qReason")) + "</label>" +
+    '<textarea id="f-why" name="why" rows="3" maxlength="500">' + esc(dialog.draft.why || "") + "</textarea></div>" +
+    status + '<button class="btn btn-danger btn-block" type="submit">' + esc(t("tale.return")) + "</button>" +
     '<button class="btn btn-quiet btn-block" type="button" data-act="close">' + esc(t("auth.cancel")) + "</button></form>",
 
   photoReport: () => photoReasonView("photoReport", "photo.reportTitle", "photo.reportLede",
@@ -1917,7 +2045,7 @@ const dialog = {
       if (e.target.type === "file") return;
       this.dirty = true;
       e.target.setAttribute("data-typed", "");
-      if (e.target.name === "name" || e.target.name === "avatar") this.draft[e.target.name] = e.target.value;
+      if (["name", "avatar", "why"].indexOf(e.target.name) >= 0) this.draft[e.target.name] = e.target.value;
     });
     el.addEventListener("change", (e) => {
       if (e.target.hasAttribute("data-photo-file")) this.pickPhoto(e.target);
@@ -1976,7 +2104,7 @@ const dialog = {
     });
     if (said) this.setStatus(said[0], said[1]); // a re-render keeps the message on screen
     if (!keep) {
-      const first = this.el.querySelector(".modal-body input:not([type=radio]):not([type=checkbox]), .modal-body .btn");
+      const first = this.el.querySelector(".modal-body input:not([type=radio]):not([type=checkbox]), .modal-body textarea, .modal-body .btn");
       if (first) first.focus();
     }
   },
@@ -1991,7 +2119,7 @@ const dialog = {
   refresh() {
     if (!this.el || !this.el.open || this.busy) return;
     if (this.view === "verify" && me.verified) return this.close();
-    if (this.view === "profile" && this.dirty) return;
+    if ((this.view === "profile" || this.view === "taleReturn") && this.dirty) return;
     this.show(this.view, true);
   },
 
@@ -2097,6 +2225,15 @@ const dialog = {
       toast(t("c.reportThanks"));
     });
 
+    if (kind === "taleReturn") return this.run(btn, async () => {
+      const why = v("why").replace(/\s+/g, " ").trim().slice(0, 500);
+      if (why.length < 3) fail("add.errReason");
+      await returnTale(this.target, why);
+      this.close();
+      toast(t("tale.returned"));
+      location.href = "stories.html";
+    });
+
     if (kind === "photoReport" || kind === "photoDown") return this.run(btn, async () => {
       const checked = form.querySelector('input[name="reason"]:checked');
       if (!checked) fail("c.reportPick");
@@ -2142,7 +2279,11 @@ const dialog = {
     if (name === "dismissTale" || name === "dismiss") {
       const id = button.getAttribute("data-id");
       const task = () => (name === "dismiss" ? dismissReports(id)
-        : dismissTaleReports(id, logTale(F.writeBatch(db), "dismiss", id, reportedTales[id] || {})).commit().then(() => refresh()))
+        : (() => {
+          const batch = F.writeBatch(db);
+          if (reportedTales[id]) logTale(batch, "dismiss", id, reportedTales[id]);
+          return dismissTaleReports(id, batch).commit().then(() => refresh());
+        })())
         .then(() => toast(t("c.dismissDone")));
       if (this.el && this.el.contains(button)) return this.run(button, task);
       // The list on add.html, outside the dialog.
@@ -2184,6 +2325,13 @@ const dialog = {
       button.disabled = true;
       return removeModerator(uid).then(() => toast(t("team.removed")), (e) => { button.disabled = false; toast(errorText(e)); });
     }
+    if (name === "changeRole") { // the same list: a moderator becomes a deputy, or back
+      const uid = button.getAttribute("data-id"), role = button.getAttribute("data-role") === "deputy" ? "deputy" : "moderator";
+      const who = (team && team[uid] && team[uid].name) || uid;
+      if (!confirm(t(role === "deputy" ? "team.makeDeputyAsk" : "team.toModeratorAsk", { name: who }))) return;
+      button.disabled = true;
+      return addModerator(uid, role).then(() => toast(t("team.changed")), (e) => { button.disabled = false; toast(errorText(e)); });
+    }
     if (name === "signout") {
       await A.signOut(auth);
       this.close();
@@ -2201,7 +2349,7 @@ async function saveProfile(name, avatar) {
   if (avatar === "photo" && !photoURL) avatar = "sigil-0";
   const old = (me.profile && me.profile.name) || "";
   const batch = F.writeBatch(db);
-  batch.update(F.doc(db, "users", user.uid), { name, avatar, photoURL });
+  batch.update(F.doc(db, "users", user.uid), { name, avatar, photoURL, ...(me.profile && me.profile.nameOff ? { nameOff: F.deleteField() } : {}) });
   if (name !== old) {
     // the new name is taken and the old one let go, together with the profile
     if (await nameOwner(name) !== user.uid) batch.set(nameRef(name), { uid: user.uid });
@@ -2210,10 +2358,14 @@ async function saveProfile(name, avatar) {
   await batch.commit();
   nameClash = false;
   await copyPerson(user.uid, { name, avatar, photoURL });
-  // So do the reader's published stories and their catalog entries (one story a batch:
-  // the rules let an author change one entry at a time).
+  await copyAuthorName(user.uid, name);
+}
+
+/* So do the reader's published stories and their catalog entries (one story a batch:
+   the rules let one entry change at a time). */
+async function copyAuthorName(uid, name) {
   try {
-    const tales = await F.getDocs(F.query(F.collection(db, "tales"), F.where("uid", "==", user.uid)));
+    const tales = await F.getDocs(F.query(F.collection(db, "tales"), F.where("uid", "==", uid)));
     const stale = tales.docs.filter((d) => d.data().authorName !== name);
     const listed = stale.length ? await catalogState() : null;
     for (const d of stale) {
@@ -2226,8 +2378,13 @@ async function saveProfile(name, avatar) {
 }
 
 /* Comments and club topics carry a copy of the author's name and avatar: brings them up to
-   date. A moderator's decision on a photo is copied the same way (no name then). */
+   date. The team's decision on a photo or a name is copied the same way, as the profile has it now. */
 async function copyPerson(uid, fields) {
+  if (uid !== me.user.uid) {
+    const u = (await F.getDoc(F.doc(db, "users", uid))).data();
+    if (!u) return;
+    fields = { name: u.name, avatar: u.avatar, photoURL: u.photoURL == null ? null : u.photoURL };
+  }
   const differs = (c) => Object.keys(fields).some((k) => c[k] !== fields[k]);
   const mine = await F.getDocs(F.query(F.collection(db, "comments"), F.where("uid", "==", uid)));
   await inBatches(mine.docs.filter((d) => differs(d.data())), (batch, d) => batch.update(d.ref, fields));
@@ -2235,6 +2392,30 @@ async function copyPerson(uid, fields) {
     const topics = await F.getDocs(F.query(F.collection(db, "topics"), F.where("uid", "==", uid)));
     await inBatches(topics.docs.filter((d) => !d.data().deleted && differs(d.data())), (batch, d) => batch.update(d.ref, fields));
   } catch (e) { console.warn("[community] topics", e); }
+}
+
+/* The team takes off a name that breaks the rules: the reader becomes "Reader 4821" (in the language
+   the team member reads the site in) until they pick another; nobody can take the old one again. */
+const NEUTRAL = { ru: "Читатель", en: "Reader", he: "קורא", uk: "Читач" };
+async function resetName(uid) {
+  const user = await F.getDoc(F.doc(db, "users", uid));
+  if (!user.exists()) return;
+  const old = user.data().name || "";
+  let name = "";
+  for (let i = 0; i < 8 && !name; i++) {
+    const next = (NEUTRAL[site.lang()] || NEUTRAL.en) + " " + (1000 + Math.floor(Math.random() * (i < 4 ? 9000 : 999000)));
+    if (!(await nameOwner(next))) name = next;
+  }
+  if (!name) throw { code: "unavailable" };
+  const batch = F.writeBatch(db);
+  const nameOff = logTeam(batch, "name", uid, { uid, name: old });
+  batch.update(F.doc(db, "users", uid), { name, nameOff });
+  batch.set(nameRef(name), { uid });
+  if (old && await nameOwner(old) === uid) batch.update(nameRef(old), { uid: "off" });
+  await batch.commit();
+  await copyPerson(uid);
+  await copyAuthorName(uid, name);
+  refresh();
 }
 
 /* The pace limits live in the profile, and the rules let it go only once they are over
@@ -2316,7 +2497,7 @@ async function deleteAccount(password) {
   for (const coll of ["shelf", "follows"]) {
     try { await F.deleteDoc(F.doc(db, coll, uid)); } catch (e) { console.warn("[community] " + coll, e); }
   }
-  for (const coll of ["reports", "taleReports", "photoReports", "submissions"]) {
+  for (const coll of ["reports", "taleReports", "photoReports", "submissions", "taleVersions"]) {
     try {
       const own = await F.getDocs(F.query(F.collection(db, coll), F.where("uid", "==", uid)));
       await inBatches(own.docs, (batch, d) => batch.delete(d.ref));
@@ -2698,19 +2879,19 @@ function pushTales() {
   syncVoice();
 }
 
-/* The author or a moderator takes a story off the site (reading page). */
+/* The author takes their story off the site (reading page). */
 async function removeTale(button) {
   if (!confirm(t("tale.removeAsk"))) return;
   button.disabled = true;
   try {
     const id = button.getAttribute("data-tale-remove");
-    await dropVoices(id, (reading.data || {}).uid);
+    await dropVoices(id, me.user.uid);
     const listed = await catalogState();
-    const batch = me.admin ? dismissTaleReports(id, F.writeBatch(db)) : F.writeBatch(db);
-    if (me.admin) logTale(batch, "takedown", id, reading.data || {});
+    const batch = F.writeBatch(db);
     batch.delete(F.doc(db, "tales", id));
     if (listed && listed.has(id)) catalogDrop(batch, id);
     await batch.commit();
+    await dropVersions(id);
     toast(t("tale.removed"));
     location.href = "stories.html";
   } catch (e) {
@@ -2719,17 +2900,65 @@ async function removeTale(button) {
   }
 }
 
+/* What an author writes: these fields go from a submission to the story, and to its versions. */
+const CONTENT = ["lang", "genre", "title", "summary", "body", "sourceType", "sourceNote", "origin", "place", "cover"];
+const pick = (x, fields) => Object.fromEntries(fields.filter((k) => x[k] !== undefined).map((k) => [k, x[k]]));
+
+/* The team takes a story off the site: it goes back to its author with a reason, text and all, and
+   waits in "My stories". Corrected and published again, it gets its old address. */
+async function returnTale(id, reason) {
+  const snap = await F.getDoc(F.doc(db, "tales", id));
+  if (!snap.exists()) { const e = new Error(t("tale.gone")); e.local = true; throw e; }
+  const x = snap.data();
+  const listed = await catalogState();
+  const batch = dismissTaleReports(id, F.writeBatch(db));
+  batch.delete(snap.ref);
+  batch.set(F.doc(db, "submissions", id), {
+    ...pick(x, CONTENT.concat(["ai", "uid", "authorName"])),
+    storyId: null, status: "rejected", reason, createdAt: x.publishedAt, updatedAt: F.serverTimestamp()
+  });
+  if (listed && listed.has(id)) catalogDrop(batch, id);
+  logTale(batch, "return", id, { title: x.title, uid: x.uid, note: reason }, stampKey("return", id, x.updatedAt));
+  await batch.commit();
+  await dropVoices(id, x.uid); // (the rules let the team delete them once the story is gone)
+}
+
+/* The author brings back the version from before the team's latest correction. */
+async function undoEdit(id) {
+  const snap = await F.getDoc(F.doc(db, "tales", id)), x = snap.data();
+  const v = (await F.getDoc(F.doc(db, "taleVersions", x.edit))).data();
+  const tale = Object.assign({}, x, v.old);
+  const change = Object.assign({}, v.old, { edit: v.prev || "" });
+  CONTENT.forEach((k) => { if (k in x && !(k in v.old)) { change[k] = F.deleteField(); delete tale[k]; } });
+  const listed = await catalogState();
+  const batch = F.writeBatch(db);
+  batch.update(snap.ref, change);
+  logTale(batch, "undo", id, { title: tale.title, uid: x.uid }, "undo_" + x.edit);
+  if (listed && listed.has(id)) {
+    const was = listed.get(id); // its dates stay
+    catalogPut(batch, id, Object.assign(tale, { publishedAt: was.publishedAt, updatedAt: was.updatedAt }), was);
+  }
+  await batch.commit();
+}
+/* The author's story is gone for good: so are the versions kept of it. */
+async function dropVersions(story) {
+  try {
+    const own = await F.getDocs(F.query(F.collection(db, "taleVersions"), F.where("uid", "==", me.user.uid), F.where("story", "==", story)));
+    await inBatches(own.docs, (batch, d) => batch.delete(d.ref));
+  } catch (e) { console.warn("[community] versions", e); }
+}
+
 /* A moderator puts the AI mark on a story or takes it off (reading page), with its catalog entry. */
 async function setTaleAi(button) {
   const id = button.getAttribute("data-tale-ai"), ai = button.getAttribute("data-ai-to") === "true";
   if (!confirm(t(ai ? "tale.aiMarkAsk" : "tale.aiUnmarkAsk"))) return;
   button.disabled = true;
   try {
-    const listed = await catalogState();
+    const [listed, snap] = [await catalogState(), await F.getDoc(F.doc(db, "tales", id))];
+    const tale = Object.assign({}, snap.data(), { ai });
     const batch = F.writeBatch(db);
-    batch.update(F.doc(db, "tales", id), { ai });
-    if (listed && listed.has(id)) batch.update(catalogRef(), new F.FieldPath("items", id, "ai"), ai, "last", id);
-    logTale(batch, ai ? "aimark" : "aiunmark", id, reading.data || {});
+    batch.update(snap.ref, { ai, log: logTale(batch, ai ? "aimark" : "aiunmark", id, tale) });
+    if (listed && listed.has(id)) catalogPut(batch, id, tale, listed.get(id));
     await batch.commit();
     toast(t(ai ? "tale.aiMarked" : "tale.aiUnmarked"));
   } catch (e) {
@@ -2873,6 +3102,8 @@ const thread = {
     } else if (!me.verified) {
       html = '<div class="c-gate"><p>' + esc(t("c.verifyToWrite")) + "</p>" +
         '<button class="btn btn-primary btn-sm" type="button" data-act="verify">' + esc(t("auth.verifyOpen")) + "</button></div>";
+    } else if (this.closed()) {
+      html = '<div class="c-gate"><p>' + esc(t("topic.lockedNote")) + "</p></div>";
     } else if (me.banned || me.muted) {
       html = '<div class="c-gate c-gate-col">' + sanctionNote() + "</div>";
     } else {
@@ -2881,6 +3112,9 @@ const thread = {
     }
     this.preserve(box, html);
   },
+
+  /* A club topic closed by the team takes no new replies (js/topics.js says so). */
+  closed() { return /^topic-/.test(this.id || "") && this.topicLocked === true; },
 
   renderList() {
     if (!this.box || !this.id) return;
@@ -2915,7 +3149,7 @@ const thread = {
       const kids = (replies[c.id] || []).filter(shown).sort(byTime);
       return '<li class="c-item' + (this.flash === c.id ? " c-flash" : "") + '" data-id="' + esc(c.id) + '">' + this.commentHTML(c, true) +
         (kids.length ? '<ol class="c-replies">' + kids.map((r) => '<li class="c-item' + (this.flash === r.id ? " c-flash" : "") + '" data-id="' + esc(r.id) + '">' + this.commentHTML(r, false) + "</li>").join("") + "</ol>" : "") +
-        (this.reply === c.id && me.verified && !me.banned
+        (this.reply === c.id && me.verified && !me.banned && !this.closed()
           ? '<div class="c-reply-form">' + this.form(this.id + ":reply:" + c.id, { label: "c.replyLabel", submit: "c.send", cancel: true, rows: 2 }) + "</div>" : "") +
         "</li>";
     }).join("") + (this.more ? '<li class="c-more"><button class="btn btn-quiet btn-sm" type="button" data-c="more">' + esc(t("c.more")) + "</button></li>" : ""));
@@ -2926,7 +3160,7 @@ const thread = {
     const uid = me.user && me.user.uid;
     const ms = millis(c.createdAt);
     if (c.deleted || c.hidden) {
-      const restore = c.hidden && me.admin
+      const restore = c.hidden && canModerate(c.uid)
         ? ' <button class="link-btn" type="button" data-c="unhide">' + esc(t("c.unhide")) + "</button>" : "";
       return '<div class="c-body c-gone">' + esc(t(c.hidden ? "c.hidden" : "c.deleted")) + restore + "</div>";
     }
@@ -2936,7 +3170,7 @@ const thread = {
     let actions = '<button class="c-like" type="button" data-c="like" aria-pressed="' + !!liked +
       (this.busy[c.id] ? '" disabled aria-busy="true' : "") + '" aria-label="' +
       esc(t("c.likeN", { n: likes })) + '">' + site.icons.heart + (likes || "") + "</button>";
-    if (!me.banned && !me.muted) {
+    if (!me.banned && !me.muted && !this.closed()) {
       actions += '<button class="c-act" type="button" data-c="reply"' + (top ? "" : ' data-to="' + esc(c.parent) + '"') + ">" + esc(t("c.reply")) + "</button>";
     }
     if (mine && !me.banned && !me.muted) actions += '<button class="c-act" type="button" data-c="edit">' + esc(t("c.edit")) + "</button>";
@@ -2946,22 +3180,18 @@ const thread = {
         ? '<span class="c-act c-reported">' + esc(t("c.reported")) + "</span>"
         : '<button class="c-act" type="button" data-c="report">' + esc(t("c.report")) + "</button>";
     }
-    const flags = me.admin ? reportsFor(c.id).length : 0;
+    const mod = canModerate(c.uid);
+    const flags = mod ? reportsFor(c.id).length : 0;
     if (flags) actions += '<button class="c-act c-mod" type="button" data-c="dismiss">' + esc(t("c.dismiss")) + "</button>";
-    if (me.admin && !mine) {
-      const onTeam = !!(team && team[c.uid]);
+    if (mod && !mine) {
+      const onTeam = rankOf(c.uid) > 0;
       actions += '<button class="c-act c-mod" type="button" data-c="hide">' + esc(t("c.hide")) + "</button>";
-      // the team is not blocked or silenced (the rules refuse it); any moderator silences,
-      // only the owner blocks; the owner can add a reader to the team
+      // the team is not blocked or silenced (the rules refuse it); how long a block lasts depends
+      // on the rank (termsOf); the owner can add a reader to the team
       if (!onTeam && c.uid) {
-        actions += isMuted(c.uid)
-          ? '<button class="c-act c-mod" type="button" data-c="unmute">' + esc(t("c.unmute")) + "</button>"
-          : '<button class="c-act c-mod" type="button" data-c="mute">' + esc(t("c.mute")) + "</button>";
-        if (me.owner) {
-          actions += isBanned(c.uid)
-            ? '<button class="c-act c-mod" type="button" data-c="unban">' + esc(t("c.unban")) + "</button>"
-            : '<button class="c-act c-mod" type="button" data-c="ban">' + esc(t("c.ban")) + "</button>";
-        }
+        const act = (what) => '<button class="c-act c-mod" type="button" data-c="' + what + '">' + esc(t("c." + what)) + "</button>";
+        if (!isMuted(c.uid)) actions += act("mute"); else if (mayLift(mutes[c.uid])) actions += act("unmute");
+        if (!isBanned(c.uid)) actions += act("ban"); else if (mayLift(bans[c.uid])) actions += act("unban");
       }
       if (me.owner && team && !onTeam && !isBanned(c.uid) && c.uid && !c.deleted) {
         actions += '<button class="c-act c-mod" type="button" data-c="makemod">' + esc(t("team.make")) + "</button>";
@@ -2993,14 +3223,14 @@ const thread = {
       body + (this.edit === c.id ? "" : '<div class="c-actions">' + actions + "</div>") + confirm + note + "</div></article>";
   },
 
-  /* Silence (any moderator) or block (the owner): a term and a reason the reader will see. */
+  /* Silence or block: a term and a reason the reader will see. */
   sanctionForm(c, kind) {
     const key = this.id + ":" + kind + ":" + c.id;
-    const term = +(this.drafts[key + ":term"] || TERMS[kind][1]);
+    const term = +(this.drafts[key + ":term"] || usualTerm(kind));
     return '<form class="c-report" data-sanction="' + esc(c.id) + '" data-kind="' + kind + '"><fieldset><legend>' +
       esc(t(kind === "ban" ? "c.banAsk" : "c.muteAsk", { name: c.name })) + "</legend>" +
-      '<p class="c-hint">' + esc(t(kind === "ban" ? "c.banWhat" : "c.muteWhat")) + "</p>" +
-      '<label class="check">' + esc(t("ban.term")) + ' <select name="term">' + TERMS[kind].map((h) =>
+      '<p class="c-hint">' + esc(banWhat(kind)) + "</p>" +
+      '<label class="check">' + esc(t("ban.term")) + ' <select name="term">' + termsOf(kind).map((h) =>
         '<option value="' + h + '"' + (h === term ? " selected" : "") + ">" + esc(termText(h)) + "</option>").join("") + "</select></label>" +
       "</fieldset>" +
       '<textarea data-draft="' + esc(key) + '" rows="2" maxlength="300" aria-label="' + esc(t("ban.reasonLabel")) + '" placeholder="' + esc(t("ban.reasonLabel")) + '"></textarea>' +
@@ -3020,7 +3250,7 @@ const thread = {
     const reason = (this.drafts[key] || "").replace(/\s+/g, " ").trim().slice(0, 300);
     if (reason.length < 3) { hint.textContent = t("ban.reasonNeeded"); hint.classList.add("c-error"); return; }
     const hours = +form.elements.term.value;
-    if (TERMS[kind].indexOf(hours) < 0) return;
+    if (termsOf(kind).indexOf(hours) < 0) return;
     this.busy[key] = true;
     button.disabled = true;
     try {
@@ -3193,17 +3423,19 @@ const thread = {
       return this.write(id, () => {
         const batch = F.writeBatch(db);
         batch.set(F.doc(db, "modlog", id), { text: c.text, uid: c.uid, name: c.name, thread: c.thread, by: me.user.uid, at: F.serverTimestamp() });
-        batch.update(F.doc(db, "comments", id), { hidden: true, text: "" });
+        const log = logTeam(batch, "hide", id, { uid: c.uid, name: c.name, note: c.thread });
+        batch.update(F.doc(db, "comments", id), { hidden: true, text: "", log });
         dismissReports(id, batch); // hidden means handled
         return batch.commit();
       });
     }
     if (act === "unhide") {
       return this.write(id, async () => {
-        const log = await F.getDoc(F.doc(db, "modlog", id));
+        const kept = await F.getDoc(F.doc(db, "modlog", id));
         const batch = F.writeBatch(db);
-        batch.update(F.doc(db, "comments", id), { hidden: false, text: log.exists() ? log.data().text : "" });
-        if (log.exists()) batch.delete(log.ref);
+        const log = logTeam(batch, "unhide", id, { uid: c.uid, name: c.name, note: c.thread });
+        batch.update(F.doc(db, "comments", id), { hidden: false, text: kept.exists() ? kept.data().text : "", log });
+        if (kept.exists()) batch.delete(kept.ref);
         return batch.commit();
       });
     }
@@ -3328,6 +3560,13 @@ document.addEventListener("click", (e) => {
   if (followBtn) { toggleFollow(followBtn); return; }
   const takeDown = e.target.closest("[data-tale-remove]");
   if (takeDown) { removeTale(takeDown); return; }
+  const giveBack = e.target.closest("[data-tale-return]");
+  if (giveBack) {
+    dialog.build();
+    dialog.target = giveBack.getAttribute("data-tale-return");
+    dialog.open("taleReturn");
+    return;
+  }
   const aiMark = e.target.closest("[data-tale-ai]");
   if (aiMark) { setTaleAi(aiMark); return; }
   const flagStory = e.target.closest("[data-tale-report]");
@@ -3361,7 +3600,7 @@ document.addEventListener("click", (e) => {
   else dialog.act(act, btn);
 });
 
-/* The owner adds a moderator by their account id (add.html, the team list). */
+/* The owner takes a reader on the team by their account id (add.html, the team list). */
 document.addEventListener("submit", async (e) => {
   const form = e.target.closest && e.target.closest("form[data-form=addMod]");
   if (!form) return;
@@ -3374,11 +3613,12 @@ document.addEventListener("submit", async (e) => {
   try {
     const user = await F.getDoc(F.doc(db, "users", uid));
     if (!user.exists()) { toast(t("team.errUid")); return; }
-    if (!confirm(t("team.makeAsk", { name: user.data().name || uid }))) return;
-    await addModerator(uid);
+    const role = form.elements.role.value === "deputy" ? "deputy" : "moderator";
+    if (!confirm(t(role === "deputy" ? "team.makeDeputyAsk" : "team.makeAsk", { name: user.data().name || uid }))) return;
+    await addModerator(uid, role);
     const field = document.querySelector("#team-uid"); // the form may have been drawn again meanwhile
     if (field) field.value = "";
-    toast(t("team.added"));
+    toast(t(role === "deputy" ? "team.addedDeputy" : "team.added"));
   } catch (err) {
     toast(errorText(err));
   } finally {
@@ -3390,6 +3630,8 @@ document.addEventListener("jojo:lang", () => {
   if (auth) auth.languageCode = site.lang();
   renderAccount();
   renderReportsPage();
+  renderTaleLog();
+  renderTeamLog();
   renderSanctions();
   thread.notes = {}; // messages were in the old language
   thread.renderComposer();
@@ -3481,8 +3723,8 @@ async function main() {
     const page = await import("./submit.js?v=dev");
     page.start({
       F, db, me, t, esc, toast, errorText, relTime, millis, fullTime, site, watch, refresh,
-      pending: () => pendingSubs,
-      logTale,
+      pending: () => queueOf(pendingSubs),
+      logTale, stampKey, canModerate, undoEdit, dropVersions, noteOf, editedBy: (d) => versions[d.edit] || null,
       onChange: (fn) => changeHooks.push(fn),
       setMine, markNewsSeen, news: () => news,
       voiceOn: !!VOICE, dropVoices,
@@ -3499,7 +3741,7 @@ async function main() {
     const topics = await import("./topics.js?v=dev");
     topics.start({
       F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, plural,
-      avatarHTML, roleMark, profileHref, thread,
+      avatarHTML, roleMark, profileHref, thread, canModerate, logTeam,
       onChange: (fn) => changeHooks.push(fn)
     });
   }
@@ -3509,7 +3751,7 @@ async function main() {
       F, db, me, t, esc, toast, errorText, relTime, millis, fullTime, site, watch,
       avatarHTML, roleMark, profileHref,
       onChange: (fn) => changeHooks.push(fn),
-      dmChats: () => dmChats, dmFlags: () => dmFlags, dmDismiss, dmCloseCase,
+      dmChats: () => dmChats, dmFlags: () => dmFlags, dmDismiss, dmCloseCase, dmJudge, logTeam,
       voices: VOICE ? voices : null
     });
   }
@@ -3521,7 +3763,7 @@ async function main() {
       roles, onRoles: (fn) => document.addEventListener("jojo:roles", fn),
       onChange: (fn) => changeHooks.push(fn),
       team: () => team, bans: () => bans, mutes: () => mutes, isBanned, isMuted,
-      TERMS, termText, untilText, applySanction, liftSanction, addModerator, removeModerator,
+      canModerate, rankOf, mayLift, termsOf, usualTerm, banWhat, resetName, termText, untilText, applySanction, liftSanction, addModerator, removeModerator,
       supporters, isSupporter, giveSupport, endSupport,
       openProfile: () => dialog.open("profile"),
       hasPhoto: (u) => !!u && u.avatar === "photo" && (PHOTO_RE.test(u.photoURL || "") || isOwnPhoto(u.photoURL)),

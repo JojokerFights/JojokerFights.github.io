@@ -696,11 +696,46 @@ try {
     assert(await author.isDisabled("input[name=ai][value=no]") && await author.isChecked("input[name=ai][value=yes]"), "an edit keeps the mark");
     await author.goto(BASE + "add.html");
   });
-  await check("a moderator can take a story down from the reading page", async () => {
+  await check("a moderator corrects the story's card; its author sees why and puts it back", async () => {
+    const before = (await list("tales")).find((x) => x.id === taleId);
+    await mod.goto(BASE + "story.html#tale-" + taleId);
+    await mod.click(".tale-tools a[href^='write.html#fix-']");
+    await mod.waitForSelector("#tale-form:not([hidden]) [data-editing]:has-text('карточку чужой истории')");
+    assert(await mod.$eval("#tf-body", (el) => el.readOnly) && await mod.$eval("#tf-title", (el) => el.readOnly), "a moderator does not change the text");
+    assert(await mod.isHidden("#tale-form input[name=rights]") && await mod.isHidden("#tale-form input[name=ai]"), "no author's questions");
+    const genre = before.genre === "dark" ? "epic" : "dark";
+    await mod.selectOption("#tf-genre", genre);
+    await mod.click("[data-send]");
+    await mod.waitForSelector("#tale-form [data-error]:has-text('что и почему')");
+    await mod.fill("#tf-fix", "Жанр ближе к тёмному фэнтези");
+    await shot(mod, "t09-fix");
+    await mod.click("[data-send]");
+    await mod.waitForURL(/story\.html#tale-/);
+    const now = (await list("tales")).find((x) => x.id === taleId);
+    assert(now.genre === genre && now.title === before.title && now.edit, "corrected: " + now.genre);
+    assert((await catalogItems())[taleId].genre === genre, "the catalog too");
+    await author.goto(BASE + "add.html");
+    await author.waitForSelector(`[data-tale="${taleId}"] .tale-reason:has-text('Жанр ближе к тёмному фэнтези')`);
+    await shot(author, "t10-corrected");
+    await author.click(`[data-tale="${taleId}"] [data-tale-act=undo]`);
+    await author.waitForSelector(`[data-tale="${taleId}"] [data-tale-act=undo]`, { state: "detached" });
+    const back = (await list("tales")).find((x) => x.id === taleId);
+    assert(back.genre === before.genre && (await catalogItems())[taleId].genre === before.genre, "as it was: " + back.genre);
+  });
+  await check("a moderator returns a published story to its author with a reason; the text is not lost", async () => {
     const he = (await list("tales")).find((x) => x.lang === "he");
     await mod.goto(BASE + "story.html#tale-" + he.id);
-    await mod.click("[data-tale-remove]");
+    await mod.click("[data-tale-return]");
+    await mod.click(".modal [type=submit]");
+    await mod.waitForSelector(".modal [data-error]:has-text('что поправить')");
+    await mod.fill(".modal textarea", "Укажите источник легенды");
+    await shot(mod, "t11-return");
+    await mod.click(".modal [type=submit]");
     await mod.waitForURL(/stories\.html/);
+    const sent = (await list("submissions")).find((x) => x.id === he.id);
+    assert(sent && sent.status === "rejected" && sent.body === he.body && sent.reason === "Укажите источник легенды", "back with its author");
+    await author.goto(BASE + "add.html");
+    await author.waitForSelector(`[data-sub="${he.id}"] .tale-reason:has-text('Укажите источник легенды')`);
     await mod.waitForFunction(() => document.querySelectorAll("[data-catalog] .card").length === 15);
     assert((await list("tales")).length === 1, "one left");
     const items = await catalogItems();
@@ -709,14 +744,14 @@ try {
   await check("the moderators' log lists every decision on stories", async () => {
     const log = await list("taleLog");
     const actions = new Set(log.map((x) => x.action));
-    for (const a of ["reject", "publish", "dismiss", "takedown"]) assert(actions.has(a), "logged " + a + ": " + [...actions]);
+    for (const a of ["reject", "publish", "dismiss", "return", "edit", "undo"]) assert(actions.has(a), "logged " + a + ": " + [...actions]);
     assert(log.every((x) => x.byName && x.by && x.title), "who and what: " + JSON.stringify(log[0]));
     const back = log.find((x) => x.action === "reject");
     assert(back.note.length >= 3, "the reason is kept");
     await mod.goto(BASE + "add.html#log");
     await mod.waitForSelector("#log:not([hidden]) .log-item");
-    assert((await mod.$$("#log .log-item")).length === log.length, "every entry shown");
-    await mod.waitForSelector("#log .log-item:has-text('снял(а) с сайта')");
+    assert((await mod.$$("[data-tale-log] .log-item")).length === log.length, "every entry shown");
+    await mod.waitForSelector("#log .log-item:has-text('вернул(а) автору опубликованную историю')");
     await author.goto(BASE + "add.html");
     await author.waitForSelector("#mine:not([hidden])");
     assert(await author.$eval("#log", (el) => el.hidden), "readers do not see the log");
@@ -731,7 +766,7 @@ try {
     const held = new Promise((r) => { release = r; });
     await mod.route(/documents:runQuery/, async (r) => { if (/"dmFlags"/.test(r.request().postData() || "")) await held; await r.continue(); });
     await mod.reload();
-    await mod.waitForSelector("#team .team-item:has-text('владелец')");
+    await mod.waitForSelector("#team .team-item:has-text('администратор')");
     await mod.waitForLoadState("load");
     await mod.waitForTimeout(500); // everything else has come
     await mod.fill("#team-uid", authorUid);
@@ -743,6 +778,14 @@ try {
     await mod.click("#team form[data-form=addMod] [type=submit]");
     await mod.waitForSelector("#team .team-item:has-text('Сказитель')");
     await mod.waitForFunction(() => document.querySelector("#team-uid").value === "");
+    // promoted to a deputy and back
+    for (const role of ["deputy", "moderator"]) {
+      await mod.click(`#team [data-act=changeRole][data-id="${authorUid}"]`);
+      for (let i = 0; i < 50 && (await getDoc("admins/" + authorUid)).role.stringValue !== role; i++) await mod.waitForTimeout(100);
+      assert((await getDoc("roles/team")).members.mapValue.fields[authorUid].stringValue === role, "now a " + role);
+      await mod.waitForSelector(`#team .team-item:has([data-id="${authorUid}"]) .st:text("${role === "deputy" ? "заместитель" : "модератор"}")`);
+      if (role === "deputy") await mod.locator("#team").screenshot({ path: `${SHOTS}/t12-team.png` });
+    }
     await author.goto(BASE + "add.html#team");
     await author.reload(); // the role is read when the page loads
     await author.waitForSelector("#team:not([hidden]) .team-item:has-text('Хранитель')");

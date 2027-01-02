@@ -199,7 +199,7 @@ export function start(C) {
   function panelHTML() {
     const b = (act, key, cls) => '<button class="btn ' + (cls || "btn-quiet") + ' btn-sm" type="button" data-voice-act="' + act + '"' + (busy ? " disabled" : "") + ">" + esc(t(key)) + "</button>";
     if (me.user.uid !== tale.uid) {
-      if (!me.admin || !voiced) return "";
+      if (!C.canModerate(tale.uid) || !voiced) return "";
       return downing ? '<form data-voice-down>' + reasons() + '<p class="photo-acts"><button class="btn btn-danger btn-sm" type="submit">' + esc(t("voice.takeDown")) + "</button>" + b("keep", "auth.cancel") + "</p></form>"
         : '<p class="photo-acts">' + b("down", "voice.takeDown") + "</p>";
     }
@@ -309,12 +309,18 @@ export function start(C) {
     C.voicesChanged(story);
   }
 
+  // the team's decisions go with an entry in the log, named by the time the recording's document had
+  async function decided(batch, action, coll, story, uid, note) {
+    const [now, tale] = await Promise.all([F.getDoc(F.doc(db, coll, story)), F.getDoc(F.doc(db, "tales", story))]);
+    C.logTeam(batch, action, story, { uid, name: tale.exists() ? tale.data().title : "", note }, C.stampKey("voice", story, now.exists() ? now.data().at : 0));
+  }
   async function takeDown(story, uid, reason) {
     await drop({ uid, story });
     const sent = F.doc(db, "voiceSends", story);
     const known = (await F.getDoc(sent)).exists(); // the author may have taken back a newer one
     const mark = await C.voiceMark(story, false);
     const batch = F.writeBatch(db);
+    await decided(batch, "voiceoff", "voices", story, uid, reason);
     batch.delete(F.doc(db, "voices", story));
     mark(batch);
     if (known) batch.update(sent, { status: "off", reason, by: me.user.uid, at: F.serverTimestamp() });
@@ -416,6 +422,7 @@ export function start(C) {
         await tell("/approve", { uid: s.uid, story: s.story, id: s.id });
         const mark = await C.voiceMark(s.story, true); // the headphones on the story's card
         const batch = F.writeBatch(db);
+        await decided(batch, "voiceok", "voiceSends", s.story, s.uid);
         mark(batch);
         batch.set(F.doc(db, "voices", s.story), { uid: s.uid, id: s.id, secs: s.secs, at: F.serverTimestamp() });
         batch.update(F.doc(db, "voiceSends", s.story), { status: "ok", reason: "", by: me.user.uid, at: F.serverTimestamp() });
@@ -428,7 +435,10 @@ export function start(C) {
       const s = of(e.target.getAttribute("data-vq-refuse")), reason = e.target.elements.reason.value;
       if (s) decide(e.target.querySelector("[type=submit]"), async () => {
         await drop({ uid: s.uid, story: s.story, id: s.id });
-        await F.updateDoc(F.doc(db, "voiceSends", s.story), { status: "no", reason, by: me.user.uid, at: F.serverTimestamp() });
+        const batch = F.writeBatch(db);
+        await decided(batch, "voiceno", "voiceSends", s.story, s.uid, reason);
+        batch.update(F.doc(db, "voiceSends", s.story), { status: "no", reason, by: me.user.uid, at: F.serverTimestamp() });
+        await batch.commit();
       }, "voice.refused");
     });
   }

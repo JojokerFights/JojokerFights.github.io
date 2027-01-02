@@ -106,7 +106,7 @@
     <section class="band" id="sanctions" hidden>
       <div class="wrap narrow">
         <h2 data-i18n="add.sanctionsTitle">Нарушители</h2>
-        <p class="lede" data-i18n="add.sanctionsLead">Кто сейчас заблокирован или заглушён, и журнал этих решений. Заглушить читателя может любой модератор (у его комментария), заблокировать — только владелец.</p>
+        <p class="lede" data-i18n="add.sanctionsLead">Кто сейчас заблокирован или заглушён, и журнал этих решений. Заглушить читателя может любой участник команды, до 30 дней. Модератор блокирует срочно, на 24 часа, заместитель — до 30 дней, администратор — на любой срок.</p>
         <div data-sanctions></div>
         <div data-sanction-log></div>
       </div>
@@ -115,15 +115,18 @@
     <section class="band band-mist" id="log" hidden>
       <div class="wrap narrow">
         <h2 data-i18n="add.logTitle">Журнал модерации</h2>
-        <p class="lede" data-i18n="add.logLead">Последние решения по историям: кто опубликовал, вернул автору или снял историю и кто отклонил жалобы. Видят только модераторы.</p>
+        <p class="lede" data-i18n="add.logLead">Последние решения команды. Без записи здесь решение не сохранится: так любое из них можно проверить. Видит только команда.</p>
+        <h3 class="log-title" data-i18n="add.logStories">Истории</h3>
         <div data-tale-log></div>
+        <h3 class="log-title" data-i18n="add.logOther">Комментарии, темы, фото, озвучка, сообщения и имена</h3>
+        <div data-team-log></div>
       </div>
     </section>
 
     <section class="band band-mist" id="users" hidden>
       <div class="wrap narrow">
         <h2 data-i18n="add.usersTitle">Пользователи</h2>
-        <p class="lede" data-i18n="add.usersLead">Все, кто зарегистрирован на сайте: поиск по имени или ID аккаунта, команда, писатели и нарушители. Отсюда можно закрыть читателю комментарии, заблокировать (только владелец) или сделать модератором.</p>
+        <p class="lede" data-i18n="add.usersLead">Все, кто зарегистрирован на сайте: поиск по имени или ID аккаунта, команда, писатели и нарушители. Отсюда можно закрыть читателю комментарии, заблокировать или сбросить имя, которое нарушает правила. Назначает в команду только администратор.</p>
         <div data-users></div>
       </div>
     </section>
@@ -131,7 +134,7 @@
     <section class="band" id="team" hidden>
       <div class="wrap narrow">
         <h2 data-i18n="add.teamTitle">Команда</h2>
-        <p class="lede" data-i18n="add.teamLead">Владелец и модераторы сайта. Назначать и снимать модераторов может только владелец.</p>
+        <p class="lede" data-i18n="add.teamLead">Администратор, заместители и модераторы сайта. Назначает, повышает и снимает только администратор. О нарушениях модераторов решает заместитель или администратор, о нарушениях заместителей — администратор.</p>
         <div data-team></div>
       </div>
     </section>

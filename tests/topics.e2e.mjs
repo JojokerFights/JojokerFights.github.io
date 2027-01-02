@@ -91,9 +91,9 @@ async function uidOf(name) {
   const doc = documents.find((d) => d.fields.name.stringValue === name);
   return doc && doc.name.split("/").pop();
 }
-async function makeAdmin(uid) {
+async function makeAdmin(uid, role) {
   await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/admins/${uid}`, {
-    method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" }, body: JSON.stringify({ fields: {} })
+    method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" }, body: JSON.stringify({ fields: role ? { role: { stringValue: role } } : {} })
   });
 }
 async function getDoc(p) {
@@ -292,6 +292,19 @@ try {
     await boris.click("[data-topic-act=hide]");
     await boris.waitForSelector("[data-topic-body] .topic-note", { state: "detached" });
   });
+  await check("a closed topic is read but takes no replies", async () => {
+    await boris.click("[data-topic-act=lock]");
+    await boris.waitForSelector("[data-topic-body] h1 .topic-flag:text('Закрыта')");
+    await anna.goto(BASE + "club.html#topic-" + topicId);
+    await anna.waitForSelector("#thread .c-new:has-text('Модератор закрыл это обсуждение')");
+    await anna.waitForSelector("#thread .c-text");
+    assert(!(await anna.$("#thread [data-c=reply]")), "no reply buttons");
+    await anna.screenshot({ path: `${SHOTS}/topic-closed.png` });
+    await boris.click("[data-topic-act=lock]");
+    await anna.waitForSelector("#thread .c-composer textarea");
+    const log = await listDocs("teamLog");
+    assert(["lock", "unlock", "topichide", "topicshow"].every((a) => log.some((x) => x.action === a)), "logged: " + log.map((x) => x.action));
+  });
   await check("the author deletes the topic; the replies stay readable", async () => {
     await anna.goto(BASE + "club.html#topic-" + topicId);
     await anna.waitForSelector("[data-topic-act=delete]");
@@ -302,7 +315,11 @@ try {
     const d = await getDoc("topics/" + topicId);
     assert(d.deleted.booleanValue === true && d.title.stringValue === "" && d.text.stringValue === "", "wiped");
   });
-  await check("a moderator removes it for good", async () => {
+  await check("only the administrator removes it for good", async () => {
+    await boris.reload();
+    await boris.waitForSelector("[data-topic-body] h1:text('Тема удалена')");
+    assert(!(await boris.$("[data-topic-act=remove]")), "not for a moderator");
+    await makeAdmin(borisUid, "owner");
     await boris.reload();
     await boris.click("[data-topic-act=remove]");
     await boris.click("[data-topic-body] .c-confirm .btn-danger");

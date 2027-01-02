@@ -147,10 +147,11 @@ const profile = {
   // on someone's page: report their photo; the team takes it down
   photoActs(u) {
     if (!C.hasPhoto(u)) return "";
-    if (C.photoReported(this.uid, u) && !C.me.admin) return '<span class="photo-reported">' + esc(t("c.reported")) + "</span>";
-    const act = C.me.admin ? "photoDown" : "photoReport";
+    const mod = C.canModerate(this.uid);
+    if (C.photoReported(this.uid, u) && !mod) return '<span class="photo-reported">' + esc(t("c.reported")) + "</span>";
+    const act = mod ? "photoDown" : "photoReport";
     return '<button class="link-btn photo-flag" type="button" data-act="' + act + '" data-id="' + esc(this.uid) + '" data-photo="' + esc(u.photoURL) + '">' +
-      esc(t(C.me.admin ? "photo.takeDown" : "photo.report")) + "</button>";
+      esc(t(mod ? "photo.takeDown" : "photo.report")) + "</button>";
   },
 
   stories() {
@@ -448,7 +449,7 @@ const panel = {
     if (act === "more") { this.load(true); return; }
     if (!row) return;
     if (act === "cancel") { this.open = null; this.render(); return; }
-    if (act === "mute" || act === "ban" || act === "makemod" || act === "removemod" || act === "support" || act === "unsupport") {
+    if (["mute", "ban", "makemod", "makedeputy", "removemod", "resetname", "support", "unsupport"].indexOf(act) >= 0) {
       this.open = { uid, act };
       this.render();
       const first = this.box.querySelector(".user-form select, .user-form input, .user-form button");
@@ -468,7 +469,16 @@ const panel = {
     const row = (this.rows || []).filter((r) => r.uid === uid)[0];
     if (!row) return;
     const btn = form.querySelector("[type=submit]");
-    if (act === "makemod") { await this.run(btn, () => C.addModerator(uid), "team.added"); return; }
+    if (act === "makemod" || act === "makedeputy") {
+      const on = C.rankOf(uid) > 0; // a member moved between the two roles
+      await this.run(btn, () => C.addModerator(uid, act === "makedeputy" ? "deputy" : "moderator"), on ? "team.changed" : act === "makedeputy" ? "team.addedDeputy" : "team.added");
+      return;
+    }
+    if (act === "resetname") {
+      await this.run(btn, () => C.resetName(uid), "users.nameResetNow");
+      setTimeout(() => this.load(), 300); // the row with the new name
+      return;
+    }
     if (act === "removemod") { await this.run(btn, () => C.removeModerator(uid), "team.removed"); return; }
     if (act === "support") { await this.run(btn, () => C.giveSupport(uid, +form.elements.term.value), "support.given"); return; }
     if (act === "unsupport") { await this.run(btn, () => C.endSupport(uid), "support.ended"); return; }
@@ -495,10 +505,10 @@ const panel = {
     const act = this.open.act, key = r.uid + ":" + act;
     let inner;
     if (act === "mute" || act === "ban") {
-      const terms = C.TERMS[act];
-      const term = this.drafts[key + ":term"] || String(terms[1]);
+      const terms = C.termsOf(act);
+      const term = this.drafts[key + ":term"] || String(C.usualTerm(act));
       inner = '<legend>' + esc(t(act === "ban" ? "c.banAsk" : "c.muteAsk", { name: r.name || "" })) + "</legend>" +
-        '<p class="c-hint">' + esc(t(act === "ban" ? "c.banWhat" : "c.muteWhat")) + "</p>" +
+        '<p class="c-hint">' + esc(C.banWhat(act)) + "</p>" +
         '<label class="check">' + esc(t("ban.term")) + ' <select name="term" data-draft="' + esc(key) + ':term">' +
         terms.map((h) => '<option value="' + h + '"' + (String(h) === term ? " selected" : "") + ">" + esc(C.termText(h)) + "</option>").join("") + "</select></label>" +
         '<label class="user-reason">' + esc(t("ban.reasonLabel")) + ' <input name="reason" maxlength="300" autocomplete="off" data-draft="' + esc(key) + ':reason" value="' + esc(this.drafts[key + ":reason"] || "") + '"></label>';
@@ -510,18 +520,21 @@ const panel = {
         SUPPORT_TERMS.map((m) => '<option value="' + m + '"' + (String(m) === term ? " selected" : "") + ">" + esc(m ? C.plural("support.months", m) : t("support.forever")) + "</option>").join("") + "</select></label>";
     } else if (act === "unsupport") {
       inner = '<legend>' + esc(t("support.endAsk", { name: r.name || "" })) + "</legend>";
+    } else if (act === "resetname") {
+      inner = '<legend>' + esc(t("users.nameResetAsk", { name: r.name || "" })) + "</legend>" +
+        '<p class="c-hint">' + esc(t("users.nameResetWhat")) + "</p>";
     } else {
-      inner = '<legend>' + esc(t(act === "makemod" ? "team.makeAsk" : "team.removeAsk", { name: r.name || "" })) + "</legend>";
+      const ask = act === "makedeputy" ? "team.makeDeputyAsk" : act === "removemod" ? "team.removeAsk" : C.rankOf(r.uid) ? "team.toModeratorAsk" : "team.makeAsk";
+      inner = '<legend>' + esc(t(ask, { name: r.name || "" })) + "</legend>";
     }
     return '<form class="user-form c-report" data-user-form data-uid="' + esc(r.uid) + '" data-act-kind="' + act + '"><fieldset>' + inner + "</fieldset>" +
-      '<div class="c-form-row"><button class="btn ' + (act === "ban" ? "btn-danger" : "btn-primary") + ' btn-sm" type="submit">' + esc(t(act === "support" && C.isSupporter(r.uid) ? "support.prolong" : "users.do." + act)) + "</button>" +
+      '<div class="c-form-row"><button class="btn ' + (act === "ban" || act === "resetname" ? "btn-danger" : "btn-primary") + ' btn-sm" type="submit">' + esc(t(act === "support" && C.isSupporter(r.uid) ? "support.prolong" : "users.do." + act)) + "</button>" +
       '<button class="btn btn-quiet btn-sm" type="button" data-u="cancel" data-uid="' + esc(r.uid) + '">' + esc(t("auth.cancel")) + "</button></div></form>";
   },
 
   rowHTML(r) {
-    const team = C.team() || {};
     const self = C.me.user && r.uid === C.me.user.uid;
-    const onTeam = !!(team[r.uid] || (C.roles.team || {})[r.uid]);
+    const rank = C.rankOf(r.uid); // 0 for a reader
     const stories = (C.roles.stories || {})[r.uid] || 0;
     const sub = [];
     if (r.createdAt) sub.push(sinceText(r.createdAt));
@@ -532,17 +545,21 @@ const panel = {
     const holder = this.filter === "dupes" && this.claims ? this.claims[C.nameKey(r.name || "")] : undefined;
     if (holder && holder !== r.uid) flags.push(t("users.nameElse"));
     if (holder && holder === r.uid) sub.push(t("users.nameHolder"));
+    if (r.nameOff) flags.push(t("users.nameReset"));
     if (C.isBanned(r.uid)) flags.push(t("users.banned") + " · " + C.untilText(C.bans()[r.uid]));
     if (C.isMuted(r.uid)) flags.push(t("users.muted") + " · " + C.untilText(C.mutes()[r.uid]));
     const b = (act, key) => '<button class="c-act c-mod" type="button" data-u="' + act + '" data-uid="' + esc(r.uid) + '">' + esc(t(key)) + "</button>";
     let acts = "";
     if (!self) {
-      if (!onTeam) {
-        acts += C.isMuted(r.uid) ? b("unmute", "c.unmute") : b("mute", "c.mute");
-        if (C.me.owner) acts += C.isBanned(r.uid) ? b("unban", "c.unban") : b("ban", "c.ban");
-        if (C.me.owner && !C.isBanned(r.uid)) acts += b("makemod", "team.make");
-      } else if (C.me.owner && (team[r.uid] || {}).role !== "owner" && (C.roles.team || {})[r.uid] !== "owner") {
-        acts += b("removemod", "team.remove");
+      if (!rank) {
+        if (!C.isMuted(r.uid)) acts += b("mute", "c.mute"); else if (C.mayLift(C.mutes()[r.uid])) acts += b("unmute", "c.unmute");
+        if (!C.isBanned(r.uid)) acts += b("ban", "c.ban"); else if (C.mayLift(C.bans()[r.uid])) acts += b("unban", "c.unban");
+      }
+      if (C.canModerate(r.uid) && rank < 3 && !r.nameOff) acts += b("resetname", "users.nameResetAct");
+      if (C.me.owner && rank < 3 && !C.isBanned(r.uid)) {
+        if (rank !== 1) acts += b("makemod", rank ? "team.toModerator" : "team.make");
+        if (rank !== 2) acts += b("makedeputy", "team.makeDeputy");
+        if (rank) acts += b("removemod", "team.remove");
       }
       // the supporter mark is the owner's to give, also to the team
       if (C.me.owner) {

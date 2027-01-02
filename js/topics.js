@@ -6,7 +6,8 @@
  * - club.html#topic-<id>: the topic itself. Its replies are the comments of the thread
  *   "topic-<id>" (community.js shows them); every reply moves the topic up the list
  *   (lastAt, count), in the same batch as the comment.
- * - The author edits or deletes their topic; moderators pin, hide or remove it.
+ * - The author edits or deletes their topic; the team pins it, hides it or closes it for new
+ *   replies (not a topic of someone of their rank or above), and the administrator removes it.
  * firestore.rules (match /topics) enforces all of it; this script only offers what they allow.
  */
 
@@ -16,7 +17,7 @@ const PACE_MS = 61000; // the rules allow one new topic a minute
 const ID_RE = /^[A-Za-z0-9]{20}$/;
 
 export function start(ctx) {
-  const { F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, avatarHTML, roleMark, profileHref, thread, plural } = ctx;
+  const { F, db, me, t, esc, toast, errorText, relTime, millis, site, watch, avatarHTML, roleMark, profileHref, thread, plural, canModerate, logTeam } = ctx;
   const box = document.querySelector("[data-club]");
   if (!box) return;
   const listBox = box.querySelector("[data-topics]");
@@ -57,12 +58,18 @@ export function start(ctx) {
       editing = false;
       confirming = "";
       thread.topicUid = null;
+      thread.topicLocked = false;
       if (stopTopic) { stopTopic(); stopTopic = null; }
       if (topicId) {
         stopTopic = watch(F.doc(db, "topics", topicId), (snap) => {
           topic = snap.exists() ? Object.assign({ id: snap.id }, snap.data({ serverTimestamps: "estimate" })) : null;
           if (topic) {
             thread.topicUid = topic.uid;
+            if (thread.topicLocked !== (topic.locked === true)) {
+              thread.topicLocked = topic.locked === true;
+              thread.renderComposer();
+              thread.renderList();
+            }
             if (site.clubIds().indexOf(topic.club) >= 0) site.setTopicClub(topicId, topic.club);
           }
           renderTopic();
@@ -93,6 +100,7 @@ export function start(ctx) {
       return '<li class="topic-item' + (x.pinned ? " is-pinned" : "") + (x.hidden ? " is-hidden" : "") + '">' +
         '<a class="topic-link" href="club.html#topic-' + esc(x.id) + '">' + esc(x.title) + "</a>" +
         (x.pinned ? ' <span class="topic-flag">' + esc(t("topic.pinned")) + "</span>" : "") +
+        (x.locked ? ' <span class="topic-flag">' + esc(t("topic.lockedFlag")) + "</span>" : "") +
         (x.hidden ? ' <span class="topic-flag topic-flag-hidden">' + esc(t("topic.hiddenFlag")) + "</span>" : "") +
         '<span class="topic-meta"><span>' + esc(x.name || t("topic.someone")) + "</span><span>" +
         esc(replies ? plural("topic.replies", replies) : t("topic.noReplies")) + "</span><span>" + esc(relTime(millis(x.lastAt))) + "</span></span></li>";
@@ -157,7 +165,7 @@ export function start(ctx) {
     if (mine) actions += '<button class="c-act" type="button" data-topic-act="delete">' + esc(t("c.delete")) + "</button>";
     topicBox.innerHTML =
       (topic.hidden ? '<p class="topic-note">' + esc(t("topic.hiddenForTeam")) + "</p>" : "") +
-      "<h1>" + esc(topic.title) + (topic.pinned ? ' <span class="topic-flag">' + esc(t("topic.pinned")) + "</span>" : "") + "</h1>" +
+      "<h1>" + esc(topic.title) + (topic.pinned ? ' <span class="topic-flag">' + esc(t("topic.pinned")) + "</span>" : "") + (topic.locked ? ' <span class="topic-flag">' + esc(t("topic.lockedFlag")) + "</span>" : "") + "</h1>" +
       '<div class="topic-author">' + avatarHTML(topic) + '<div><span class="author">' + author + "</span>" +
       '<span class="topic-when">' + esc(relTime(millis(topic.createdAt))) + (topic.editedAt ? " · " + esc(t("c.edited")) : "") + "</span></div></div>" +
       '<div class="topic-text">' + paragraphs(topic.text).map((p) => "<p>" + site.linkHTML(p) + "</p>").join("") + "</div>" +
@@ -175,10 +183,11 @@ export function start(ctx) {
 
   function modHTML() {
     if (!me.admin || !topic) return "";
-    return '<div class="c-actions topic-actions topic-mod">' +
-      (topic.deleted ? "" : '<button class="c-act c-mod" type="button" data-topic-act="pin">' + esc(t(topic.pinned ? "topic.unpin" : "topic.pin")) + "</button>" +
-        '<button class="c-act c-mod" type="button" data-topic-act="hide">' + esc(t(topic.hidden ? "c.unhide" : "c.hide")) + "</button>") +
-      '<button class="c-act c-mod" type="button" data-topic-act="remove">' + esc(t("topic.remove")) + "</button></div>";
+    const b = (act, key) => '<button class="c-act c-mod" type="button" data-topic-act="' + act + '">' + esc(t(key)) + "</button>";
+    const acts = (topic.deleted ? "" : b("pin", topic.pinned ? "topic.unpin" : "topic.pin") +
+      (canModerate(topic.uid) ? b("lock", topic.locked ? "topic.unlock" : "topic.lock") + b("hide", topic.hidden ? "c.unhide" : "c.hide") : "")) +
+      (me.owner ? b("remove", "topic.remove") : "");
+    return acts ? '<div class="c-actions topic-actions topic-mod">' + acts + "</div>" : "";
   }
 
   /* ---------- Writing ---------- */
@@ -284,11 +293,20 @@ export function start(ctx) {
       if (act === "yes" && confirming === "delete") await F.updateDoc(ref, { deleted: true, title: "", text: "" });
       else if (act === "yes" && confirming === "remove") {
         const club = topic.club;
-        await F.deleteDoc(ref);
+        const batch = F.writeBatch(db);
+        batch.delete(ref);
+        logTeam(batch, "topicdel", topicId, { uid: topic.uid, name: topic.title }, "topicdel_" + topicId);
+        await batch.commit();
         toast(t("topic.removed"));
         location.hash = "#club-" + club;
       } else if (act === "pin") await F.updateDoc(ref, { pinned: !topic.pinned });
-      else if (act === "hide") await F.updateDoc(ref, { hidden: !topic.hidden });
+      else if (act === "hide" || act === "lock") {
+        const on = act === "hide" ? !topic.hidden : !topic.locked;
+        const batch = F.writeBatch(db);
+        const log = logTeam(batch, act === "hide" ? (on ? "topichide" : "topicshow") : on ? "lock" : "unlock", topicId, { uid: topic.uid, name: topic.title });
+        batch.update(ref, { [act === "hide" ? "hidden" : "locked"]: on, log });
+        await batch.commit();
+      }
       confirming = "";
     } catch (err) {
       toast(errorText(err));

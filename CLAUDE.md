@@ -44,6 +44,10 @@
   в `SCENES` (`js/art.js`) и имя картинки в `images/covers/`. Сцены не переставлять, новые добавлять
   в конец и тогда же править проверку в `firestore.rules`, `js/main.js`, `js/submit.js`,
   `tools/build-pages.mjs` и названия `cover.*` в переводах.
+- Команда: роли `owner`, `deputy`, `moderator` в `admins/` и `roles/team`. Кто о ком решает, считает `canModerate`
+  и в `firestore.rules`, и в `js/community.js`; сроки блокировок там же (`BAN_TERMS`). Каждое решение пишется одним
+  батчем с записью в журнал (`taleLog`, `teamLog`, `sanctionLog`), ключ записи (`stampKey` в JS, `logKey` в правилах)
+  должен совпадать, иначе база откажет.
 - Разметка текста истории повторена в `js/main.js` и `tools/build-pages.mjs` (`storyHTML`).
 - Конкурс (`contest.html`) не хранится в базе отдельно: в нём истории читателей без
   метки «ИИ» с местом `pass`. Даты и место в `CONTEST` в `js/main.js`; надписи

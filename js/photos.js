@@ -132,10 +132,19 @@ export function start(C) {
 
   /* ---------- The team ---------- */
 
+  // every decision goes with its entry in the log: the time of the photo's document names it
+  async function decided(uid) {
+    const [user, known] = await Promise.all([F.getDoc(F.doc(db, "users", uid)), F.getDoc(ref(uid))]);
+    return { user, known, log: (batch, action, note) => C.logTeam(batch, action, uid,
+      { uid, name: user.exists() ? user.data().name : "", note }, known.exists() ? C.stampKey("photo", uid, known.data().at) : "photo_" + uid + "_0") };
+  }
+
   async function approve(uid, id) {
+    const { log } = await decided(uid);
     await tell("/approve", { uid, id });
     const worn = { avatar: "photo", photoURL: C.ownPhoto(uid, id) };
     const batch = F.writeBatch(db);
+    log(batch, "photook");
     batch.update(ref(uid), { status: "ok", reason: "", shown: id, by: me.user.uid, at: F.serverTimestamp() });
     batch.update(F.doc(db, "users", uid), worn);
     await batch.commit();
@@ -143,18 +152,23 @@ export function start(C) {
   }
 
   async function refuse(uid, id, reason) {
+    const { log } = await decided(uid);
     await tell("/drop", { uid, id });
-    await F.updateDoc(ref(uid), { status: "no", reason, by: me.user.uid, at: F.serverTimestamp() });
+    const batch = F.writeBatch(db);
+    log(batch, "photono", reason);
+    batch.update(ref(uid), { status: "no", reason, by: me.user.uid, at: F.serverTimestamp() });
+    await batch.commit();
   }
 
   /* Takes down the photo a reader has now, their own or the one from Google, and closes the reports on it. */
   async function takeDown(uid, reason) {
-    const [user, known] = await Promise.all([F.getDoc(F.doc(db, "users", uid)), F.getDoc(ref(uid))]);
+    const { user, known, log } = await decided(uid);
     const fromGoogle = user.exists() && user.data().avatar === "photo" && !C.isOwnPhoto(user.data().photoURL);
     const before = known.exists() ? known.data() : null;
     if (before) await tell("/drop", { uid });
     const plain = { avatar: C.drawnFor(uid), photoURL: null };
     const batch = F.writeBatch(db);
+    log(batch, "photooff", reason);
     batch.set(ref(uid), {
       id: "", status: "off", reason, shown: "", by: me.user.uid, at: F.serverTimestamp(),
       googleOff: fromGoogle || !!(before && before.googleOff)
