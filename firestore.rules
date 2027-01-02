@@ -1145,7 +1145,8 @@ service cloud.firestore {
       // moderators build it (first visit) and keep it with every publication
       allow create, update: if isAdmin() && name == 'tales' && catalogShape();
       // an author changes only their own story's entry, together with the story:
-      // their new name, or the entry goes when they take the story down
+      // their new name, the mark of their reading when they delete it, or the whole entry
+      // when they take the story down
       allow update: if name == 'tales' && signedIn() && catalogShape() && authorEntryChange(request.resource.data.last);
       // the whole catalog goes only by an owner's hand
       allow delete: if isOwner();
@@ -1160,8 +1161,10 @@ service cloud.firestore {
       return story in before && before[story].uid == me()
         && after.diff(before).affectedKeys().hasOnly([story])
         && (story in after
-          ? after[story].diff(before[story]).affectedKeys().hasOnly(['authorName'])
-            && after[story].authorName == getAfter(talePath(story)).data.authorName
+          ? (after[story].diff(before[story]).affectedKeys().hasOnly(['authorName'])
+              && after[story].authorName == getAfter(talePath(story)).data.authorName)
+            || (after[story].diff(before[story]).affectedKeys().hasOnly(['voice'])
+              && !('voice' in after[story]) && !existsAfter(voicePath(story)))
           : !existsAfter(talePath(story)));
     }
   }

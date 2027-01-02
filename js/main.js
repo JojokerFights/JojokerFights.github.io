@@ -622,7 +622,7 @@
     return {
       key: "tale-" + d.id, id: d.id, tale: true, full: full, seed: taleSeed(d.id), lang: d.lang, genre: d.genre,
       date: isoDay(published), time: published, minutes: Math.max(1, Math.round(words / 180)), likes: 0,
-      uid: d.uid, sourceType: d.sourceType || "own", sourceNote: d.sourceNote || "", ai: d.ai === true,
+      uid: d.uid, sourceType: d.sourceType || "own", sourceNote: d.sourceNote || "", ai: d.ai === true, voice: d.voice === true,
       place: typeof d.place === "string" && /^[a-z]{2,20}$/.test(d.place) ? d.place : "",
       cover: COVER_RE.test(d.cover) ? d.cover : "", // the scene its author picked (js/art.js), or ""
       sender: origin ? d.authorName : "",
@@ -651,9 +651,14 @@
   function aiBadge(story) {
     return story.ai ? '<span class="ai-badge" title="' + esc(t("ai.title")) + '">' + esc(t("ai.badge")) + "</span>" : "";
   }
+  // The author's own reading, approved by a moderator (js/voice.js), is told on the cover.
+  var HEADPHONES = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17v-5a8 8 0 0 1 16 0v5"/><path d="M4 14h3v6H6a2 2 0 0 1-2-2zM20 14h-3v6h1a2 2 0 0 0 2-2z"/></svg>';
+  function voiceBadge(story) {
+    return story.voice ? '<span class="card-voice">' + HEADPHONES + esc(t("voice.card")) + "</span>" : "";
+  }
   function cardHTML(story) {
     return '<a class="card" href="' + storyHref(story) + '">' +
-      '<div class="card-art">' + (ART ? ART.cover(story.genre, story.seed, 400, 220, story.cover) : "") + "</div>" +
+      '<div class="card-art">' + (ART ? ART.cover(story.genre, story.seed, 400, 220, story.cover) : "") + voiceBadge(story) + "</div>" +
       '<div class="card-body"><span class="card-tags"><span class="genre g-' + story.genre + '">' + esc(t("genre." + story.genre)) + "</span>" + langBadge(story) + aiBadge(story) + "</span>" +
       "<h3" + langAttrs(story) + ">" + esc(field(story, "title")) + "</h3><p" + langAttrs(story) + ">" + esc(field(story, "text")) + "</p>" + metaHTML(story) + "</div></a>";
   }

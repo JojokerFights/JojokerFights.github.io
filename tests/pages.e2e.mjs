@@ -181,7 +181,7 @@ try {
   const body = ["## Начало", "Жила-была **ведьма** у болота. " + "Слова ".repeat(60), "<script>alert(1)</script> осталось текстом.", "## Конец", "И всё."].join("\n");
   const STORY = { uid: "AuthorUidAuthorUid01", authorName: "Мара", lang: "ru", genre: "dark", title: "Ведьма с болота", summary: "Короткая история о ведьме, которая жила у болота.", body, sourceType: "own", sourceNote: "", ai: false, place: "", publishedAt: at, updatedAt: at, from: "x" };
   await put("tales/" + TALE, STORY);
-  await put("catalog/tales", { last: TALE, items: { [TALE]: { lang: "ru", genre: "dark", title: "Ведьма с болота", summary: "Короткая история о ведьме, которая жила у болота.", uid: "AuthorUidAuthorUid01", authorName: "Мара", words: 70, publishedAt: at, updatedAt: at, ai: false, place: "" } } });
+  await put("catalog/tales", { last: TALE, items: { [TALE]: { lang: "ru", genre: "dark", title: "Ведьма с болота", summary: "Короткая история о ведьме, которая жила у болота.", uid: "AuthorUidAuthorUid01", authorName: "Мара", words: 70, publishedAt: at, updatedAt: at, ai: false, place: "", voice: true } } });
 
   await check("the build writes a page for every classic in each language and for the reader's story", async () => {
     const out = execFileSync("node", [path.join(SITE, "tools/build-pages.mjs"), "--site=" + SERVED], { env: { ...process.env, FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080", GCLOUD_PROJECT: PROJECT }, encoding: "utf8" });
@@ -240,6 +240,7 @@ try {
     const page = await newPage(NOJS);
     await page.goto(BASE + "stories.html");
     assert(await page.isVisible(".card[href='tale-" + TALE + ".html'] h3:text('Ведьма с болота')"), "the card is seen");
+    assert(await page.isVisible(".card[href='tale-" + TALE + ".html'] .card-voice:has-text('Читает автор')"), "the card says that its author reads it");
     await shot(page, "pages-04-catalog-nojs");
   });
 

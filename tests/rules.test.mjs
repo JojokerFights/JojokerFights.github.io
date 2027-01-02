@@ -489,6 +489,21 @@ await seed();
     await assertFails(b.commit());
   });
   await t("catalog: author renames story and entry", () => assertSucceeds(rename(db("alice"), C1, "Алиса Р.")));
+  // the mark of the author's reading: a moderator puts it on, the author takes it off with the reading
+  const mark = (d, id, on, { reading = false, extra = {} } = {}) => {
+    const b = writeBatch(d);
+    if (reading) b.delete(doc(d, "voices", id));
+    b.update(cat(d), new FieldPath("items", id, "voice"), on ? true : deleteField(), ...Object.entries(extra).flatMap(([k, v]) => [new FieldPath("items", id, k), v]), "last", id);
+    return b.commit();
+  };
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "voices", C1), { uid: "alice", id: "ReadingOneAaaaaaaaaa", secs: 9, at: longAgo }));
+  await t("reading mark: the author cannot put it on", () => assertFails(mark(db("alice"), C1, true)));
+  await t("reading mark: a moderator does", () => assertSucceeds(mark(db("mod"), C1, true)));
+  await t("reading mark: stays while the reading is there", () => assertFails(mark(db("alice"), C1, false)));
+  await t("reading mark: another reader cannot take it off", () => assertFails(mark(db("bob"), C1, false)));
+  await t("reading mark: nothing else changes with it", () => assertFails(mark(db("alice"), C1, false, { reading: true, extra: { title: "Моё" } })));
+  await t("reading mark: a renamed story keeps it", () => assertSucceeds(rename(db("alice"), C1, "Алиса Р.")));
+  await t("reading mark: goes with the reading", () => assertSucceeds(mark(db("alice"), C1, false, { reading: true })));
   await t("catalog: taking down without the entry denied", () => assertFails(takeDown(db("alice"), C1, { catalog: false })));
   await t("catalog: dropping the entry of a story still up denied", () => assertFails(takeDown(db("alice"), C1, { tale: false })));
   await t("catalog: other reader cannot drop the entry", () => assertFails(takeDown(db("bob"), C1)));
