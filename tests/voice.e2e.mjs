@@ -404,12 +404,12 @@ try {
   await check("the story's card says that its author reads it", async () => {
     await gleb.goto(BASE + "stories.html");
     await gleb.waitForSelector(card + " .card-voice:has-text('Читает автор')");
-    await gleb.locator(card).scrollIntoViewIfNeeded();
+    await gleb.evaluate((c) => document.querySelector(c).scrollIntoView({ block: "center" }), card); // in one step: the cards are drawn again as data comes
     await shot(gleb, "voice-11-card");
     const phone = await newPage({ viewport: { width: 360, height: 740 }, isMobile: true });
     await phone.goto(BASE + "stories.html?lang=he");
     await phone.waitForSelector(card + " .card-voice:has-text('בקול הכותב')");
-    await phone.locator(card).scrollIntoViewIfNeeded();
+    await phone.evaluate((c) => document.querySelector(c).scrollIntoView({ block: "center" }), card); // in one step: the cards are drawn again as data comes
     await shot(phone, "voice-12-phone-card");
     await phone.context().close();
     // a mark that was lost comes back when a moderator opens the queue
@@ -423,12 +423,14 @@ try {
   });
   await check("the recording is gone: the device's voice takes over", async () => {
     workerDown = true;
-    await gleb.reload();
-    await gleb.waitForSelector("[data-listen-label]:text('Слушать автора')");
-    await gleb.click("[data-listen]");
-    await gleb.waitForSelector(".listen-note.is-problem:has-text('не открылась')");
-    assert(await gleb.textContent("[data-listen-label]") === "Слушать", "label");
-    workerDown = false;
+    try {
+      await gleb.goto(BASE + "index.html");
+      await gleb.goto(story);
+      await gleb.waitForSelector("[data-listen-label]:text('Слушать автора')");
+      await gleb.click("[data-listen]");
+      await gleb.waitForSelector(".listen-note.is-problem:has-text('не открылась')");
+      assert(await gleb.textContent("[data-listen-label]") === "Слушать", "label");
+    } finally { workerDown = false; }
   });
   await check("a moderator takes it down with a reason", async () => {
     await owner.goto(story);
