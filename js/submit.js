@@ -119,7 +119,8 @@ export function start(ctx) {
   /* ---------- The series, tags and warnings ---------- */
 
   const seriesName = () => trimmed("series").replace(/\s+/g, " ");
-  const picked = (kind) => ctx.site[kind].filter((x) => form.querySelector('[data-pick="' + kind + '"] input[value="' + x + '"]').checked);
+  // no boxes yet: an edit is waiting for its story when the page's language arrives
+  const picked = (kind) => ctx.site[kind].filter((x) => form.querySelector('[data-pick="' + kind + '"] input[value="' + x + '"]:checked'));
   const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1); // the warnings are words of a sentence elsewhere
   function renderPicks(data) {
     ["tags", "warns"].forEach((kind) => {
@@ -185,7 +186,7 @@ export function start(ctx) {
     // typing changes one row; the list is drawn anew only when a draft appears in it or leaves it
     const row = form.querySelector('[data-draft="' + draftId + '"]');
     if (!row !== !hasWords(d)) renderDrafts();
-    else if (row) row.querySelector("[data-draft-text]").innerHTML = draftText({ id: draftId, d });
+    else if (row) writeDraft(row, { id: draftId, d });
   }
   function readDraft() {
     if (!draftId) {
@@ -200,18 +201,23 @@ export function start(ctx) {
   }
   function dropDraft(id) { try { localStorage.removeItem(DRAFT_KEY + id); } catch (e) { /* storage off */ } }
 
-  function draftText(x) {
-    const title = String(x.d.title || "").trim(), lang = LANG_LABEL[x.d.lang] ? x.d.lang : "ru";
-    return (title ? '<b lang="' + lang + '" dir="auto">' + esc(title) + "</b>" : "<b>" + esc(t("add.draftUntitled")) + "</b>") +
-      '<span class="draft-info">' + esc(t("add.words", { n: ctx.site.storyWords(x.d.body) }) + " · " + (x.id === draftId ? t("add.draftNow") : relTime(x.at))) + "</span>";
+  // The title and the line under it, as text: the title is what the author has just typed.
+  function writeDraft(row, x) {
+    const title = String(x.d.title || "").trim(), name = document.createElement("b"), info = document.createElement("span");
+    name.textContent = title || t("add.draftUntitled");
+    if (title) { name.lang = LANG_LABEL[x.d.lang] ? x.d.lang : "ru"; name.dir = "auto"; }
+    info.className = "draft-info";
+    info.textContent = t("add.words", { n: ctx.site.storyWords(x.d.body) }) + " · " + (x.id === draftId ? t("add.draftNow") : relTime(x.at));
+    row.querySelector("[data-draft-text]").replaceChildren(name, info);
   }
   function renderDrafts() {
     const box = form.querySelector("[data-drafts]"), list = mode.kind === "new" ? draftList() : [];
     box.hidden = !list.length;
     box.querySelector("[data-draft-list]").innerHTML = list.map((x) =>
-      '<li data-draft="' + x.id + '"' + (x.id === draftId ? ' class="is-now" aria-current="true"' : "") + '><span data-draft-text>' + draftText(x) + "</span>" +
+      '<li data-draft="' + x.id + '"' + (x.id === draftId ? ' class="is-now" aria-current="true"' : "") + '><span data-draft-text></span>' +
       (x.id === draftId ? "" : '<button class="btn btn-quiet btn-sm" type="button" data-draft-open>' + esc(t("add.draftOpen")) + "</button>") +
       '<button class="btn btn-quiet btn-sm" type="button" data-draft-drop>' + esc(t("add.draftDelete")) + "</button></li>").join("");
+    list.forEach((x) => writeDraft(box.querySelector('[data-draft="' + x.id + '"]'), x));
   }
   // Another draft in the form: what is there now is saved already (an empty one is not kept).
   function openDraft(id) {
