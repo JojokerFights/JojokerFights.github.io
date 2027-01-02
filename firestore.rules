@@ -29,7 +29,7 @@ rules_version = '2';
 //   passport/{uid}      places: the world-map places (map.html) whose stories this reader
 //                       finished, their passport stamps; only they write it. Others read it
 //                       only when the reader shows it on their profile page (users/{uid}.showStamps)
-//   roles/team          members.{uid} = 'owner' | 'moderator': the team's marks by names,
+//   roles/team          members.{uid} = 'owner' | 'deputy' | 'moderator': the team's marks by names,
 //                       read by everyone; kept equal to admins/ (the rules compare them)
 //   supporters/list     members.{uid} = { since, until }: readers who support the site monthly
 //                       and carry the mark for it, read by everyone; the owner gives it until
@@ -42,18 +42,25 @@ rules_version = '2';
 //   topics/{id}         a topic in a club (club.html#topic-<id>): title and first post; its
 //                       replies are comments of the thread "topic-<id>". lastAt and count move
 //                       with each new reply
-//   admins/{uid}        the team: role 'owner' (set by hand in the console) or 'moderator'
-//                       (added and removed by an owner on the site); no role = moderator
-//   bans/{uid}          blocked readers: no comments, likes, reports or stories; set by an owner
-//                       with a reason, until a date or for good (until null)
+//   admins/{uid}        the team: role 'owner' (the administrator, set by hand in the console),
+//                       'deputy' or 'moderator' (given and taken by an owner on the site); no role =
+//                       moderator. Nobody decides about a member of their own rank or above (canModerate)
+//   bans/{uid}          blocked readers: no comments, likes, reports or stories; with a reason, until a
+//                       date or for good (until null): an owner as they like, a deputy up to 30 days,
+//                       a moderator up to 24 hours ("log" names the entry in sanctionLog)
 //   mutes/{uid}         readers who may not comment until a date (at most 30 days); set by any
 //                       moderator with a reason. They still read, like and send stories
 //   sanctionLog/{id}    who blocked or silenced whom and who lifted it; moderators only, append-only
 //   modlog/{commentId}  the original text of a hidden comment, moderators only;
 //                       written with the hiding, removed with the restoring
-//   taleLog/{id}        moderators' decisions on stories: who published, sent back or took
-//                       down a story, dismissed reports on it, or put on / took off the AI
-//                       mark; moderators only, append-only
+//   taleLog/{id}        the team's decisions on stories: who published, sent back, returned to the
+//                       author or edited a story, dismissed reports on it, or put on / took off the AI
+//                       mark; team only, append-only. A decision without its entry here is refused
+//   teamLog/{id}        the other decisions: comments and topics hidden, closed or removed, photos,
+//                       readings, private messages, names; team only, append-only, required the same way
+//   taleVersions/{id}   a published story as it was before the team edited it (old), with a note for the
+//                       author, who may bring it back; the author and the team read it. tales/{id}.edit
+//                       names the latest one, and its "prev" the one before
 //   reports/{commentId_uid}  a reader's report on a comment: reason and an optional note
 //   taleReports/{storyId_uid}  a reader's report on a published story
 //   submissions/{id}    a reader's story waiting for a moderator (or sent back with a reason)
@@ -86,7 +93,40 @@ service cloud.firestore {
     function verified() { return signedIn() && request.auth.token.email_verified == true; }
     function adminPath(uid) { return /databases/$(database)/documents/admins/$(uid); }
     function isAdmin() { return signedIn() && exists(adminPath(me())); }
+    // isAdmin: anyone on the team; isOwner: the administrator; isSenior: the administrator or a deputy.
     function isOwner() { return isAdmin() && get(adminPath(me())).data.get('role', '') == 'owner'; }
+    function isSenior() { return isAdmin() && get(adminPath(me())).data.get('role', '') in ['owner', 'deputy']; }
+    // 0 a reader, 1 a moderator, 2 a deputy, 3 the administrator
+    function rankOf(uid) {
+      return !exists(adminPath(uid)) ? 0
+        : get(adminPath(uid)).data.get('role', '') == 'owner' ? 3
+        : get(adminPath(uid)).data.get('role', '') == 'deputy' ? 2 : 1;
+    }
+    // Whether I may decide about this person's comments, stories, photo…: readers, or the team
+    // below my rank. Nobody decides about themselves, except the administrator.
+    function canModerate(uid) { return isAdmin() && (isOwner() || rankOf(me()) > rankOf(uid)); }
+    // Every decision goes with its entry in a log, in the same batch. A changed document names
+    // the entry ("log"); one that is deleted cannot, so there the entry's id is made of the
+    // action, the document and the time it had (ms).
+    function logKey(action, id, at) { return action + '_' + id + '_' + string(at.toMillis()); }
+    function teamLogPath(id) { return /databases/$(database)/documents/teamLog/$(id); }
+    function teamLogged(id, action, target) {
+      return id is string && id.matches('^[A-Za-z0-9_]{1,300}$') && existsAfter(teamLogPath(id))
+        && getAfter(teamLogPath(id)).data.at == request.time && getAfter(teamLogPath(id)).data.by == me()
+        && getAfter(teamLogPath(id)).data.action == action && getAfter(teamLogPath(id)).data.target == target;
+    }
+    function taleLogPath(id) { return /databases/$(database)/documents/taleLog/$(id); }
+    function taleLogged(id, action, story) {
+      return id is string && id.matches('^[A-Za-z0-9_]{1,300}$') && existsAfter(taleLogPath(id))
+        && getAfter(taleLogPath(id)).data.at == request.time && getAfter(taleLogPath(id)).data.by == me()
+        && getAfter(taleLogPath(id)).data.action == action && getAfter(taleLogPath(id)).data.story == story;
+    }
+    function sanctionLogPath(id) { return /databases/$(database)/documents/sanctionLog/$(id); }
+    function sanctionLogged(id, action, uid) {
+      return id is string && id.matches('^[A-Za-z0-9_]{1,300}$') && existsAfter(sanctionLogPath(id))
+        && getAfter(sanctionLogPath(id)).data.at == request.time && getAfter(sanctionLogPath(id)).data.by == me()
+        && getAfter(sanctionLogPath(id)).data.action == action && getAfter(sanctionLogPath(id)).data.target == uid;
+    }
     function banPath(uid) { return /databases/$(database)/documents/bans/$(uid); }
     function mutePath(uid) { return /databases/$(database)/documents/mutes/$(uid); }
     // A block lasts until its date, or for good when it has none (blocks from before the dates).
@@ -110,7 +150,7 @@ service cloud.firestore {
     function freshName(n) {
       return n.matches('.*[\\p{L}\\p{N}].*') && !n.matches('__.*__')
         && !n.matches('.*[\\x{0000}-\\x{001F}\\x{007F}-\\x{009F}\\x{00AD}\\x{061C}\\x{180E}\\x{200B}-\\x{200F}\\x{202A}-\\x{202E}\\x{2060}-\\x{206F}\\x{FEFF}].*')
-        && (isAdmin() || !n.matches('(?i).*(jojo|admin|moderator|модератор|администр|support|поддержк).*'));
+        && (isAdmin() || !n.matches('(?i).*(jojo|admin|moderator|модератор|администр|support|поддержк|deputy|заместител|адміністр|заступник).*'));
     }
     // One name, one reader: names/{key} holds the uid that uses the name. The key ignores
     // case, "ё"/"е" and repeated spaces, so "Вера", "вера" and "ВЕРА" are one name.
@@ -126,9 +166,10 @@ service cloud.firestore {
         .replace('[ёЁ]', 'е').replace('\\s+', ' ').replace('/', '∕');
     }
     function namePath(k) { return /databases/$(database)/documents/names/$(k); }
-    function nameHeld(n) {
-      return existsAfter(namePath(nameKey(n))) && getAfter(namePath(nameKey(n))).data.uid == me();
+    function nameHeldBy(n, uid) {
+      return existsAfter(namePath(nameKey(n))) && getAfter(namePath(nameKey(n))).data.uid == uid;
     }
+    function nameHeld(n) { return nameHeldBy(n, me()); }
     // The drawn avatars: signs (SIGILS in js/community.js) and faces (FACES there, images/avatars/).
     function drawnAvatar(a) {
       return a in ['sigil-0', 'sigil-1', 'sigil-2', 'sigil-3', 'sigil-4', 'sigil-5', 'sigil-6', 'sigil-7',
@@ -163,12 +204,13 @@ service cloud.firestore {
     function validThread(t) {
       return storyKey(t) || t == 'project' || t in ['club-epic', 'club-fairy', 'club-dark', 'club-myth', 'club-writers', 'club-ai'] || openTopic(t);
     }
-    // A club topic's replies: "topic-<id>" of a topic that is there, not hidden and not deleted.
+    // A club topic's replies: "topic-<id>" of a topic that is there, not hidden, not deleted and not closed.
     function topicKey(t) { return t is string && t.matches('^topic-[A-Za-z0-9]{20}$'); }
     function topicPath(id) { return /databases/$(database)/documents/topics/$(id); }
     function openTopic(t) {
       return topicKey(t) && exists(topicPath(t.split('-')[1]))
-        && get(topicPath(t.split('-')[1])).data.hidden == false && get(topicPath(t.split('-')[1])).data.deleted == false;
+        && get(topicPath(t.split('-')[1])).data.hidden == false && get(topicPath(t.split('-')[1])).data.deleted == false
+        && get(topicPath(t.split('-')[1])).data.get('locked', false) == false;
     }
     // Whom a new comment notifies ("to"): the author of the comment it answers, else the author of
     // the topic or of the reader's story it is under. Never the writer themselves.
@@ -244,7 +286,8 @@ service cloud.firestore {
         && (!('lastSubmitAt' in request.resource.data) || request.resource.data.lastSubmitAt == request.time)
         && (!('lastTopicAt' in request.resource.data) || request.resource.data.lastTopicAt == request.time);
       allow update: if signedIn() && me() == uid
-        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt', 'lastTopicAt', 'lastDmAt', 'lastChatAt', 'sends', 'sendsFrom', 'showStamps', 'dmFollowsOnly'])
+        && changed().hasOnly(['name', 'avatar', 'photoURL', 'lastCommentAt', 'lastSubmitAt', 'lastTopicAt', 'lastDmAt', 'lastChatAt', 'sends', 'sendsFrom', 'showStamps', 'dmFollowsOnly', 'nameOff'])
+        && (!('nameOff' in changed()) || !('nameOff' in request.resource.data))
         && request.resource.data.get('showStamps', false) is bool
         && request.resource.data.get('dmFollowsOnly', false) is bool
         && (!changed().hasAny(['sends', 'sendsFrom']) || sendCounted(resource.data, request.resource.data))
@@ -262,6 +305,12 @@ service cloud.firestore {
       // photo goes on, one taken down gives way to a drawn avatar.
       allow update: if isAdmin() && changed().hasOnly(['avatar', 'photoURL'])
         && existsAfter(photosPath(uid)) && photoDecided(uid, request.resource.data, getAfter(photosPath(uid)).data);
+      // The team takes off a name that breaks the rules: the reader becomes "Reader 1234" until
+      // they pick another. nameOff (the log entry's id) tells them so and goes with the new name.
+      allow update: if canModerate(uid) && changed().hasOnly(['name', 'nameOff']) && 'name' in changed()
+        && request.resource.data.name.matches('^(Читатель|Reader|קורא|Читач) [0-9]{4,6}$')
+        && nameHeldBy(request.resource.data.name, uid)
+        && teamLogged(request.resource.data.nameOff, 'name', uid);
       // The pace limits live in the profile, so it may go only once they are over:
       // otherwise deleting and creating it again would start them afresh.
       allow delete: if signedIn() && me() == uid && pacesOver(resource.data);
@@ -300,7 +349,8 @@ service cloud.firestore {
         && request.resource.data.reason == '' && request.resource.data.by == ''
         && request.resource.data.shown in [resource.data.shown, ''];
       // a moderator approves the waiting photo or does not accept it
-      allow update: if isAdmin() && resource.data.status == 'wait' && photoShape(request.resource.data)
+      allow update: if canModerate(uid) && resource.data.status == 'wait' && photoShape(request.resource.data)
+        && teamLogged(logKey('photo', uid, resource.data.at), request.resource.data.status == 'ok' ? 'photook' : 'photono', uid)
         && changed().hasOnly(['status', 'reason', 'by', 'at', 'shown'])
         && request.resource.data.by == me() && request.resource.data.at == request.time
         && ((request.resource.data.status == 'ok' && request.resource.data.reason == ''
@@ -308,9 +358,11 @@ service cloud.firestore {
           || (request.resource.data.status == 'no' && request.resource.data.reason in photoReasons()
               && request.resource.data.shown == resource.data.shown));
       // a moderator takes a photo down, the reader's own or the one from Google
-      allow create: if isAdmin() && exists(userPath(uid))
+      allow create: if canModerate(uid) && exists(userPath(uid))
+        && teamLogged('photo_' + uid + '_0', 'photooff', uid)
         && photoShape(request.resource.data) && photoTakenDown(request.resource.data);
-      allow update: if isAdmin() && photoShape(request.resource.data) && photoTakenDown(request.resource.data)
+      allow update: if canModerate(uid) && photoShape(request.resource.data) && photoTakenDown(request.resource.data)
+        && teamLogged(logKey('photo', uid, resource.data.at), 'photooff', uid)
         && (request.resource.data.googleOff == true || resource.data.googleOff == false);
       // it goes with the account
       allow delete: if signedIn() && me() == uid && leavingNow();
@@ -340,13 +392,19 @@ service cloud.firestore {
         && request.resource.data.uid is string
         && ((request.resource.data.uid == me() && existsAfter(userPath(me()))
             && key == nameKey(getAfter(userPath(me())).data.name))
-          || (isAdmin() && exists(userPath(request.resource.data.uid))
-            && key == nameKey(get(userPath(request.resource.data.uid)).data.name)));
+          || (isAdmin() && existsAfter(userPath(request.resource.data.uid))
+            && key == nameKey(getAfter(userPath(request.resource.data.uid)).data.name)));
+      // a name the team took off a reader is nobody's from then on: uid 'off'
+      allow update: if isAdmin() && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == 'off' && resource.data.uid != 'off' && canModerate(resource.data.uid)
+        && existsAfter(userPath(resource.data.uid))
+        && nameKey(getAfter(userPath(resource.data.uid)).data.name) != key;
       // goes when its reader renames or leaves (or, for the team, has already done so)
       allow delete: if signedIn()
         && ((resource.data.uid == me()
             && (!existsAfter(userPath(me())) || nameKey(getAfter(userPath(me())).data.name) != key))
-          || (isAdmin() && (!exists(userPath(resource.data.uid))
+          || (resource.data.uid == 'off' && isOwner())
+          || (isAdmin() && resource.data.uid != 'off' && (!exists(userPath(resource.data.uid))
             || nameKey(get(userPath(resource.data.uid)).data.name) != key)));
     }
 
@@ -399,8 +457,9 @@ service cloud.firestore {
           && request.resource.data.name == get(userPath(me())).data.name
           && request.resource.data.avatar == get(userPath(me())).data.avatar
           && request.resource.data.photoURL == get(userPath(me())).data.photoURL)
-        // a moderator's decision on the author's photo is copied the same way
-        || (isAdmin() && changed().hasOnly(['avatar', 'photoURL'])
+        // the team's decision on the author's photo or name is copied the same way
+        || (isAdmin() && changed().hasOnly(['name', 'avatar', 'photoURL'])
+          && request.resource.data.name == get(userPath(resource.data.uid)).data.name
           && request.resource.data.avatar == get(userPath(resource.data.uid)).data.avatar
           && request.resource.data.photoURL == get(userPath(resource.data.uid)).data.photoURL)
         // any verified reader likes or unlikes
@@ -408,7 +467,8 @@ service cloud.firestore {
           && likeToggled(resource.data.likedBy, request.resource.data.likedBy))
         // a moderator hides it (the text moves to modlog in the same batch)
         // or restores it (the text comes back from modlog, which goes)
-        || (isAdmin() && changed().hasOnly(['hidden', 'text'])
+        || (canModerate(resource.data.uid) && changed().hasOnly(['hidden', 'text', 'log'])
+          && teamLogged(request.resource.data.log, request.resource.data.hidden ? 'hide' : 'unhide', id)
           && ((resource.data.hidden == false && request.resource.data.hidden == true
                 && request.resource.data.text == ''
                 && existsAfter(modlogPath(id)) && getAfter(modlogPath(id)).data.text == resource.data.text)
@@ -416,7 +476,8 @@ service cloud.firestore {
                 && request.resource.data.text == (exists(modlogPath(id)) ? get(modlogPath(id)).data.text : '')
                 && !existsAfter(modlogPath(id)))));
 
-      allow delete: if isAdmin();
+      // hiding can be undone, this cannot
+      allow delete: if isOwner();
     }
 
     // ---------- The reader's bookmarks and the authors they follow (private) ----------
@@ -445,6 +506,10 @@ service cloud.firestore {
     function dmMsgPath(id, msg) { return /databases/$(database)/documents/dms/$(id)/msgs/$(msg); }
     function dmCasePath(id) { return /databases/$(database)/documents/dmCases/$(id); }
     function dmBlockPath(uid) { return /databases/$(database)/documents/dmBlocks/$(uid); }
+    // The team's work on a flagged conversation: never one's own, nor of someone of one's rank or above.
+    function dmJudge(chatId) {
+      return exists(dmCasePath(chatId)) && canModerate(chatId.split('_')[0]) && canModerate(chatId.split('_')[1]);
+    }
     function dmOther(members) { return members[0] == me() ? members[1] : members[0]; }
     function dmBlocked(other) { return exists(dmBlockPath(other)) && me() in get(dmBlockPath(other)).data.uids; }
     // users/{uid}.dmFollowsOnly: the reader takes messages only from authors they follow (and the team)
@@ -491,7 +556,7 @@ service cloud.firestore {
       return isAdmin() || get(userPath(me())).data.createdAt < request.time - duration.value(24, 'h');
     }
     match /dms/{chatId} {
-      allow read: if signedIn() && (me() in resource.data.members || (isAdmin() && exists(dmCasePath(chatId))));
+      allow read: if signedIn() && (me() in resource.data.members || dmJudge(chatId));
       allow create: if verified() && !banned() && !muted() && oldEnough()
         && request.resource.data.keys().hasOnly(['members', 'lastAt', 'lastFrom', 'last', 'read', 'expireAt'])
         && request.resource.data.keys().hasAll(['members', 'lastAt', 'lastFrom', 'last', 'read', 'expireAt'])
@@ -525,7 +590,7 @@ service cloud.firestore {
       // a conversation silent for 30 days goes (its messages are gone by then)
       allow delete: if signedIn() && me() in resource.data.members && dmOld(resource.data.lastAt);
       match /msgs/{msgId} {
-        allow read: if signedIn() && (me() in get(dmPath(chatId)).data.members || (isAdmin() && exists(dmCasePath(chatId))));
+        allow read: if signedIn() && (me() in get(dmPath(chatId)).data.members || dmJudge(chatId));
         allow create: if verified() && !banned() && !muted() && msgId.matches('^[A-Za-z0-9]{20}$')
           && me() in getAfter(dmPath(chatId)).data.members
           && !dmBlocked(dmOther(getAfter(dmPath(chatId)).data.members))
@@ -542,13 +607,13 @@ service cloud.firestore {
           && (!('lastDmAt' in get(userPath(me())).data)
               || request.time > get(userPath(me())).data.lastDmAt + duration.value(2, 's'));
         // the team marks a flagged message as fine, or removes it
-        allow update: if isAdmin() && exists(dmCasePath(chatId))
+        allow update: if dmJudge(chatId)
           && changed().hasOnly(['cleared']) && request.resource.data.cleared == true;
         // a reader's own messages go with their account: only in the batch that deletes the
         // profile, so a message cannot be taken back otherwise (checked first: it needs no reads
         // of the conversation, and a batch may touch many conversations)
         allow delete: if (signedIn() && resource.data.uid == me() && leavingNow())
-          || (isAdmin() && exists(dmCasePath(chatId)))
+          || (dmJudge(chatId) && teamLogged('dmdel_' + msgId, 'dmdel', msgId))
           || (signedIn() && me() in get(dmPath(chatId)).data.members && dmOld(resource.data.createdAt));
       }
     }
@@ -567,7 +632,8 @@ service cloud.firestore {
     // with the Admin SDK, which these rules do not limit: it would use source 'server'.
     match /dmFlags/{flagId} {
       function msgAfter() { return getAfter(dmMsgPath(request.resource.data.chat, request.resource.data.msg)).data; }
-      allow read, delete: if isAdmin();
+      allow read: if isAdmin();
+      allow delete: if dmJudge(resource.data.chat);
       allow create: if verified()
         && request.resource.data.keys().hasOnly(['chat', 'msg', 'uid', 'to', 'text', 'cats', 'source', 'reason', 'by', 'at'])
         && request.resource.data.keys().hasAll(['chat', 'msg', 'uid', 'to', 'text', 'cats', 'source', 'reason', 'by', 'at'])
@@ -591,7 +657,8 @@ service cloud.firestore {
         && existsAfter(dmCasePath(request.resource.data.chat));
     }
     match /dmCases/{chatId} {
-      allow read, delete: if isAdmin();
+      allow read: if isAdmin();
+      allow delete: if dmJudge(chatId);
       allow create, update: if signedIn() && me() in getAfter(dmPath(chatId)).data.members
         && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
     }
@@ -643,22 +710,26 @@ service cloud.firestore {
           && request.resource.data.name == get(userPath(me())).data.name
           && request.resource.data.avatar == get(userPath(me())).data.avatar
           && request.resource.data.photoURL == get(userPath(me())).data.photoURL)
-        // a moderator's decision on the author's photo is copied the same way
-        || (isAdmin() && changed().hasOnly(['avatar', 'photoURL'])
+        // the team's decision on the author's photo or name is copied the same way
+        || (isAdmin() && changed().hasOnly(['name', 'avatar', 'photoURL'])
+          && request.resource.data.name == get(userPath(resource.data.uid)).data.name
           && request.resource.data.avatar == get(userPath(resource.data.uid)).data.avatar
           && request.resource.data.photoURL == get(userPath(resource.data.uid)).data.photoURL)
         // a new reply: written with a comment in the same batch (that batch stamps lastCommentAt)
         || (verified() && !banned() && !muted()
-          && resource.data.hidden == false && resource.data.deleted == false
+          && resource.data.hidden == false && resource.data.deleted == false && resource.data.get('locked', false) == false
           && changed().hasOnly(['lastAt', 'count'])
           && request.resource.data.lastAt == request.time
           && request.resource.data.count == resource.data.count + 1
           && getAfter(userPath(me())).data.lastCommentAt == request.time)
-        // a moderator pins or unpins, hides or shows it again
+        // the team pins or unpins it, hides it or shows it again, closes it for new replies or opens it
         || (isAdmin() && changed().hasOnly(['pinned']) && request.resource.data.pinned is bool)
-        || (isAdmin() && changed().hasOnly(['hidden']) && request.resource.data.hidden is bool);
+        || (canModerate(resource.data.uid) && changed().hasOnly(['hidden', 'log']) && request.resource.data.hidden is bool
+          && teamLogged(request.resource.data.log, request.resource.data.hidden ? 'topichide' : 'topicshow', id))
+        || (canModerate(resource.data.uid) && changed().hasOnly(['locked', 'log']) && request.resource.data.locked is bool
+          && teamLogged(request.resource.data.log, request.resource.data.locked ? 'lock' : 'unlock', id));
 
-      allow delete: if isAdmin();
+      allow delete: if isOwner() && teamLogged('topicdel_' + id, 'topicdel', id);
     }
 
     // ---------- Story likes ----------
@@ -755,7 +826,7 @@ service cloud.firestore {
 
     // ---------- Role marks by names: who is on the team ----------
     // admins/ stays closed; this one document tells every page whom to mark as the
-    // site's administrator (owner) or a moderator. Each write changes one member, named
+    // site's administrator (owner), a deputy or a moderator. Each write changes one member, named
     // in "last", and the rules check it against admins/ after the write, so the team
     // writes it in the same batch as adding or removing a moderator, and any team
     // member can bring a stale entry in line.
@@ -773,7 +844,8 @@ service cloud.firestore {
     }
     function teamMark(uid, members) {
       return existsAfter(adminPath(uid))
-        ? members.get(uid, '') == (getAfter(adminPath(uid)).data.get('role', '') == 'owner' ? 'owner' : 'moderator')
+        ? members.get(uid, '') == (getAfter(adminPath(uid)).data.get('role', '') in ['owner', 'deputy']
+          ? getAfter(adminPath(uid)).data.role : 'moderator')
         : !(uid in members);
     }
 
@@ -816,13 +888,17 @@ service cloud.firestore {
     match /admins/{uid} {
       // a reader learns whether they are on the team; the team sees the whole list
       allow read: if (signedIn() && me() == uid) || isAdmin();
-      // an owner makes a reader a moderator, or takes it back; owners only in the console
-      allow create: if isOwner() && uid != me()
-        && request.resource.data.keys().hasOnly(['role', 'by', 'at'])
-        && request.resource.data.role == 'moderator'
-        && request.resource.data.by == me() && request.resource.data.at == request.time
+      // an owner makes a reader a moderator or a deputy, moves them between the two, or takes
+      // it back; owners only in the console
+      allow update: if isOwner() && uid != me() && resource.data.get('role', '') != 'owner' && teamEntry();
+      allow create: if isOwner() && uid != me() && teamEntry()
         && exists(userPath(uid)) && !exists(/databases/$(database)/documents/bans/$(uid));
       allow delete: if isOwner() && uid != me() && resource.data.get('role', '') != 'owner';
+    }
+    function teamEntry() {
+      return request.resource.data.keys().hasOnly(['role', 'by', 'at'])
+        && request.resource.data.role in ['moderator', 'deputy']
+        && request.resource.data.by == me() && request.resource.data.at == request.time;
     }
     // A block or a silence: who set it and when, the reader's name for the list, a reason
     // the reader sees, and the end. The team cannot be blocked or silenced.
@@ -832,7 +908,7 @@ service cloud.firestore {
     function sanction(uid, forGoodOk, longest) {
       let d = request.resource.data;
       return uid != me() && !exists(adminPath(uid)) && exists(userPath(uid))
-        && d.keys().hasOnly(['by', 'at', 'name', 'reason', 'until'])
+        && d.keys().hasOnly(['by', 'at', 'name', 'reason', 'until', 'log'])
         && d.keys().hasAll(['by', 'at', 'name', 'reason', 'until'])
         && d.by == me() && d.at == request.time
         && d.name is string && d.name.size() <= 40
@@ -840,17 +916,31 @@ service cloud.firestore {
         && ((d.until == null && forGoodOk)
           || (d.until is timestamp && d.until > request.time && d.until <= request.time + longest));
     }
-    // blocking is the owner's: for some days or for good, and only the owner lifts it
+    // One that is over may be replaced; one in force only by whoever could lift it: the same
+    // rank as the one who set it, or above. A moderator cannot prolong their own block.
+    function sanctionOver(d) { return d.get('until', null) != null && d.until <= request.time; }
+    function mayLift(d) { return d.by == me() || rankOf(me()) >= rankOf(d.by); }
+    function liftKey(action, uid) { return logKey(action, uid, resource.data.get('at', timestamp.value(0))); }
+    // blocking: the administrator for some days or for good, a deputy for up to 30 days,
+    // a moderator for up to 24 hours (until the others are back)
     match /bans/{uid} {
       allow read: if isAdmin() || (signedIn() && me() == uid);
-      allow create, update: if isOwner() && sanction(uid, true, duration.value(36500, 'd'));
-      allow delete: if isOwner();
+      allow create, update: if isAdmin()
+        && (resource == null || sanctionOver(resource.data) || (isSenior() && mayLift(resource.data)))
+        && (isOwner() ? sanction(uid, true, duration.value(36500, 'd'))
+          : sanction(uid, false, isSenior() ? duration.value(721, 'h') : duration.value(25, 'h')))
+        && sanctionLogged(request.resource.data.log, 'ban', uid);
+      allow delete: if isAdmin() && (sanctionOver(resource.data) || mayLift(resource.data))
+        && sanctionLogged(liftKey('unban', uid), 'unban', uid);
     }
-    // any moderator silences a reader in the comments, for at most 30 days
+    // anyone on the team silences a reader in the comments, for at most 30 days
     match /mutes/{uid} {
       allow read: if isAdmin() || (signedIn() && me() == uid);
-      allow create, update: if isAdmin() && sanction(uid, false, duration.value(721, 'h'));
-      allow delete: if isAdmin();
+      allow create, update: if isAdmin() && sanction(uid, false, duration.value(721, 'h'))
+        && (resource == null || sanctionOver(resource.data) || mayLift(resource.data))
+        && sanctionLogged(request.resource.data.log, 'mute', uid);
+      allow delete: if isAdmin() && (sanctionOver(resource.data) || mayLift(resource.data))
+        && sanctionLogged(liftKey('unmute', uid), 'unmute', uid);
     }
     // Written in the same batch as the block or silence (or its lifting); the rules check
     // that it really happens in that batch. Nobody edits or deletes an entry.
@@ -873,6 +963,23 @@ service cloud.firestore {
         || (action == 'unban' && exists(banPath(uid)) && !existsAfter(banPath(uid)))
         || (action == 'mute' && existsAfter(mutePath(uid)) && getAfter(mutePath(uid)).data.at == request.time)
         || (action == 'unmute' && exists(mutePath(uid)) && !existsAfter(mutePath(uid)));
+    }
+    // The team's other decisions (stories have taleLog). The rules of each change ask for its
+    // entry here (teamLogged). Nobody edits or deletes an entry.
+    match /teamLog/{entryId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['action', 'target', 'uid', 'name', 'note', 'by', 'byName', 'at'])
+        && request.resource.data.keys().hasAll(['action', 'target', 'uid', 'name', 'note', 'by', 'byName', 'at'])
+        && request.resource.data.action in ['hide', 'unhide', 'topichide', 'topicshow', 'lock', 'unlock', 'topicdel',
+          'photook', 'photono', 'photooff', 'voiceok', 'voiceno', 'voiceoff', 'dmdel', 'name']
+        && request.resource.data.target is string && request.resource.data.target.size() <= 128
+        && request.resource.data.uid is string && request.resource.data.uid.size() <= 128
+        && request.resource.data.name is string && request.resource.data.name.size() <= 120
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300
+        && request.resource.data.by == me()
+        && request.resource.data.byName == get(userPath(me())).data.name
+        && request.resource.data.at == request.time;
     }
     // Written only together with hiding the comment, holding its real text;
     // goes when the comment is restored (or is gone). Nobody edits an entry.
@@ -910,7 +1017,9 @@ service cloud.firestore {
         && target().uid != me()
         && target().thread == request.resource.data.thread
         && target().deleted == false && target().hidden == false;
-      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+      // (never a report on oneself, nor on someone of one's rank or above: canModerate)
+      allow delete: if (signedIn() && resource.data.uid == me())
+        || (isAdmin() && (!exists(commentPath(resource.data.comment)) || canModerate(get(commentPath(resource.data.comment)).data.uid)));
     }
 
     // One report per reader on someone's profile photo (the id is "<target>_<uid>"); it names
@@ -930,7 +1039,7 @@ service cloud.firestore {
         && request.resource.data.note is string && request.resource.data.note.size() <= 300
         && request.resource.data.at == request.time
         && person().avatar == 'photo' && person().photoURL == request.resource.data.photo;
-      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow delete: if (signedIn() && resource.data.uid == me()) || canModerate(resource.data.target);
     }
 
     // One report per reader per published story (the id is "<storyId>_<uid>"),
@@ -951,7 +1060,8 @@ service cloud.firestore {
         && request.resource.data.at == request.time
         && exists(/databases/$(database)/documents/tales/$(request.resource.data.tale))
         && story().uid != me();
-      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow delete: if (signedIn() && resource.data.uid == me())
+        || (isAdmin() && (!exists(talePath(resource.data.tale)) || canModerate(get(talePath(resource.data.tale)).data.uid)));
     }
 
     // ---------- Readers' stories ----------
@@ -981,6 +1091,8 @@ service cloud.firestore {
         && d.uid == me() && d.authorName == get(userPath(me())).data.name
         && d.status == 'pending' && d.reason == '' && d.updatedAt == request.time
         && (d.storyId == null
+            // an edit of a story that the team has returned meanwhile may still be sent again
+            || (d.storyId is string && resource != null && !exists(talePath(d.storyId)))
             || (d.storyId is string && get(/databases/$(database)/documents/tales/$(d.storyId)).data.uid == me()
               // an edit cannot take off the AI mark (the author's or a moderator's)
               && (!get(/databases/$(database)/documents/tales/$(d.storyId)).data.get('ai', false) || d.get('ai', false) == true)));
@@ -990,6 +1102,9 @@ service cloud.firestore {
       allow create: if verified() && !banned() && id.matches('^[A-Za-z0-9]{20}$')
         && validSubmission(request.resource.data)
         && request.resource.data.createdAt == request.time && submitPaced();
+      // the team returns a published story to its author: it leaves tales in the same batch
+      // and waits here, as it was, with a reason; sent again, it gets its old address
+      allow create: if isAdmin() && returned(id, request.resource.data);
       allow update: if
         // the author changes it and sends it again
         (verified() && !banned() && resource.data.uid == me()
@@ -998,34 +1113,103 @@ service cloud.firestore {
           && request.resource.data.storyId == resource.data.storyId
           && submitPaced())
         // a moderator sends it back with a reason
-        || (isAdmin() && changed().hasOnly(['status', 'reason'])
-          && request.resource.data.status == 'rejected'
+        || (canModerate(resource.data.uid) && changed().hasOnly(['status', 'reason'])
+          && resource.data.status == 'pending' && request.resource.data.status == 'rejected'
+          && taleLogged(logKey('reject', id, resource.data.updatedAt), 'reject', id)
           && request.resource.data.reason is string
           && request.resource.data.reason.trim().size() >= 3 && request.resource.data.reason.size() <= 500);
-      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+      // the team only when publishing it
+      allow delete: if (signedIn() && resource.data.uid == me())
+        || (isAdmin() && publishedNow(id, resource.data.storyId == null ? id : resource.data.storyId));
+    }
+    function publishedNow(from, story) {
+      return existsAfter(talePath(story)) && getAfter(talePath(story)).data.from == from
+        && getAfter(talePath(story)).data.updatedAt == request.time;
+    }
+    // The same story, field by field (the AI mark aside: it has its own rule).
+    function sameContent(a, b) {
+      return a.lang == b.lang && a.genre == b.genre && a.title == b.title && a.summary == b.summary
+        && a.body == b.body && a.sourceType == b.sourceType && a.sourceNote == b.sourceNote
+        && a.get('origin', '') == b.get('origin', '') && a.get('place', '') == b.get('place', '')
+        && a.get('cover', '') == b.get('cover', '');
+    }
+    function returned(id, d) {
+      let x = get(talePath(id)).data;
+      return exists(talePath(id)) && !existsAfter(talePath(id)) && canModerate(x.uid)
+        && d.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'cover', 'uid', 'authorName', 'storyId', 'status', 'reason', 'createdAt', 'updatedAt'])
+        && sameContent(d, x) && d.get('ai', false) == x.get('ai', false)
+        && d.uid == x.uid && d.authorName == x.authorName && d.storyId == null
+        && d.status == 'rejected' && d.reason is string && d.reason.trim().size() >= 3 && d.reason.size() <= 500
+        && d.createdAt == x.publishedAt && d.updatedAt == request.time;
     }
 
     match /tales/{id} {
       allow read: if true;
-      // only moderators publish, and only a reader's waiting submission (named in "from"),
-      // exactly as sent, under its author; the submission goes in the same batch
+      // only the team publishes, never their own, and only a reader's waiting submission (named in
+      // "from"), exactly as sent, under its author; the submission goes in the same batch
       allow create, update: if isAdmin() && id.matches('^[A-Za-z0-9]{20}$')
         && request.resource.data.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'ai', 'place', 'cover', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
         && request.resource.data.keys().hasAll(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'uid', 'authorName', 'publishedAt', 'updatedAt', 'from'])
         && validContent(request.resource.data)
         && request.resource.data.updatedAt == request.time
-        && fromSubmission(id, request.resource.data)
+        && canModerate(request.resource.data.uid) && fromSubmission(id, request.resource.data)
         && catalogListed(id);
       // a moderator puts the AI mark on a story (or takes it off), with its catalog entry
-      allow update: if isAdmin() && changed().hasOnly(['ai']) && request.resource.data.ai is bool
+      allow update: if canModerate(resource.data.uid) && changed().hasOnly(['ai', 'log']) && request.resource.data.ai is bool
+        && taleLogged(request.resource.data.log, request.resource.data.ai ? 'aimark' : 'aiunmark', id)
         && aiMarkListed(id);
+      // the team corrects a story; the version before it is kept for the author (taleVersions).
+      // The administrator may change the text, the others only what the card says about it
+      allow update: if canModerate(resource.data.uid) && validContent(request.resource.data)
+        && changed().hasOnly(isOwner()
+          ? ['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'place', 'cover', 'edit', 'updatedAt']
+          : ['lang', 'genre', 'sourceType', 'sourceNote', 'origin', 'place', 'edit', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && versionKept(id, request.resource.data.edit)
+        && taleLogged(request.resource.data.edit, 'edit', id) && cardListed(id);
+      // the author brings back the version before the team's latest correction
+      allow update: if signedIn() && resource.data.uid == me() && !banned()
+        && changed().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'place', 'cover', 'edit'])
+        && resource.data.get('edit', '') != ''
+        && sameContent(request.resource.data, get(versionPath(resource.data.edit)).data.old)
+        && request.resource.data.edit == get(versionPath(resource.data.edit)).data.prev
+        && taleLogged('undo_' + resource.data.edit, 'undo', id) && cardListed(id);
+      // a name the team took off is copied onto the reader's tales
+      allow update: if isAdmin() && changed().hasOnly(['authorName'])
+        && request.resource.data.authorName == get(userPath(resource.data.uid)).data.name
+        && catalogRenamed(id);
       // the author's new name is copied onto their tales
       allow update: if signedIn() && resource.data.uid == me()
         && changed().hasOnly(['authorName'])
         && request.resource.data.authorName == get(userPath(me())).data.name
         && catalogRenamed(id);
-      // the author may take their story down
-      allow delete: if (isAdmin() || (signedIn() && resource.data.uid == me())) && catalogDropped(id);
+      // the author may take their story down; the team returns it to them (see returned)
+      allow delete: if catalogDropped(id) && ((signedIn() && resource.data.uid == me())
+        || (canModerate(resource.data.uid) && existsAfter(subPath(id))
+          && getAfter(subPath(id)).data.status == 'rejected' && getAfter(subPath(id)).data.updatedAt == request.time
+          && taleLogged(logKey('return', id, resource.data.updatedAt), 'return', id)));
+    }
+    function versionPath(id) { return /databases/$(database)/documents/taleVersions/$(id); }
+    function versionKept(story, v) {
+      return v is string && v.matches('^[A-Za-z0-9]{20}$') && existsAfter(versionPath(v))
+        && getAfter(versionPath(v)).data.at == request.time && getAfter(versionPath(v)).data.story == story;
+    }
+    match /taleVersions/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow create: if isAdmin() && id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['story', 'uid', 'prev', 'note', 'by', 'byName', 'at', 'old'])
+        && request.resource.data.keys().hasAll(['story', 'uid', 'prev', 'note', 'by', 'byName', 'at', 'old'])
+        && request.resource.data.by == me() && request.resource.data.at == request.time
+        && request.resource.data.byName == get(userPath(me())).data.name
+        && request.resource.data.note is string && request.resource.data.note.trim().size() >= 3 && request.resource.data.note.size() <= 500
+        && request.resource.data.old.keys().hasOnly(['lang', 'genre', 'title', 'summary', 'body', 'sourceType', 'sourceNote', 'origin', 'place', 'cover'])
+        && versionOf(request.resource.data, get(talePath(request.resource.data.story)).data)
+        && getAfter(talePath(request.resource.data.story)).data.edit == id;
+      // it goes with the story or the account
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+    function versionOf(v, story) {
+      return v.uid == story.uid && v.prev == story.get('edit', '') && sameContent(v.old, story);
     }
 
     // ---------- Stories read by their authors ----------
@@ -1051,15 +1235,19 @@ service cloud.firestore {
       allow update: if resource.data.uid == me() && voiceSent(taleId, request.resource.data)
         && request.time > resource.data.at + duration.value(30, 's');
       // a moderator approves the waiting reading, does not accept it, or takes an approved one down
-      allow update: if isAdmin() && changed().hasOnly(['status', 'reason', 'by', 'at'])
+      allow update: if canModerate(resource.data.uid) && changed().hasOnly(['status', 'reason', 'by', 'at'])
         && request.resource.data.by == me() && request.resource.data.at == request.time
         && ((resource.data.status == 'wait' && request.resource.data.status == 'ok' && request.resource.data.reason == ''
+              && teamLogged(logKey('voice', taleId, resource.data.at), 'voiceok', taleId)
               && existsAfter(voicePath(taleId)) && getAfter(voicePath(taleId)).data.id == resource.data.id)
-          || (resource.data.status == 'wait' && request.resource.data.status == 'no' && request.resource.data.reason in voiceReasons())
+          || (resource.data.status == 'wait' && request.resource.data.status == 'no' && request.resource.data.reason in voiceReasons()
+              && teamLogged(logKey('voice', taleId, resource.data.at), 'voiceno', taleId))
           || (request.resource.data.status == 'off' && request.resource.data.reason in voiceReasons()
+              && exists(voicePath(taleId))
+              && teamLogged(logKey('voice', taleId, get(voicePath(taleId)).data.at), 'voiceoff', taleId)
               && !existsAfter(voicePath(taleId))));
       // the author takes it back; it goes with the story
-      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow delete: if (signedIn() && resource.data.uid == me()) || (isAdmin() && !exists(talePath(taleId)));
     }
     match /voices/{taleId} {
       allow read: if true;
@@ -1073,22 +1261,19 @@ service cloud.firestore {
         && request.resource.data.uid == get(voiceSendPath(taleId)).data.uid
         && request.resource.data.id == get(voiceSendPath(taleId)).data.id
         && request.resource.data.secs == get(voiceSendPath(taleId)).data.secs;
-      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow delete: if (signedIn() && resource.data.uid == me())
+        || (isAdmin() && !exists(talePath(taleId)))
+        || (canModerate(resource.data.uid) && teamLogged(logKey('voice', taleId, resource.data.at), 'voiceoff', taleId));
     }
 
     function fromSubmission(id, d) {
       let s = get(subPath(d.from)).data;
       return d.from is string && d.from.matches('^[A-Za-z0-9]{20}$')
         && exists(subPath(d.from)) && !existsAfter(subPath(d.from))
-        && s.status == 'pending'
+        && s.status == 'pending' && taleLogged(logKey('publish', d.from, s.updatedAt), 'publish', id)
         && id == (s.storyId == null ? d.from : s.storyId)
         && d.uid == s.uid
-        && d.lang == s.lang && d.genre == s.genre && d.title == s.title && d.summary == s.summary
-        && d.body == s.body && d.sourceType == s.sourceType && d.sourceNote == s.sourceNote
-        && d.get('origin', '') == s.get('origin', '')
-        && d.get('ai', false) == s.get('ai', false)
-        && d.get('place', '') == s.get('place', '')
-        && d.get('cover', '') == s.get('cover', '')
+        && sameContent(d, s) && d.get('ai', false) == s.get('ai', false)
         && (d.authorName == s.authorName || d.authorName == get(userPath(s.uid)).data.get('name', ''));
     }
 
@@ -1099,6 +1284,17 @@ service cloud.firestore {
         && getAfter(catalogPath()).data.items[id].title == request.resource.data.title
         && getAfter(catalogPath()).data.items[id].get('ai', false) == request.resource.data.get('ai', false)
         && getAfter(catalogPath()).data.items[id].updatedAt == request.time);
+    }
+    function cardListed(id) {
+      return !existsAfter(catalogPath()) || !(id in getAfter(catalogPath()).data.items)
+        || entryMatches(getAfter(catalogPath()).data.items[id], request.resource.data);
+    }
+    // what a catalog entry says about its story
+    function entryMatches(e, x) {
+      return e.title == x.title && e.summary == x.summary && e.lang == x.lang && e.genre == x.genre
+        && e.uid == x.uid && e.authorName == x.authorName && e.get('ai', false) == x.get('ai', false)
+        && e.get('place', '') == x.get('place', '') && e.get('cover', '') == x.get('cover', '')
+        && e.get('origin', '') == (x.sourceType == 'classic' ? x.get('origin', '') : '');
     }
     function aiMarkListed(id) {
       return !existsAfter(catalogPath()) || !(id in getAfter(catalogPath()).data.items)
@@ -1117,7 +1313,8 @@ service cloud.firestore {
     // decision really happens in that batch. Nobody edits or deletes an entry.
     match /taleLog/{entryId} {
       allow read: if isAdmin();
-      allow create: if isAdmin()
+      // ("undo" is the author's: they brought back the version before the team's correction)
+      allow create: if (isAdmin() || (signedIn() && request.resource.data.action == 'undo'))
         && request.resource.data.keys().hasOnly(['action', 'story', 'title', 'author', 'note', 'by', 'byName', 'at'])
         && request.resource.data.keys().hasAll(['action', 'story', 'title', 'author', 'note', 'by', 'byName', 'at'])
         && request.resource.data.story is string && request.resource.data.story.matches('^[A-Za-z0-9]{20}$')
@@ -1133,7 +1330,10 @@ service cloud.firestore {
     function logged(action, id) {
       return (action == 'publish' && existsAfter(talePath(id)))
         || (action == 'reject' && existsAfter(subPath(id)) && getAfter(subPath(id)).data.status == 'rejected')
-        || (action == 'takedown' && exists(talePath(id)) && !existsAfter(talePath(id)))
+        || (action == 'return' && exists(talePath(id)) && !existsAfter(talePath(id)))
+        || (action == 'edit' && existsAfter(talePath(id)) && getAfter(talePath(id)).data.get('edit', '') != get(talePath(id)).data.get('edit', ''))
+        || (action == 'undo' && exists(talePath(id)) && existsAfter(talePath(id)) && get(talePath(id)).data.uid == me()
+          && getAfter(talePath(id)).data.get('edit', '') != get(talePath(id)).data.get('edit', ''))
         || (action == 'dismiss')
         || (action == 'aimark' && existsAfter(talePath(id)) && getAfter(talePath(id)).data.get('ai', false) == true)
         || (action == 'aiunmark' && existsAfter(talePath(id)) && getAfter(talePath(id)).data.get('ai', false) == false);
@@ -1142,11 +1342,12 @@ service cloud.firestore {
     // ---------- Catalog of published stories ----------
     match /catalog/{name} {
       allow read: if true;
-      // moderators build it (first visit) and keep it with every publication
-      allow create, update: if isAdmin() && name == 'tales' && catalogShape();
+      // the team builds it (first visit) and keeps it with every decision, one story at a time
+      allow create: if isAdmin() && name == 'tales' && catalogShape();
+      allow update: if isAdmin() && name == 'tales' && catalogShape() && teamEntryChange(request.resource.data.last);
       // an author changes only their own story's entry, together with the story:
-      // their new name, the mark of their reading when they delete it, or the whole entry
-      // when they take the story down
+      // their new name, the mark of their reading when they delete it, the version from before
+      // the team's correction, or the whole entry when they take the story down
       allow update: if name == 'tales' && signedIn() && catalogShape() && authorEntryChange(request.resource.data.last);
       // the whole catalog goes only by an owner's hand
       allow delete: if isOwner();
@@ -1154,6 +1355,17 @@ service cloud.firestore {
     function catalogShape() {
       return request.resource.data.keys().hasOnly(['items', 'last']) && request.resource.data.items is map
         && request.resource.data.last is string;
+    }
+    function teamEntryChange(story) {
+      let before = resource.data.items;
+      let after = request.resource.data.items;
+      return after.diff(before).affectedKeys().hasOnly([story])
+        && (story in after
+          ? existsAfter(talePath(story)) && (entryMatches(after[story], getAfter(talePath(story)).data)
+            || (story in before && after[story].diff(before[story]).affectedKeys().hasOnly(['voice']))
+            || (story in before && after[story].diff(before[story]).affectedKeys().hasOnly(['authorName'])
+              && after[story].authorName == getAfter(talePath(story)).data.authorName))
+          : !existsAfter(talePath(story)));
     }
     function authorEntryChange(story) {
       let before = resource.data.items;
@@ -1165,6 +1377,8 @@ service cloud.firestore {
               && after[story].authorName == getAfter(talePath(story)).data.authorName)
             || (after[story].diff(before[story]).affectedKeys().hasOnly(['voice'])
               && !('voice' in after[story]) && !existsAfter(voicePath(story)))
+            || (!after[story].diff(before[story]).affectedKeys().hasAny(['voice', 'updatedAt', 'publishedAt'])
+              && entryMatches(after[story], getAfter(talePath(story)).data))
           : !existsAfter(talePath(story)));
     }
   }

@@ -76,7 +76,7 @@ export function start(ctx) {
     else if (me.user && c) {
       next = c[1];
       const [a, b] = next.split("_");
-      team = me.admin && a !== me.user.uid && b !== me.user.uid;
+      team = a !== me.user.uid && b !== me.user.uid && ctx.dmJudge(next);
       nextOther = a === me.user.uid ? b : b === me.user.uid ? a : "";
     }
     if (next === chatId && team === asTeam) { render(); return; }
@@ -519,12 +519,13 @@ export function start(ctx) {
     toast(t("dm.fineDone"));
   }
   async function teamRemove(msgId) {
-    // the message goes first: the rules let the team delete it only while the case is open
     const m = (msgs || []).find((x) => x.id === msgId), from = chatId;
-    await F.deleteDoc(F.doc(db, "dms", chatId, "msgs", msgId));
+    const batch = F.writeBatch(db);
+    batch.delete(F.doc(db, "dms", chatId, "msgs", msgId));
+    ctx.logTeam(batch, "dmdel", msgId, { uid: m && m.uid, name: m ? nameOf(m.uid) : "" }, "dmdel_" + msgId);
+    await ctx.dmDismiss(chatId, msgId, batch, true); // its flags go in the same batch
     // without the message nobody can open its sound any more; the file goes too
     if (m && m.voice) tools().then((v) => v.drop({ uid: m.uid, chat: from, id: msgId })).catch((e) => console.warn("[dm] sound", e));
-    await ctx.dmDismiss(chatId, msgId, null, true);
     toast(t("dm.removeDone"));
   }
 

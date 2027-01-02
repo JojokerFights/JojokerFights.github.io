@@ -102,7 +102,7 @@
   if (WORLD) STORIES.forEach(function (st) { st.place = WORLD.classics[st.id] || ""; });
   var talesReady = !((config.firebase || {}).apiKey && (config.firebase || {}).projectId); // nothing to wait for without Firebase
   var talesFailed = false;
-  var viewer = { uid: null, admin: false, owner: false, reported: {} };
+  var viewer = { uid: null, admin: false, owner: false, mod: false, reported: {} }; // mod: may decide about the open story
   var ART = window.JOJO_ART || null;
   // Russian taken from the page. Text is only ever written back as text; the Russian
   // of data-i18n-html elements is kept as copies of their nodes, never as an HTML string.
@@ -978,11 +978,16 @@
       var line = t("src.label") + " " + t("src." + story.sourceType) + (story.sourceNote ? ". " + story.sourceNote : "");
       var tools = "";
       if (viewer.uid && viewer.uid === story.uid) tools += '<a class="btn btn-quiet btn-sm" href="write.html#' + story.key + '">' + esc(t("tale.edit")) + "</a>";
-      if (viewer.uid && (viewer.uid === story.uid || viewer.admin)) {
+      if (viewer.uid && viewer.uid === story.uid) {
         tools += '<button class="btn btn-quiet btn-sm" type="button" data-tale-remove="' + story.id + '">' + esc(t("tale.remove")) + "</button>";
       }
+      // the team corrects someone's story, or gives it back to its author with a reason
+      if (viewer.mod && viewer.uid !== story.uid) {
+        tools += '<a class="btn btn-quiet btn-sm" href="write.html#fix-' + story.id + '">' + esc(t("tale.fix")) + "</a>" +
+          '<button class="btn btn-quiet btn-sm" type="button" data-tale-return="' + story.id + '">' + esc(t("tale.return")) + "</button>";
+      }
       // a moderator marks a story written with AI that its author did not mark (or takes a wrong mark off)
-      if (viewer.admin) {
+      if (viewer.mod) {
         tools += '<button class="btn btn-quiet btn-sm" type="button" data-tale-ai="' + story.id + '" data-ai-to="' + !story.ai + '">' +
           esc(t(story.ai ? "tale.aiUnmark" : "tale.aiMark")) + "</button>";
       }
@@ -1929,10 +1934,10 @@
       document.dispatchEvent(new CustomEvent("jojo:data"));
     },
     /* The signed-in reader, for the author's and moderators' tools on the reading page. */
-    setViewer: function (uid, admin, reported, owner) {
+    setViewer: function (uid, admin, reported, owner, mod) {
       reported = reported || {};
-      if (viewer.uid === (uid || null) && viewer.admin === !!admin && viewer.owner === !!owner && JSON.stringify(viewer.reported) === JSON.stringify(reported)) return;
-      viewer = { uid: uid || null, admin: !!admin, owner: !!owner, reported: reported };
+      if (viewer.uid === (uid || null) && viewer.admin === !!admin && viewer.owner === !!owner && viewer.mod === !!mod && JSON.stringify(viewer.reported) === JSON.stringify(reported)) return;
+      viewer = { uid: uid || null, admin: !!admin, owner: !!owner, mod: !!mod, reported: reported };
       document.dispatchEvent(new CustomEvent("jojo:data"));
     },
     findStory: function (key) {

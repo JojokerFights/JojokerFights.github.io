@@ -323,7 +323,9 @@ try {
     await alice.waitForSelector("#thread .c-text:text('Первый комментарий (исправлен)')");
   });
   await check("moderator silences in the comments, with a term and a reason", async () => {
-    assert(!(await bob.$("#thread .c-mod:text('Заблокировать')")), "only the owner blocks");
+    await bob.click("#thread .c-mod:text('Заблокировать')");
+    const terms = await bob.$$eval("#thread form[data-sanction] select[name=term] option", (o) => o.map((x) => x.value).join());
+    assert(terms === "24", "a moderator blocks for 24 hours only: " + terms);
     await bob.click("#thread .c-mod:text('Заглушить')");
     await bob.waitForSelector("#thread form[data-sanction] select[name=term]");
     await bob.click("#thread form[data-sanction] .btn-danger");
@@ -364,7 +366,7 @@ try {
     await bob.selectOption("#thread form[data-sanction] select[name=term]", "0");
     await bob.fill("#thread form[data-sanction] textarea", "Оскорбления");
     await bob.click("#thread form[data-sanction] .btn-danger");
-    await alice.waitForSelector("#thread .c-gate:has-text('Администратор заблокировал ваш аккаунт')").catch(async (e) => { console.log("alice new:", await alice.innerHTML("#thread .c-new")); throw e; });
+    await alice.waitForSelector("#thread .c-gate:has-text('Ваш аккаунт заблокирован')").catch(async (e) => { console.log("alice new:", await alice.innerHTML("#thread .c-new")); throw e; });
     await alice.waitForSelector("#thread .c-gate:has-text('Причина: Оскорбления')");
     await alice.click("#thread .c-replies .c-like");
     await alice.waitForSelector(".toast.show:text('ставить лайки')");

@@ -67,6 +67,10 @@
 
           <form class="tale-form" id="tale-form" novalidate hidden>
             <div class="tale-editing" data-editing hidden></div>
+            <div class="field" data-fix-note hidden>
+              <label for="tf-fix" data-i18n="add.fixNote">Что исправлено (увидит автор)</label>
+              <textarea id="tf-fix" name="fixNote" rows="2" maxlength="500"></textarea>
+            </div>
             <div class="tf-row">
               <div class="field">
                 <label for="tf-lang" data-i18n="add.lang">Язык текста</label>
@@ -173,7 +177,7 @@
               </div>
             </fieldset>
 
-            <fieldset class="tf-source tf-ai">
+            <fieldset class="tf-source tf-ai" data-not-fix>
               <legend data-i18n="add.ai">Участие ИИ</legend>
               <p class="field-hint" data-i18n="add.aiHint">Истории, написанные с помощью нейросетей, публикуются с меткой «ИИ» и попадают в раздел «ИИ-истории». Скрывать участие ИИ нельзя.</p>
               <div class="tf-types">
@@ -183,7 +187,7 @@
               <p class="field-hint" data-ai-locked hidden data-i18n="add.aiLocked">У опубликованной истории стоит метка «ИИ», правка её не снимает. Если метка ошибочна, напишите модератору.</p>
             </fieldset>
 
-            <label class="check"><input type="checkbox" name="rights"> <span data-i18n-html="add.rights">Я могу публиковать этот текст: он мой, народный или я указал(а) источник, и я согласен(на) с <a href="rules.html" target="_blank">правилами</a>.</span></label>
+            <label class="check" data-not-fix><input type="checkbox" name="rights"> <span data-i18n-html="add.rights">Я могу публиковать этот текст: он мой, народный или я указал(а) источник, и я согласен(на) с <a href="rules.html" target="_blank">правилами</a>.</span></label>
 
             <p class="form-error" role="alert" data-error></p>
             <p class="form-note" role="status" data-note></p>

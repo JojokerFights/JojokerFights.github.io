@@ -475,6 +475,25 @@ try {
   });
 
   /* ---------- FAQ ---------- */
+  await check("the team resets a name that breaks the rules; the reader picks another", async () => {
+    await owner.goto(BASE + "add.html?user=" + veraUid + "#users");
+    await owner.click("#users .user-row [data-u=resetname]");
+    await owner.click("#users .user-form [type=submit]");
+    await until(async () => /^Читатель \d{4}/.test((await getDoc("users/" + veraUid)).name.stringValue), "a neutral name");
+    await until(async () => (await getDoc("names/" + encodeURIComponent("вера лесная"))).uid.stringValue === "off", "the old name is nobody's");
+    await owner.waitForSelector("#users .user-row:has-text('Имя сброшено командой')");
+    await vera.goto(BASE + "about.html");
+    await vera.waitForSelector("#thread .c-body:has-text('Привет от Веры') .c-name:text-matches('^Читатель')");
+    await vera.click("[data-account] .account-btn");
+    await vera.waitForSelector(".modal .name-clash:has-text('сбросил ваше прежнее имя')");
+    await vera.screenshot({ path: `${SHOTS}/people-name-reset.png` });
+    await vera.fill(".modal #f-name", "Вера Лесная");
+    await vera.click(".modal [data-form=profile] [type=submit]");
+    await vera.waitForSelector(".modal [data-error]:not(:empty)");
+    await vera.fill(".modal #f-name", "Верочка");
+    await vera.click(".modal [data-form=profile] [type=submit]");
+    await until(async () => { const u = await getDoc("users/" + veraUid); return u.name.stringValue === "Верочка" && !u.nameOff; }, "a new name, no notice");
+  });
   await check("the FAQ opens and switches language", async () => {
     const p = await newPage();
     await p.goto(BASE + "faq.html");
