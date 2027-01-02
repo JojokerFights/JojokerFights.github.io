@@ -60,6 +60,11 @@
   (`photoReasons`), рисованные лица в `js/community.js` (`FACES`), `images/avatars/` и
   `firestore.rules` (`drawnAvatar`).
 
+- Голос: `cloudflare/voice-worker.js` тоже вставляется в Cloudflare вручную (`cloudflare/voice.md`).
+  Причины отказа и длины повторены в `js/voice.js` и `firestore.rules`. Микрофон разрешает заголовок
+  `Permissions-Policy` в Cloudflare (`microphone=(self)`). `dmVoice` в правилах — не коллекция, а вопрос
+  «можно ли слать голосовое».
+
 ## Поиск и превью
 
 - `tools/build-pages.mjs` при выкладке и каждые 3 часа собирает `story-<slug>.html`

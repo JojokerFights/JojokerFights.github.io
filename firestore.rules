@@ -14,6 +14,10 @@ rules_version = '2';
 //                       id of the approved photo or ''; googleOff = their Google photo was taken down.
 //                       Only they and the team read it. The files are in Cloudflare R2
 //                       (cloudflare/photos-worker.js)
+//   voices/{taleId}     the author's own reading of a published story, approved by a moderator: uid, id
+//                       (the recording in Cloudflare R2, cloudflare/voice-worker.js), secs; read by everyone
+//   voiceSends/{taleId} the reading its author sent last: 'wait' for a moderator, 'ok', 'no' (not accepted)
+//                       or 'off' (taken down), with a reason (a code); the author and the team read it
 //   photoReports/{target_uid}  a reader's report on someone's profile photo
 //   comments/{id}       thread ("story-3", "project" or a club, "club-epic"), parent (null or a top-level comment id),
 //                       author copy (uid, name, avatar, photoURL), text, likedBy[], hidden, deleted
@@ -59,9 +63,12 @@ rules_version = '2';
 //                       (a < b, the id is "a_b"), lastAt, lastFrom, last (the start of the latest
 //                       message), read.{uid} = until when each of them read it. Only the two read it
 //   dms/{a_b}/msgs/{id} one message: uid, text, createdAt, flags (what js/filter.js found when
-//                       sending), cleared (the team saw it and found nothing wrong), expireAt
+//                       sending), cleared (the team saw it and found nothing wrong), voice (seconds
+//                       of a voice message, its text is then ''; the sound is in Cloudflare R2), expireAt
 //                       (30 days after it was sent: a TTL policy deletes it then, see firebase/ttl.md;
 //                       dms/{a_b}.expireAt is 30 days after the latest message)
+//   dmVoice/{a_b}       never written: whether a reader may ask for it says whether they may send a
+//                       voice message in this conversation (js/voice.js and the Worker ask)
 //   dmBlocks/{uid}      uids.{uid}: readers who may not write to this one; only they read and write it
 //   dmFlags/{msg_uid}   a message the automatic check (js/filter.js) or a reader flagged for the team:
 //                       a copy of its text, who wrote it, to whom, what was found; team only
@@ -446,6 +453,24 @@ service cloud.firestore {
       return isAdmin() || get(userPath(other)).data.get('dmFollowsOnly', false) != true
         || (exists(followsPath(other)) && me() in get(followsPath(other)).data.authors);
     }
+    // Voice messages go only between two readers who follow each other: nobody can check the
+    // sound beforehand, and a stranger's voice is not something to open by surprise.
+    function dmMutual(other) {
+      return exists(followsPath(other)) && me() in get(followsPath(other)).data.authors
+        && exists(followsPath(me())) && other in get(followsPath(me())).data.authors;
+    }
+    // A message is a text or a voice message of up to 60 seconds (DM_SECS in js/voice.js).
+    // (dmAllowed needs no asking for a voice: whoever follows the sender takes their messages.)
+    function dmContent(d, other) {
+      return 'voice' in d
+        ? d.voice is int && d.voice >= 1 && d.voice <= 60 && d.text == '' && d.flags == [] && dmMutual(other)
+        : dmText(d.text) && dmAllowed(other);
+    }
+    match /dmVoice/{chatId} {
+      allow get: if verified() && !banned() && !muted()
+        && chatId.matches('^[A-Za-z0-9]{1,128}_[A-Za-z0-9]{1,128}$') && me() in chatId.split('_')
+        && !dmBlocked(dmOther(chatId.split('_'))) && dmMutual(dmOther(chatId.split('_')));
+    }
     function dmCats() { return ['threat', 'selfharm', 'sexual', 'swear', 'insult', 'personal', 'spam']; }
     function dmText(t) { return t is string && t.trim().size() >= 1 && t.size() <= 1000 && linksOk(t); }
     function dmLast(t) { return t is string && t.size() <= 120; }
@@ -504,12 +529,11 @@ service cloud.firestore {
         allow create: if verified() && !banned() && !muted() && msgId.matches('^[A-Za-z0-9]{20}$')
           && me() in getAfter(dmPath(chatId)).data.members
           && !dmBlocked(dmOther(getAfter(dmPath(chatId)).data.members))
-          && dmAllowed(dmOther(getAfter(dmPath(chatId)).data.members))
-          && request.resource.data.keys().hasOnly(['uid', 'text', 'createdAt', 'flags', 'expireAt'])
+          && dmContent(request.resource.data, dmOther(getAfter(dmPath(chatId)).data.members))
+          && request.resource.data.keys().hasOnly(['uid', 'text', 'createdAt', 'flags', 'expireAt', 'voice'])
           && request.resource.data.keys().hasAll(['uid', 'text', 'createdAt', 'flags', 'expireAt'])
           && dmExpiry(request.resource.data.expireAt)
           && request.resource.data.uid == me()
-          && dmText(request.resource.data.text)
           && request.resource.data.createdAt == request.time
           && request.resource.data.flags is list && request.resource.data.flags.size() <= 7
           && request.resource.data.flags.hasOnly(dmCats())
@@ -1002,6 +1026,54 @@ service cloud.firestore {
         && catalogRenamed(id);
       // the author may take their story down
       allow delete: if (isAdmin() || (signedIn() && resource.data.uid == me())) && catalogDropped(id);
+    }
+
+    // ---------- Stories read by their authors ----------
+    // The author of a published story records it on its page (js/voice.js). The file goes to the
+    // Worker (cloudflare/voice-worker.js); a moderator listens before everyone can.
+    function voiceReasons() { return ['quality', 'text', 'abuse', 'rights', 'spam', 'other']; }
+    function voicePath(id) { return /databases/$(database)/documents/voices/$(id); }
+    function voiceSendPath(id) { return /databases/$(database)/documents/voiceSends/$(id); }
+    function voiceShape(d) {
+      return d.keys().hasOnly(['uid', 'id', 'secs', 'status', 'reason', 'by', 'at'])
+        && d.keys().hasAll(['uid', 'id', 'secs', 'status', 'reason', 'by', 'at']);
+    }
+    function voiceSent(taleId, d) {
+      return verified() && !banned() && voiceShape(d)
+        && d.uid == me() && get(talePath(taleId)).data.uid == me()
+        && d.id is string && d.id.matches('^[A-Za-z0-9]{20}$')
+        && d.secs is int && d.secs >= 5 && d.secs <= 2700 // 45 minutes: STORY_SECS in js/voice.js
+        && d.status == 'wait' && d.reason == '' && d.by == '' && d.at == request.time;
+    }
+    match /voiceSends/{taleId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow create: if taleId.matches('^[A-Za-z0-9]{20}$') && voiceSent(taleId, request.resource.data);
+      allow update: if resource.data.uid == me() && voiceSent(taleId, request.resource.data)
+        && request.time > resource.data.at + duration.value(30, 's');
+      // a moderator approves the waiting reading, does not accept it, or takes an approved one down
+      allow update: if isAdmin() && changed().hasOnly(['status', 'reason', 'by', 'at'])
+        && request.resource.data.by == me() && request.resource.data.at == request.time
+        && ((resource.data.status == 'wait' && request.resource.data.status == 'ok' && request.resource.data.reason == ''
+              && existsAfter(voicePath(taleId)) && getAfter(voicePath(taleId)).data.id == resource.data.id)
+          || (resource.data.status == 'wait' && request.resource.data.status == 'no' && request.resource.data.reason in voiceReasons())
+          || (request.resource.data.status == 'off' && request.resource.data.reason in voiceReasons()
+              && !existsAfter(voicePath(taleId))));
+      // the author takes it back; it goes with the story
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+    }
+    match /voices/{taleId} {
+      allow read: if true;
+      // only the waiting reading, as it was sent, together with the decision on it
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['uid', 'id', 'secs', 'at'])
+        && request.resource.data.keys().hasAll(['uid', 'id', 'secs', 'at'])
+        && request.resource.data.at == request.time
+        && get(voiceSendPath(taleId)).data.status == 'wait'
+        && getAfter(voiceSendPath(taleId)).data.status == 'ok'
+        && request.resource.data.uid == get(voiceSendPath(taleId)).data.uid
+        && request.resource.data.id == get(voiceSendPath(taleId)).data.id
+        && request.resource.data.secs == get(voiceSendPath(taleId)).data.secs;
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
     }
 
     function fromSubmission(id, d) {

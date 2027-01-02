@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/ https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/ https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; media-src 'self' blob:; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title data-i18n="reader.pageTitle">История — JoJo ING</title>
-  <meta name="claude:search" content="Страница чтения истории на сайте фэнтези JoJo ING: широкая нарисованная обложка-пейзаж, название, автор, жанр и время чтения, затем текст с буквицей и обсуждение истории: комментарии с ответами и лайками, писать можно после входа на сайт. Историю тоже можно лайкнуть. Историю можно слушать: её читает голос устройства. Можно менять размер шрифта, копировать ссылку и переходить к соседним историям; полоса вверху показывает, сколько прочитано.">
+  <meta name="claude:search" content="Страница чтения истории на сайте фэнтези JoJo ING: широкая нарисованная обложка-пейзаж, название, автор, жанр и время чтения, затем текст с буквицей и обсуждение истории: комментарии с ответами и лайками, писать можно после входа на сайт. Историю тоже можно лайкнуть. Историю можно слушать: её читает сам автор, если он записал озвучку, или голос устройства. Можно менять размер шрифта, копировать ссылку и переходить к соседним историям; полоса вверху показывает, сколько прочитано.">
   <meta name="description" data-i18n-attr="content:reader.metaDesc" content="Читайте фэнтези-истории сообщества JoJo ING.">
   <link rel="canonical" href="https://jojoing.com/story.html">
   <link rel="alternate" hreflang="ru" href="https://jojoing.com/story.html?lang=ru">
@@ -73,6 +73,7 @@
             <p class="copy-status" role="status" aria-live="polite"></p>
           </div>
           <p class="listen-note" data-listen-note role="status" aria-live="polite" hidden></p>
+          <section class="voice-panel" data-voice-panel hidden></section>
         </header>
         <p class="resume" data-resume hidden><button class="btn btn-primary btn-sm" type="button" data-resume-btn data-i18n="shelf.resumeShort">Продолжить с места</button></p>
         <nav class="story-toc" data-toc hidden aria-labelledby="toc-title">

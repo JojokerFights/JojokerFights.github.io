@@ -1350,6 +1350,119 @@ await seed();
   })()));
 }
 
+// ---------- Recorded voices (js/voice.js, cloudflare/voice-worker.js) ----------
+{
+  await seed();
+  const CHAT = "alice_bob", now = serverTimestamp, exp = () => Timestamp.fromMillis(Date.now() + 30 * 86400e3);
+  const off = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
+  const follow = (uid, ...others) => off((d) => setDoc(doc(d, "follows", uid), { authors: Object.fromEntries(others.map((u) => [u, 1])) }));
+  const V = { text: "", voice: 12, flags: [] };
+  async function say(uid, extra = V, other = uid === "alice" ? "bob" : "alice", d = db(uid)) {
+    await off((x) => updateDoc(doc(x, "users", uid), { lastDmAt: longAgo, lastChatAt: longAgo }));
+    const members = [uid, other].sort(), chat = members.join("_"), b = writeBatch(d);
+    let fresh = true;
+    await off(async (x) => { fresh = !(await getDoc(doc(x, "dms", chat))).exists(); });
+    if (fresh) b.set(doc(d, "dms", chat), { members, lastAt: now(), lastFrom: uid, last: "🎤 0:12", read: { [uid]: now() }, expireAt: exp() });
+    else b.update(doc(d, "dms", chat), { lastAt: now(), lastFrom: uid, last: "🎤 0:12", ["read." + uid]: now(), expireAt: exp() });
+    b.set(doc(d, "dms", chat, "msgs", extra.id || autoId()), (({ id, ...rest }) => ({ uid, createdAt: now(), expireAt: exp(), ...rest }))(extra));
+    b.update(doc(d, "users", uid), fresh ? { lastDmAt: now(), lastChatAt: now() } : { lastDmAt: now() });
+    return b.commit();
+  }
+  const may = (uid, chat = CHAT, v = true) => getDoc(doc(db(uid, v), "dmVoice", chat));
+  await off((d) => setDoc(doc(d, "admins", "helper"), { role: "moderator" }));
+
+  await t("voice: not between strangers", async () => { await assertFails(may("alice")); await assertFails(say("alice")); });
+  await follow("alice", "bob");
+  await t("voice: not when only one follows", async () => { await assertFails(may("alice")); await assertFails(say("alice")); await assertFails(may("bob")); await assertFails(say("bob")); });
+  await follow("bob", "alice");
+  await t("voice: both follow, may ask", async () => { await assertSucceeds(may("alice")); await assertSucceeds(may("bob")); });
+  await t("voice: a third reader may not ask", () => assertFails(may("zed")));
+  await t("voice: email not confirmed", () => assertFails(may("alice", CHAT, false)));
+  await t("voice: odd conversation id", () => assertFails(may("alice", "alice")));
+  await t("voice: nothing is written there", () => assertFails(setDoc(doc(db("alice"), "dmVoice", CHAT), { a: 1 })));
+  await t("voice: first message", () => assertSucceeds(say("alice")));
+  await t("voice: an answer", () => assertSucceeds(say("bob")));
+  await t("voice: longer than a minute", () => assertFails(say("alice", { ...V, voice: 61 })));
+  await t("voice: no length", () => assertFails(say("alice", { ...V, voice: 0 })));
+  await t("voice: with a text", () => assertFails(say("alice", { ...V, text: "и текст" })));
+  await t("voice: an empty text is not a message", () => assertFails(say("alice", { text: "", flags: [] })));
+  await t("voice: text still goes", () => assertSucceeds(say("alice", { text: "Привет", flags: [] })));
+  await t("voice: also to a reader who takes messages from followed authors only", async () => {
+    await off((d) => updateDoc(doc(d, "users", "bob"), { dmFollowsOnly: true }));
+    await assertSucceeds(say("alice"));
+  });
+  await t("voice: a report", async () => {
+    const id = "VoiceMsgAaaaaaaaaaaa";
+    await assertSucceeds(say("alice", { ...V, id }));
+    const d = db("bob"), b = writeBatch(d);
+    b.set(doc(d, "dmFlags", id + "_bob"), { chat: CHAT, msg: id, uid: "alice", to: "bob", text: "", cats: [], source: "report", reason: "abuse", by: "bob", at: now() });
+    b.set(doc(d, "dmCases", CHAT), { at: now() });
+    await assertSucceeds(b.commit());
+    await assertSucceeds(getDoc(doc(db("helper"), "dms", CHAT, "msgs", id)));
+  });
+  await t("voice: a blocked sender", async () => {
+    await off((d) => setDoc(doc(d, "dmBlocks", "bob"), { uids: { alice: true } }));
+    await assertFails(may("alice")); await assertFails(say("alice"));
+  });
+
+  const TALE = "VoicedTaleAaaaaaaaaa", R1 = "ReadingOneAaaaaaaaaa", R2 = "ReadingTwoBbbbbbbbbb";
+  await off((d) => setDoc(doc(d, "tales", TALE), { uid: "alice", title: "Сказка" }));
+  const S = (d, id = TALE) => doc(d, "voiceSends", id), A = (d, id = TALE) => doc(d, "voices", id);
+  const sent = (x = {}) => ({ uid: "alice", id: R1, secs: 300, status: "wait", reason: "", by: "", at: now(), ...x });
+  await t("reading: someone else's story", () => assertFails(setDoc(S(db("bob")), sent({ uid: "bob" }))));
+  await t("reading: in another's name", () => assertFails(setDoc(S(db("bob")), sent())));
+  await t("reading: a story that is not there", () => assertFails(setDoc(S(db("alice"), R2), sent())));
+  await t("reading: email not confirmed", () => assertFails(setDoc(S(db("alice", false)), sent())));
+  await t("reading: approved by oneself", () => assertFails(setDoc(S(db("alice")), sent({ status: "ok" }))));
+  await t("reading: longer than 45 minutes", () => assertFails(setDoc(S(db("alice")), sent({ secs: 2701 }))));
+  await t("reading: odd id", () => assertFails(setDoc(S(db("alice")), sent({ id: "../x" }))));
+  await t("reading: sent", () => assertSucceeds(setDoc(S(db("alice")), sent())));
+  await t("reading: another at once denied", () => assertFails(setDoc(S(db("alice")), sent({ id: R2 }))));
+  await t("reading: who sees it", async () => {
+    await assertSucceeds(getDocs(query(collection(db("alice"), "voiceSends"), where("uid", "==", "alice"))));
+    await assertSucceeds(getDocs(query(collection(db("helper"), "voiceSends"), where("status", "==", "wait"))));
+    await assertFails(getDoc(S(db("bob"))));
+    await assertFails(getDocs(query(collection(db("bob"), "voiceSends"), where("status", "==", "wait"))));
+  });
+  const approve = (d, who, x = {}, status = { status: "ok" }) => {
+    const b = writeBatch(d);
+    b.set(A(d), { uid: "alice", id: R1, secs: 300, at: now(), ...x });
+    b.update(S(d), { reason: "", by: who, at: now(), ...status });
+    return b.commit();
+  };
+  await t("reading: the author cannot approve", () => assertFails(approve(db("alice"), "alice")));
+  await t("reading: another recording cannot be approved", () => assertFails(approve(db("helper"), "helper", { id: R2 })));
+  await t("reading: nor for another reader", () => assertFails(approve(db("helper"), "helper", { uid: "bob" })));
+  await t("reading: approval needs both writes", async () => {
+    await assertFails(setDoc(A(db("helper")), { uid: "alice", id: R1, secs: 300, at: now() }));
+    await assertFails(updateDoc(S(db("helper")), { status: "ok", reason: "", by: "helper", at: now() }));
+  });
+  await t("reading: refusal needs a known reason", () => assertFails(updateDoc(S(db("helper")), { status: "no", reason: "ugly", by: "helper", at: now() })));
+  await t("reading: approved", () => assertSucceeds(approve(db("helper"), "helper")));
+  await t("reading: everyone may find it", () => assertSucceeds(getDoc(A(env.unauthenticatedContext().firestore()))));
+  await t("reading: nobody else deletes it", () => assertFails(deleteDoc(A(db("bob")))));
+  const later = () => off((d) => updateDoc(S(d), { at: longAgo }));
+  await t("reading: a new one, not accepted; the old one stays", async () => {
+    await later();
+    await assertSucceeds(setDoc(S(db("alice")), sent({ id: R2 })));
+    await assertSucceeds(updateDoc(S(db("helper")), { status: "no", reason: "quality", by: "helper", at: now() }));
+    await assertSucceeds(getDoc(A(db("bob"))).then((s) => { if (s.data().id !== R1) throw new Error("changed"); }));
+  });
+  await t("reading: taken down with a reason", async () => {
+    const d = db("helper"), down = { status: "off", reason: "rights", by: "helper", at: now() };
+    await assertFails(updateDoc(S(d), down));
+    const b = writeBatch(d);
+    b.delete(A(d)); b.update(S(d), down);
+    await assertSucceeds(b.commit());
+  });
+  await t("reading: the author deletes what there is", async () => {
+    await off((d) => setDoc(A(d), { uid: "alice", id: R1, secs: 300 }));
+    const d = db("alice"), b = writeBatch(d);
+    b.delete(A(d)); b.delete(S(d));
+    await assertSucceeds(b.commit());
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);

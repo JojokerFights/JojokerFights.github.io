@@ -41,9 +41,12 @@ Rules → Overview → Create rule → **Response Header Transform Rule**.
   | `Content-Security-Policy` | `frame-ancestors 'self'` |
   | `X-Frame-Options` | `SAMEORIGIN` |
   | `Referrer-Policy` | `strict-origin-when-cross-origin` |
-  | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` |
+  | `Permissions-Policy` | `camera=(), microphone=(self), geolocation=(), payment=(), usb=()` |
 
 - Deploy.
+
+`microphone=(self)` нужен голосовым сообщениям и озвучке историй (`cloudflare/voice.md`): микрофон
+доступен только страницам самого сайта и только после разрешения читателя.
 
 ### Почему в заголовке CSP только frame-ancestors
 

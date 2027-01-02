@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/ https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8upW4App2oFu58NqnDoAzEoWf7a5FUfHFESA80mCjlU=' https://www.gstatic.com https://apis.google.com https://www.google.com/recaptcha/ https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.google.com; media-src 'self' blob:; connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.google.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title data-i18n="desk.pageTitle">Мои истории — JoJo ING</title>
   <meta name="claude:search" content="Личная страница читателя сайта фэнтези JoJo ING: «Мои истории» со статусами (на проверке, возвращена, опубликована) и правкой. Модераторы видят здесь очередь на проверку, жалобы, нарушителей, журнал, пользователей и команду. Саму историю пишут на странице write.html.">
   <meta name="description" data-i18n-attr="content:desk.metaDesc" content="Ваши истории на JoJo ING и их статус: на проверке, возвращены автору или опубликованы.">
@@ -54,6 +54,7 @@
         <nav class="desk-jump" data-desk-jump hidden data-i18n-attr="aria-label:desk.jump" aria-label="Разделы для команды">
           <a href="#queue" data-i18n="add.queueTitle">Очередь на проверку</a>
           <a href="#photos" data-i18n="photo.queueTitle">Фото на проверку</a>
+          <a href="#voices" data-i18n="voice.queueTitle">Озвучка на проверку</a>
           <a href="#reports" data-i18n="add.reportsTitle">Жалобы читателей</a>
           <a href="#sanctions" data-i18n="add.sanctionsTitle">Нарушители</a>
           <a href="#log" data-i18n="add.logTitle">Журнал модерации</a>
@@ -83,6 +84,14 @@
         <h2 data-i18n="photo.queueTitle">Фото на проверку</h2>
         <p class="lede" data-i18n="photo.queueLead">Фото профилей, которые прислали читатели. До одобрения их видят только автор и команда. Не одобряйте непристойное, чужие снимки, кадры из фильмов и рекламу.</p>
         <div class="reports-page" data-photos></div>
+      </div>
+    </section>
+
+    <section class="band" id="voices" hidden>
+      <div class="wrap narrow">
+        <h2 data-i18n="voice.queueTitle">Озвучка на проверку</h2>
+        <p class="lede" data-i18n="voice.queueLead">Записи, на которых авторы сами читают свои истории. До одобрения их слышат только автор и команда. Прослушайте до конца: читается ли эта история, разборчиво ли, нет ли чужой музыки, рекламы и оскорблений.</p>
+        <div class="reports-page" data-voices></div>
       </div>
     </section>
 

@@ -1260,3 +1260,31 @@ a.place-tag:hover { border-color: var(--forest); }
   .tools .icon-btn { width: 36px; }
   .tools .to-comments, .tools .copy, .tools .bookmark { min-width: 38px; padding: 0 9px; }
 }
+
+/* ---------- Recorded voices: messages (js/messages.js) and stories read by their authors (js/voice.js) ---------- */
+.dm-mic { flex: none; width: 46px; height: 46px; }
+.vm { display: flex; align-items: center; gap: 10px; min-width: 190px; }
+.vm button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); cursor: pointer; }
+.vm-pause, .vm.is-on .vm-play { display: none; }
+.vm.is-on .vm-pause { display: inline; }
+.vm-bar { --at: 0%; flex: 1; min-width: 70px; height: 5px; border-radius: 3px; background: linear-gradient(to right, currentColor var(--at), color-mix(in srgb, currentColor 30%, transparent) var(--at)); }
+.vm-time { min-width: 2.4em; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.dm-msg.is-mine .vm button { background: var(--on-primary); color: var(--primary); }
+.dm-rec { align-items: center; flex-wrap: wrap; }
+.dm-rec .vm, .rec-at { flex: 1; }
+.rec-at { font-variant-numeric: tabular-nums; font-weight: 600; }
+.rec-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--danger); animation: rec-blink 1.2s ease-in-out infinite; }
+.is-paused .rec-dot { animation: none; opacity: .35; }
+@keyframes rec-blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
+.dm-rec-hint { margin: 0; padding: 0 16px 12px; color: var(--muted); font-size: .82rem; }
+.voice-panel { display: grid; gap: 10px; margin: 18px 0 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: start; font-size: .95rem; }
+.voice-panel[hidden] { display: none; }
+.voice-panel h2 { margin: 0; font-size: 1.05rem; }
+.voice-panel .field-hint { margin: 0; }
+.voice-panel audio, .voice-item audio { display: block; width: 100%; margin: 6px 0; }
+.voice-panel form, .voice-item form { display: grid; gap: 10px; }
+.voice-panel label:has(select), .voice-item label { display: grid; gap: 4px; font-size: .9rem; }
+.voice-panel select, .voice-item select { max-width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+.rec-bar .rec-dot { margin-inline: 6px 2px; }
+.player-jump { font: 600 .82rem/1 var(--text); }
