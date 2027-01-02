@@ -56,6 +56,7 @@
   "voice.badge": "озвучка на проверке: {n}",
   "voice.load": "Прослушать",
   "voice.storyGone": "Истории уже нет",
+  "voice.card": "Читает автор",
   "voice.approved": "Озвучка одобрена.",
   "voice.refused": "Озвучка не принята, автор увидит причину.",
   "voice.deskLink": "Озвучить",

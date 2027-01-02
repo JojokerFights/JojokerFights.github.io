@@ -331,6 +331,7 @@ try {
     await vera.locator('.modal input[value="sigil-2"]').check({ force: true });
     await vera.click(".modal [type=submit]");
     await until(async () => field(await getDoc("users/" + veraUid), "avatar") === "sigil-2", "sign");
+    await vera.waitForSelector(".modal [data-note]:text('Сохранено')"); // the dialog is drawn again once it is saved, and would drop a new choice
     await vera.locator('.modal input[value="own"]').check({ force: true });
     await vera.click(".modal [type=submit]");
     await until(async () => field(await getDoc("users/" + veraUid), "avatar") === "photo", "photo");

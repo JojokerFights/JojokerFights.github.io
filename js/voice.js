@@ -300,9 +300,11 @@ export function start(C) {
     const refs = ["voices", "voiceSends"].map((c) => F.doc(db, c, story));
     const there = (await Promise.all(refs.map((r) => F.getDoc(r).catch(() => null)))).map((s) => !!s && s.exists());
     if (!there[0] && !there[1]) return;
+    const mark = await C.voiceMark(story, false);
     await drop({ uid, story });
     const batch = F.writeBatch(db);
     refs.forEach((r, i) => { if (there[i]) batch.delete(r); });
+    mark(batch);
     await batch.commit();
     C.voicesChanged(story);
   }
@@ -311,8 +313,10 @@ export function start(C) {
     await drop({ uid, story });
     const sent = F.doc(db, "voiceSends", story);
     const known = (await F.getDoc(sent)).exists(); // the author may have taken back a newer one
+    const mark = await C.voiceMark(story, false);
     const batch = F.writeBatch(db);
     batch.delete(F.doc(db, "voices", story));
+    mark(batch);
     if (known) batch.update(sent, { status: "off", reason, by: me.user.uid, at: F.serverTimestamp() });
     await batch.commit();
     downing = false;
@@ -410,7 +414,9 @@ export function start(C) {
       });
       else if (what === "approve" && s) decide(btn, async () => {
         await tell("/approve", { uid: s.uid, story: s.story, id: s.id });
+        const mark = await C.voiceMark(s.story, true); // the headphones on the story's card
         const batch = F.writeBatch(db);
+        mark(batch);
         batch.set(F.doc(db, "voices", s.story), { uid: s.uid, id: s.id, secs: s.secs, at: F.serverTimestamp() });
         batch.update(F.doc(db, "voiceSends", s.story), { status: "ok", reason: "", by: me.user.uid, at: F.serverTimestamp() });
         await batch.commit();

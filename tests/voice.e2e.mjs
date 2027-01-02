@@ -246,7 +246,7 @@ try {
   const TALE = "VoicedTaleAaaaaaaaaa";
   const tale = { uid: veraUid, authorName: "Вера", lang: "ru", genre: "fairy", title: "Фонарщик и метель", summary: "Сказка о фонарщике, который зажигал огни даже в метель.", sourceType: "own", sourceNote: "", ai: false, place: "", publishedAt: ago(2), updatedAt: ago(2) };
   await put("tales/" + TALE, { ...tale, from: TALE, body: Array(12).fill("Каждый вечер старый фонарщик выходил на улицу и зажигал огни, даже когда мела метель и никто не ждал его у окон.").join("\n\n") });
-  await put("catalog/tales", { items: { [TALE]: tale }, last: TALE });
+  await put("catalog/tales", { items: { [TALE]: { ...tale, words: 250 } }, last: TALE });
 
   /* ---- Voice messages ---- */
   const rec = (p) => p.click("[data-dm-act=rec]");
@@ -400,14 +400,37 @@ try {
     await gleb.click('.player [data-do="toggle"]');
     await gleb.waitForSelector(".player", { state: "hidden" }); // played to the end
   });
+  const card = `.card[href="tale-${TALE}.html"]`;
+  await check("the story's card says that its author reads it", async () => {
+    await gleb.goto(BASE + "stories.html");
+    await gleb.waitForSelector(card + " .card-voice:has-text('Читает автор')");
+    await gleb.evaluate((c) => document.querySelector(c).scrollIntoView({ block: "center" }), card); // in one step: the cards are drawn again as data comes
+    await shot(gleb, "voice-11-card");
+    const phone = await newPage({ viewport: { width: 360, height: 740 }, isMobile: true });
+    await phone.goto(BASE + "stories.html?lang=he");
+    await phone.waitForSelector(card + " .card-voice:has-text('בקול הכותב')");
+    await phone.evaluate((c) => document.querySelector(c).scrollIntoView({ block: "center" }), card); // in one step: the cards are drawn again as data comes
+    await shot(phone, "voice-12-phone-card");
+    await phone.context().close();
+    // a mark that was lost comes back when a moderator opens the queue
+    await put("catalog/tales", { items: { [TALE]: { ...tale, words: 250 } }, last: TALE });
+    const marked = async () => "voice" in (await getDoc("catalog/tales")).items.mapValue.fields[TALE].mapValue.fields;
+    assert(!(await marked()), "the mark is not lost");
+    await owner.goto(BASE + "index.html");
+    await owner.goto(BASE + "add.html#voices");
+    await until(marked, "the mark is back");
+    await gleb.goto(story);
+  });
   await check("the recording is gone: the device's voice takes over", async () => {
     workerDown = true;
-    await gleb.reload();
-    await gleb.waitForSelector("[data-listen-label]:text('Слушать автора')");
-    await gleb.click("[data-listen]");
-    await gleb.waitForSelector(".listen-note.is-problem:has-text('не открылась')");
-    assert(await gleb.textContent("[data-listen-label]") === "Слушать", "label");
-    workerDown = false;
+    try {
+      await gleb.goto(BASE + "index.html");
+      await gleb.goto(story);
+      await gleb.waitForSelector("[data-listen-label]:text('Слушать автора')");
+      await gleb.click("[data-listen]");
+      await gleb.waitForSelector(".listen-note.is-problem:has-text('не открылась')");
+      assert(await gleb.textContent("[data-listen-label]") === "Слушать", "label");
+    } finally { workerDown = false; }
   });
   await check("a moderator takes it down with a reason", async () => {
     await owner.goto(story);
@@ -417,6 +440,7 @@ try {
     await until(async () => !(await has("voices/" + TALE)) && files("show/").length === 0, "gone");
     await owner.waitForSelector("[data-listen-label]:text-is('Слушать')");
     await vera.waitForSelector("[data-voice-says=off]:has-text('чужая запись')");
+    assert(!("voice" in (await getDoc("catalog/tales")).items.mapValue.fields[TALE].mapValue.fields), "the card still has the mark");
   });
   await check("phone, Hebrew: the panel, the recording bar and the microphone fit", async () => {
     await again();

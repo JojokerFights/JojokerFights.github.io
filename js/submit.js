@@ -602,7 +602,7 @@ export function start(ctx) {
     const batch = F.writeBatch(db);
     batch.set(ref, tale);
     batch.delete(F.doc(db, "submissions", s.id));
-    if (listed) ctx.catalogPut(batch, id, tale);
+    if (listed) ctx.catalogPut(batch, id, tale, listed.get(id));
     ctx.logTale(batch, "publish", id, tale);
     await batch.commit();
     return id;

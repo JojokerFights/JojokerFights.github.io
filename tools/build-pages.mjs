@@ -313,7 +313,7 @@ async function readTales() {
   const out = [];
   for (let i = 0; i < ids.length; i += 8) {
     const docs = await Promise.all(ids.slice(i, i + 8).map((id) => get("tales/" + id).then((d) => d && Object.assign(d, { id }))));
-    out.push(...docs.filter(Boolean));
+    out.push(...docs.filter(Boolean).map((d) => Object.assign(d, { voice: catalog.items[d.id].voice === true })));
   }
   return out;
 }
@@ -328,7 +328,7 @@ if (!process.argv.includes("--no-tales")) {
       pages.push({
         key: "tale-" + d.id, file: "tale-" + d.id + ".html", lang, tale: true, title: d.title, author: origin || d.authorName || "", sender: origin ? d.authorName || "" : "",
         summary: d.summary || "", paragraphs: d.body.replace(/\r\n?/g, "\n").split("\n"), genre: d.genre, date: d.publishedAt || Date.now(),
-        updated: d.updatedAt, words: storyWords(d.body), image: taleImage(d.genre, d.id, coverPick(d)), seed: taleSeed(d.id), cover: coverPick(d), ai: d.ai === true,
+        updated: d.updatedAt, words: storyWords(d.body), image: taleImage(d.genre, d.id, coverPick(d)), seed: taleSeed(d.id), cover: coverPick(d), ai: d.ai === true, voice: d.voice,
         authorUrl: /^[A-Za-z0-9]{1,128}$/.test(d.uid || "") ? ORIGIN + "profile.html#" + d.uid : "",
         source: SOURCE_KEYS.includes(d.sourceType) ? word("ru", "src.label") + " " + word("ru", "src." + d.sourceType) + (d.sourceNote ? ". " + d.sourceNote : "") : ""
       });
@@ -381,11 +381,13 @@ languagePages("contest.html", { title: "contest.pageTitle", description: "contes
 // Cards as cardHTML in js/main.js draws them, in Russian like the rest of these pages' HTML.
 const LANG_LABEL = { ru: "RU", en: "EN", he: "עב", uk: "UA" };
 const GENRES = ["epic", "fairy", "dark", "myth"];
+const HEADPHONES = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17v-5a8 8 0 0 1 16 0v5"/><path d="M4 14h3v6H6a2 2 0 0 1-2-2zM20 14h-3v6h1a2 2 0 0 0 2-2z"/></svg>';
 function card(s) {
+  const voice = s.voice ? '<span class="card-voice">' + HEADPHONES + esc(word("ru", "voice.card")) + "</span>" : "";
   const attrs = s.tale ? ' lang="' + s.lang + '" dir="' + (s.lang === "he" ? "rtl" : "ltr") + '"' : "";
   const badge = s.tale ? '<span class="lang-badge" lang="' + s.lang + '">' + LANG_LABEL[s.lang] + "</span>" : '<span class="lang-badge">' + esc(word("ru", "badge.classic")) + "</span>";
   const ai = s.ai ? '<span class="ai-badge">' + esc(word("ru", "ai.badge")) + "</span>" : "";
-  return '<a class="card" href="' + s.file + '"><div class="card-art">' + ART.cover(s.genre, s.seed, 400, 220, s.cover) + "</div>" +
+  return '<a class="card" href="' + s.file + '"><div class="card-art">' + ART.cover(s.genre, s.seed, 400, 220, s.cover) + voice + "</div>" +
     '<div class="card-body"><span class="card-tags"><span class="genre g-' + s.genre + '">' + esc(word("ru", "genre." + s.genre)) + "</span>" + badge + ai + "</span>" +
     "<h3" + attrs + ">" + esc(s.title) + "</h3><p" + attrs + ">" + esc(s.summary) + "</p>" +
     '<div class="meta"><span class="author">' + esc(s.author) + "</span><span>" + esc(word("ru", "meta.min", { n: s.minutes || Math.max(1, Math.round(s.words / 180)) })) + "</span></div></div></a>";

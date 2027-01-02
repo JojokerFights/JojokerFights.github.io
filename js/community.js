@@ -1289,7 +1289,7 @@ let voiceTools = null;
 function voices() {
   voiceTools = voiceTools || import("./voice.js?v=dev").then((m) => Object.assign(m.start({
     F, db, me, t, esc, toast, errorText, millis, fullTime, site, refresh,
-    api: VOICE, waiting: () => pendingVoices, mySends: () => mySends, says: voiceSays,
+    api: VOICE, voiceMark, waiting: () => pendingVoices, mySends: () => mySends, says: voiceSays,
     voicesChanged: (story) => { if (story === reading.id) readVoice(story); refresh(); },
     onChange: (fn) => changeHooks.push(fn)
   }), { lib: m })).catch((e) => { voiceTools = null; throw e; });
@@ -2570,16 +2570,17 @@ function catalogEntry(tale) {
   };
 }
 // Steps for a write batch; "last" names the story whose entry changes (the rules read it).
-function catalogPut(batch, id, tale) { batch.update(catalogRef(), new F.FieldPath("items", id), catalogEntry(tale), "last", id); }
+// "was" is the entry of a story that changes: its author's reading stays with it.
+function catalogPut(batch, id, tale, was) { batch.update(catalogRef(), new F.FieldPath("items", id), { ...catalogEntry(tale), ...(was && was.voice ? { voice: true } : {}) }, "last", id); }
 function catalogDrop(batch, id) { batch.update(catalogRef(), new F.FieldPath("items", id), F.deleteField(), "last", id); }
 function catalogRename(batch, id, name) { batch.update(catalogRef(), new F.FieldPath("items", id, "authorName"), name, "last", id); }
 
-/* Before a write: the ids listed in the catalog, or null while there is no catalog
+/* Before a write: the entries listed in the catalog by id (a Map), or null while there is no catalog
    (then stories are written alone). A moderator builds a missing catalog here. */
 async function catalogState() {
   let snap;
   try { snap = await F.getDoc(catalogRef()); } catch (e) { return null; } // rules without the catalog yet
-  if (snap.exists()) return new Set(Object.keys(snap.data().items || {}));
+  if (snap.exists()) return new Map(Object.entries(snap.data().items || {}));
   if (!me.admin) return null;
   try { return await buildCatalog(); } catch (e) { console.warn("[community] catalog", e); return null; }
 }
@@ -2591,11 +2592,37 @@ function buildCatalog() {
       const snap = await F.getDocs(F.collection(db, "tales"));
       const items = {};
       snap.docs.filter((d) => ID_RE.test(d.id)).forEach((d) => { items[d.id] = catalogEntry(d.data()); });
+      if (VOICE) (await F.getDocs(F.collection(db, "voices"))).docs.forEach((d) => { if (items[d.id]) items[d.id].voice = true; });
       await F.setDoc(catalogRef(), { items, last: "" });
-      return new Set(Object.keys(items));
+      return new Map(Object.entries(items));
     })().finally(() => { catalog.building = null; });
   }
   return catalog.building;
+}
+
+/* "voice: true" in an entry puts the headphones on the story's card. It changes in the batch
+   that changes voices/{story}: await voiceMark(story, on) first, then give it the batch. */
+async function voiceMark(story, on) {
+  const listed = await catalogState();
+  return (batch) => {
+    if (!listed || !listed.has(story) || !!listed.get(story).voice === on) return;
+    batch.update(catalogRef(), new F.FieldPath("items", story, "voice"), on ? true : F.deleteField(), "last", story);
+  };
+}
+/* A moderator's visit to the queue puts right the marks that differ from the readings. */
+let marksChecked = false;
+async function checkVoiceMarks() {
+  if (marksChecked || !me.admin) return;
+  marksChecked = true;
+  try {
+    const [listed, there] = [await catalogState(), await F.getDocs(F.collection(db, "voices"))];
+    if (!listed) return;
+    const read = new Set(there.docs.map((d) => d.id));
+    const wrong = [...listed.keys()].filter((id) => ID_RE.test(id) && !!listed.get(id).voice !== read.has(id));
+    for (const id of wrong) {
+      await F.updateDoc(catalogRef(), new F.FieldPath("items", id, "voice"), read.has(id) ? true : F.deleteField(), "last", id);
+    }
+  } catch (e) { console.warn("[community] marks of readings", e); }
 }
 
 function taleRow(id, x) {
@@ -3463,7 +3490,11 @@ async function main() {
     });
   }
   if (document.querySelector("[data-photos]")) photos().catch((e) => console.warn("[community] photos", e));
-  if (VOICE && document.querySelector("[data-voices]")) voices().catch((e) => console.warn("[community] voices", e));
+  if (VOICE && document.querySelector("[data-voices]")) {
+    voices().catch((e) => console.warn("[community] voices", e));
+    changeHooks.push(checkVoiceMarks);
+    checkVoiceMarks();
+  }
   if (document.querySelector("[data-club]")) {
     const topics = await import("./topics.js?v=dev");
     topics.start({
